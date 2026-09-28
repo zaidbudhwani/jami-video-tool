@@ -143,3 +143,16 @@ and every intermediate file (`words.json`, `voice_trimmed.wav`, `normalized/`, `
 Flags: `--no-music`, `--no-writer`. Music is used automatically if a track is in `assets/music/`.
 
 Code lives in `jami_tool/`: transcribe, silence, assemble, captions, music, writer, pipeline.
+
+## Upload page
+
+Double-click **Start Video Maker.bat**. A browser opens at http://localhost:8000.
+Drop in the clips + voice-over, fix the order with the arrows, click **Make my video**.
+Leave the black window open while it works. Close it when done.
+
+## Titles without an API key
+
+No key in `.env`? Every video still gets `copy.json`: titles, hook, description and CTA pulled
+from her own sentences, plus the disclosure and Fair Housing / hype warnings. It also saves
+`ai_prompt.txt`: paste it into the free claude.ai chat for polished AI options (the page has a
+"Copy prompt" button). Add a key later and the tool writes the AI version automatically.

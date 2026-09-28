@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jami's Video Maker</title>
+<style>
+  :root { --bg:#faf8f5; --card:#fff; --ink:#222; --muted:#6b6b6b; --line:#e4dfd8; --accent:#2f6b4f; --warn:#9a5b00; --bad:#a3281f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  #drop { border:2px dashed var(--line); border-radius:12px; padding:36px 16px; text-align:center; cursor:pointer; background:var(--card); }
+  #drop.over { border-color: var(--accent); background:#f1f7f3; }
+  #drop b { display:block; font-size:18px; margin-bottom:4px; }
+  ol { padding-left: 0; margin: 8px 0 0; list-style: none; counter-reset: n; }
+  li.clip { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); counter-increment:n; }
+  li.clip::before { content: counter(n, decimal-leading-zero); font-weight:700; color:var(--accent); width:28px; }
+  li.clip span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:4px 10px; cursor:pointer; }
+  button:disabled { opacity:.4; cursor:default; }
+  .big { width:100%; background:var(--accent); color:#fff; border:none; padding:14px; font-size:18px; font-weight:600; border-radius:10px; }
+  .label { font-size:13px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:14px 0 4px; }
+  .row { display:flex; gap:8px; align-items:flex-start; }
+  .row .text { flex:1; white-space:pre-wrap; }
+  .note { color:var(--warn); }
+  .err { color:var(--bad); white-space:pre-wrap; }
+  video { width:100%; max-height:70vh; background:#000; border-radius:10px; }
+  .hidden { display:none; }
+  .muted { color:var(--muted); font-size:14px; }
+  .spinner { display:inline-block; width:16px; height:16px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:s 1s linear infinite; vertical-align:-3px; margin-right:6px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Jami's Video Maker</h1>
+  <p class="sub">Drop in your clips and your voice-over. You'll get a finished Short back to review.</p>
+
+  <section id="pick">
+    <label id="drop">
+      <b>Drop files here</b>
+      <span class="muted">or tap to choose: your video clips + one voice-over</span>
+      <input id="files" type="file" multiple accept="video/*,audio/*,.m4a" hidden>
+    </label>
+
+    <div id="list" class="card hidden">
+      <div class="label">Clips, in play order</div>
+      <ol id="clips"></ol>
+      <p class="muted">Use the arrows if the order is wrong.</p>
+      <div class="label">Voice-over</div>
+      <div id="voice"></div>
+      <p id="pickErr" class="err"></p>
+      <button id="go" class="big">Make my video</button>
+      <p class="muted" style="text-align:center"><a href="#" id="reset">Start over</a></p>
+    </div>
+  </section>
+
+  <section id="working" class="card hidden">
+    <p><span class="spinner"></span><b id="step">Uploading...</b></p>
+    <p class="muted">This usually takes a few minutes. You can leave this page open and come back.</p>
+  </section>
+
+  <section id="failed" class="card hidden">
+    <b>Something needs fixing</b>
+    <p id="failMsg" class="err"></p>
+    <button onclick="location.reload()">Try again</button>
+  </section>
+
+  <section id="done" class="hidden">
+    <div class="card">
+      <video id="player" controls playsinline></video>
+      <p id="notes"></p>
+      <a id="dl"><button class="big">Download video</button></a>
+    </div>
+    <div class="card" id="copyCard">
+      <b>Titles and description</b>
+      <span class="muted" id="copySrc"></span>
+      <div id="copy"></div>
+      <div id="aiBox" class="hidden">
+        <div class="label">Want more polished titles?</div>
+        <p class="muted">Copy this, paste it into <a href="https://claude.ai" target="_blank" rel="noopener">claude.ai</a> (free), and it will write options in your voice.</p>
+        <button id="copyPrompt">Copy prompt</button>
+      </div>
+    </div>
+    <button onclick="location.reload()">Make another video</button>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const isAudio = f => /\.(m4a|mp3|wav|aac)$/i.test(f.name) || f.type.startsWith("audio");
+const isVideo = f => /\.(mp4|mov|m4v)$/i.test(f.name) || f.type.startsWith("video");
+let clips = [], voice = null, aiPrompt = "";
+
+function addFiles(list) {
+  for (const f of list) {
+    if (isAudio(f)) voice = f;
+    else if (isVideo(f)) clips.push(f);
+  }
+  clips.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  render();
+}
+
+function render() {
+  $("list").classList.toggle("hidden", !clips.length && !voice);
+  $("clips").innerHTML = "";
+  clips.forEach((f, i) => {
+    const li = document.createElement("li");
+    li.className = "clip";
+    li.innerHTML = `<span></span><button ${i ? "" : "disabled"}>&uarr;</button><button ${i < clips.length - 1 ? "" : "disabled"}>&darr;</button><button>&times;</button>`;
+    li.querySelector("span").textContent = f.name;
+    const [up, down, del] = li.querySelectorAll("button");
+    up.onclick = () => { [clips[i - 1], clips[i]] = [clips[i], clips[i - 1]]; render(); };
+    down.onclick = () => { [clips[i + 1], clips[i]] = [clips[i], clips[i + 1]]; render(); };
+    del.onclick = () => { clips.splice(i, 1); render(); };
+    $("clips").appendChild(li);
+  });
+  $("voice").textContent = voice ? voice.name : "None yet. Add your voice-over audio file.";
+  $("pickErr").textContent = !clips.length ? "Add at least one video clip." : !voice ? "Add your voice-over." : "";
+  $("go").disabled = !clips.length || !voice;
+}
+
+const drop = $("drop");
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); });
+$("files").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+$("reset").onclick = e => { e.preventDefault(); clips = []; voice = null; render(); };
+
+function show(id) {
+  for (const s of ["pick", "working", "failed", "done"]) $(s).classList.toggle("hidden", s !== id);
+}
+
+$("go").onclick = () => {
+  const fd = new FormData();
+  clips.forEach(f => fd.append("clips", f, f.name));
+  fd.append("voice", voice, voice.name);
+  show("working");
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/jobs");
+  xhr.upload.onprogress = e => { if (e.lengthComputable) $("step").textContent = `Uploading... ${Math.round(e.loaded / e.total * 100)}%`; };
+  xhr.onload = () => {
+    const r = JSON.parse(xhr.responseText || "{}");
+    if (xhr.status !== 200) return fail(r.detail || "Upload failed.");
+    try { localStorage.setItem("lastJob", r.job_id); } catch (_) {}
+    poll(r.job_id);
+  };
+  xhr.onerror = () => fail("Upload failed. Is the tool still running on the computer?");
+  xhr.send(fd);
+};
+
+const STEP_NAMES = {
+  "1/6": "Listening to your voice-over...", "2/6": "Trimming the pauses...",
+  "3/6": "Lining up your clips...", "4/6": "Adding captions...",
+  "5/6": "Adding music...", "Rendering": "Putting it all together...", "6/6": "Writing titles...",
+};
+
+async function poll(id) {
+  let r;
+  try { r = await (await fetch(`/api/jobs/${id}`)).json(); } catch (_) { return setTimeout(() => poll(id), 3000); }
+  if (r.status === "failed") return fail(r.error);
+  if (r.status !== "done") {
+    const key = Object.keys(STEP_NAMES).find(k => (r.step || "").includes(k));
+    $("step").textContent = key ? STEP_NAMES[key] : "Waiting to start...";
+    return setTimeout(() => poll(id), 2000);
+  }
+  finish(id, r);
+}
+
+function fail(msg) { $("failMsg").textContent = msg; show("failed"); }
+
+function field(label, text) {
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `<div class="label"></div><div class="row"><div class="text"></div><button>Copy</button></div>`;
+  wrap.querySelector(".label").textContent = label;
+  wrap.querySelector(".text").textContent = text;
+  const b = wrap.querySelector("button");
+  b.onclick = () => navigator.clipboard.writeText(text).then(() => { b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1500); });
+  return wrap;
+}
+
+function finish(id, r) {
+  show("done");
+  $("player").src = `/api/jobs/${id}/final.mp4`;
+  $("dl").href = `/api/jobs/${id}/final.mp4`;
+  const rep = r.report, notes = [];
+  notes.push(`${rep.length.toFixed(1)} seconds long.`);
+  if (rep.short_by) notes.push(`<span class="note">Your clips are ${rep.short_by.toFixed(1)}s short, so the last frame is held. Add a clip to cover it.</span>`);
+  if (rep.cut_from_end > 1) notes.push(`<span class="muted">${rep.cut_from_end.toFixed(0)}s of extra footage was cut from the end.</span>`);
+  $("notes").innerHTML = notes.join("<br>");
+
+  const c = r.copy;
+  if (!c) { $("copyCard").classList.add("hidden"); return; }
+  $("copySrc").textContent = c.source ? " (pulled from your own words)" : " (written by AI)";
+  const box = $("copy");
+  (c.titles || []).forEach((t, i) => box.appendChild(field(`Title option ${i + 1}`, t)));
+  box.appendChild(field("Hook", c.hook));
+  box.appendChild(field("Description", c.description));
+  box.appendChild(field("Call to action", c.cta));
+  if (c.review_notes && c.review_notes.length) {
+    const n = document.createElement("div");
+    n.innerHTML = `<div class="label">Check before posting</div>`;
+    c.review_notes.forEach(t => { const p = document.createElement("p"); p.className = "note"; p.textContent = t; n.appendChild(p); });
+    box.appendChild(n);
+  }
+  if (r.ai_prompt) {
+    aiPrompt = r.ai_prompt;
+    $("aiBox").classList.remove("hidden");
+    $("copyPrompt").onclick = () => navigator.clipboard.writeText(aiPrompt).then(() => $("copyPrompt").textContent = "Copied. Now paste it into claude.ai");
+  }
+}
+
+// Came back after closing the tab? Pick the last job up again.
+try {
+  const last = localStorage.getItem("lastJob");
+  if (last) fetch(`/api/jobs/${last}`).then(r => r.ok ? r.json() : null).then(r => {
+    if (r && r.status !== "failed") { show(r.status === "done" ? "done" : "working"); poll(last); }
+    localStorage.removeItem("lastJob");
+  }).catch(() => {});
+} catch (_) {}
+</script>
+</body>
+</html>

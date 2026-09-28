@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import assemble, captions, ff, music, silence, transcribe, writer
+from . import assemble, captions, ff, local_copy, music, silence, transcribe, writer
 from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, VOICE_LUFS, WIDTH
 from .errors import JamiError
 from .inputs import find_inputs
@@ -52,12 +52,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Turn Jami's clips + voice-over into a YouTube Short.")
     ap.add_argument("folder")
     ap.add_argument("--no-music", action="store_true", help="skip the music bed even if a track exists")
-    ap.add_argument("--no-writer", action="store_true", help="skip the AI titles/description")
+    ap.add_argument("--no-writer", action="store_true", help="skip titles/description")
+    ap.add_argument("--job-id", help="use this job id instead of folder name + time")
     a = ap.parse_args(argv)
 
     t0 = time.time()
     clips, voice = find_inputs(a.folder)
-    job_id = f"{Path(a.folder).resolve().name}-{datetime.now():%Y%m%d-%H%M%S}"
+    job_id = a.job_id or f"{Path(a.folder).resolve().name}-{datetime.now():%Y%m%d-%H%M%S}"
     job = OUT_DIR / job_id
     job.mkdir(parents=True)
     print(f"Job {job_id}: {len(clips)} clips + {voice.name}")
@@ -92,17 +93,20 @@ def main(argv=None):
     final_len = verify(job / "final.mp4")
 
     copy_status = "skipped"
-    if not a.no_writer and not writer.has_key():
-        print("6/6 No API key, so no AI titles. Saved transcript.txt for her to write her own.")
-        copy_status = "skipped (no API key)"
-        a.no_writer = True
+    transcript = (job / "transcript.txt").read_text(encoding="utf-8")
     if not a.no_writer:
-        print("6/6 Writing titles, hook, description...")
-        try:
-            writer.write_copy((job / "transcript.txt").read_text(encoding="utf-8"), job)
-            copy_status = "ok"
-        except JamiError as e:
-            copy_status = f"FAILED: {e}"
+        if writer.has_key():
+            print("6/6 Writing titles, hook, description (AI)...")
+            try:
+                writer.write_copy(transcript, job)
+                copy_status = "ok"
+            except JamiError as e:
+                print(f"  AI writer failed, using auto copy instead: {e}")
+        if copy_status != "ok":
+            if not writer.has_key():
+                print("6/6 Writing titles, hook, description (auto, from her own words)...")
+            local_copy.write_local_copy(transcript, job)
+            copy_status = "ok (auto)"
 
     report = {"job_id": job_id, "final": str(job / "final.mp4"), "length": round(final_len, 2),
               "music": track.name if track else None, "copy": copy_status,
@@ -114,10 +118,12 @@ def main(argv=None):
         print(f"  NOTE: clips are {fit['short_by']:.1f}s short. The last frame is held. Add a clip to cover it.")
     if fit["cut_from_end"]:
         print(f"  {fit['cut_from_end']:.1f}s of footage was cut from the end to match the voice.")
-    if copy_status != "ok":
-        print(f"  Copy: {copy_status}")
-        return 1 if copy_status.startswith("FAILED") else 0
-    print(f"  Copy: {job / 'copy.json'}")
+    if copy_status == "skipped":
+        print("  Copy: skipped")
+    else:
+        print(f"  Copy ({copy_status}): {job / 'copy.json'}")
+        if copy_status == "ok (auto)":
+            print(f"  For polished AI titles for free, paste {job / 'ai_prompt.txt'} into claude.ai")
     return 0
 
 

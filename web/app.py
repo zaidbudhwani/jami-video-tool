@@ -1,0 +1,110 @@
+"""Upload page backend. Run: venv\\Scripts\\python -m uvicorn web.app:app --port 8000
+
+Each upload runs the normal command-line pipeline in a subprocess, so the web
+page and the CLI always behave the same. One video renders at a time.
+"""
+import json
+import re
+import shutil
+import subprocess
+import sys
+import threading
+from datetime import datetime
+from pathlib import Path
+from typing import List
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "out"
+UPLOADS = OUT / "_uploads"
+VIDEO_EXT = {".mp4", ".mov", ".m4v"}
+AUDIO_EXT = {".m4a", ".mp3", ".wav", ".aac"}
+JOB_RE = re.compile(r"^[a-z0-9-]+$")
+SERVE = {"final.mp4": "video/mp4", "copy.json": "application/json", "ai_prompt.txt": "text/plain"}
+
+app = FastAPI(title="Jami Video Tool")
+jobs = {}                      # job_id -> {"status": ..., "error": ...}
+render_lock = threading.Lock()  # one render at a time: it uses the whole CPU
+
+
+def _run(job_id, folder):
+    log = OUT / f"{job_id}.log"
+    with render_lock, open(log, "w", encoding="utf-8") as fh:
+        jobs[job_id]["status"] = "running"
+        p = subprocess.run([sys.executable, "-u", "-W", "ignore", "-m", "jami_tool.pipeline", str(folder),
+                            "--job-id", job_id], cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if p.returncode == 0 and (OUT / job_id / "final.mp4").exists():
+        jobs[job_id]["status"] = "done"
+    else:
+        jobs[job_id]["status"] = "failed"
+        stopped = text.split("STOPPED:", 1)
+        jobs[job_id]["error"] = stopped[1].strip() if len(stopped) > 1 else text[-1500:]
+
+
+def _check_id(job_id):
+    if not JOB_RE.match(job_id):
+        raise HTTPException(404)
+
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return (Path(__file__).parent / "index.html").read_text(encoding="utf-8")
+
+
+@app.post("/api/jobs")
+def create_job(clips: List[UploadFile] = File(...), voice: UploadFile = File(...)):
+    """Clips arrive in the order she set on the page and are saved as 01, 02, 03..."""
+    if Path(voice.filename).suffix.lower() not in AUDIO_EXT:
+        raise HTTPException(400, f"Voice-over must be an audio file (.m4a, .mp3, .wav). Got: {voice.filename}")
+    bad = [c.filename for c in clips if Path(c.filename).suffix.lower() not in VIDEO_EXT]
+    if bad:
+        raise HTTPException(400, "These aren't video files: " + ", ".join(bad))
+
+    job_id = f"web-{datetime.now():%Y%m%d-%H%M%S-%f}"[:25]
+    folder = UPLOADS / job_id
+    folder.mkdir(parents=True)
+    for i, c in enumerate(clips, 1):
+        with open(folder / f"{i:02d}{Path(c.filename).suffix.lower()}", "wb") as fh:
+            shutil.copyfileobj(c.file, fh)
+    with open(folder / f"voice{Path(voice.filename).suffix.lower()}", "wb") as fh:
+        shutil.copyfileobj(voice.file, fh)
+    (folder / "original_names.json").write_text(
+        json.dumps([c.filename for c in clips] + [voice.filename], indent=1), encoding="utf-8")
+
+    jobs[job_id] = {"status": "queued"}
+    threading.Thread(target=_run, args=(job_id, folder), daemon=True).start()
+    return {"job_id": job_id}
+
+
+@app.get("/api/jobs/{job_id}")
+def job_status(job_id: str):
+    _check_id(job_id)
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found (the server may have restarted).")
+    out = dict(job)
+    log = OUT / f"{job_id}.log"
+    if log.exists():
+        steps = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines()
+                 if re.match(r"^\s*\d/6|^\s+Rendering", l)]
+        out["step"] = steps[-1].strip() if steps else "Starting..."
+    d = OUT / job_id
+    if job["status"] == "done":
+        out["report"] = json.loads((d / "report.json").read_text(encoding="utf-8"))
+        if (d / "copy.json").exists():
+            out["copy"] = json.loads((d / "copy.json").read_text(encoding="utf-8"))
+        if (d / "ai_prompt.txt").exists():
+            out["ai_prompt"] = (d / "ai_prompt.txt").read_text(encoding="utf-8")
+    return out
+
+
+@app.get("/api/jobs/{job_id}/{name}")
+def job_file(job_id: str, name: str):
+    _check_id(job_id)
+    if name not in SERVE or not (OUT / job_id / name).exists():
+        raise HTTPException(404)
+    return FileResponse(OUT / job_id / name, media_type=SERVE[name],
+                        filename=f"{job_id}-{name}" if name == "final.mp4" else None)

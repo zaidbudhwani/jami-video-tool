@@ -24,11 +24,20 @@ def transcribe(voice, job_dir):
     from faster_whisper import WhisperModel  # slow import, only when needed
 
     model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(str(voice), language="en", word_timestamps=True, vad_filter=False)
+    segments, _ = model.transcribe(str(voice), language="en", word_timestamps=True, vad_filter=False,
+                                 initial_prompt="Jami Gordon, Pinnacle Realty.")
     words = [
         {"word": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
         for seg in segments for w in (seg.words or []) if w.word.strip()
     ]
+    # Whisper splits "go-to" / phone numbers into "go" "-to"; glue them back
+    glued = []
+    for w in words:
+        if glued and w["word"].startswith("-"):
+            glued[-1] = {**glued[-1], "word": glued[-1]["word"] + w["word"], "end": w["end"]}
+        else:
+            glued.append(w)
+    words = glued
     if not words:
         raise JamiError("Transcript came back empty. Whisper heard no words in the voice-over.", voice)
     (job_dir / "words.json").write_text(json.dumps(words, indent=1), encoding="utf-8")

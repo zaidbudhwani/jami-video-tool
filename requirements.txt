@@ -1,3 +1,6 @@
 anthropic
 faster-whisper
 python-dotenv
+fastapi
+uvicorn
+python-multipart
