@@ -92,6 +92,10 @@ def main(argv=None):
     final_len = verify(job / "final.mp4")
 
     copy_status = "skipped"
+    if not a.no_writer and not writer.has_key():
+        print("6/6 No API key, so no AI titles. Saved transcript.txt for her to write her own.")
+        copy_status = "skipped (no API key)"
+        a.no_writer = True
     if not a.no_writer:
         print("6/6 Writing titles, hook, description...")
         try:
@@ -112,7 +116,7 @@ def main(argv=None):
         print(f"  {fit['cut_from_end']:.1f}s of footage was cut from the end to match the voice.")
     if copy_status != "ok":
         print(f"  Copy: {copy_status}")
-        return 1
+        return 1 if copy_status.startswith("FAILED") else 0
     print(f"  Copy: {job / 'copy.json'}")
     return 0
 

@@ -40,6 +40,13 @@ TOOL = {
 }
 
 
+def has_key():
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    return os.getenv("ANTHROPIC_API_KEY", "") not in ("", "your_key_here")
+
+
 def load_prompts():
     disc = (PROMPTS_DIR / "disclosure.txt").read_text(encoding="utf-8").strip()
     if "REPLACE THIS FILE" in disc or not disc:
