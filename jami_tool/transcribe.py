@@ -1,0 +1,43 @@
+"""Step 1: voice-over -> word-level transcript (words.json)."""
+import json
+import sys
+from pathlib import Path
+
+from . import ff
+from .config import WHISPER_MODEL
+from .errors import JamiError
+
+
+def check_voice(voice):
+    info = ff.probe(voice)
+    if not ff.has_stream(info, "audio"):
+        raise JamiError("Voice-over has no audio track.", voice)
+    vol = ff.max_volume_db(voice)
+    if vol.get("max_volume", -91) < -45:
+        raise JamiError(f"Voice-over is silent (peak {vol.get('max_volume')} dB). Check the recording.", voice)
+    return info["duration"]
+
+
+def transcribe(voice, job_dir):
+    voice, job_dir = Path(voice), Path(job_dir)
+    check_voice(voice)
+    from faster_whisper import WhisperModel  # slow import, only when needed
+
+    model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+    segments, _ = model.transcribe(str(voice), language="en", word_timestamps=True, vad_filter=False)
+    words = [
+        {"word": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
+        for seg in segments for w in (seg.words or []) if w.word.strip()
+    ]
+    if not words:
+        raise JamiError("Transcript came back empty. Whisper heard no words in the voice-over.", voice)
+    (job_dir / "words.json").write_text(json.dumps(words, indent=1), encoding="utf-8")
+    (job_dir / "transcript.txt").write_text(" ".join(w["word"] for w in words), encoding="utf-8")
+    return words
+
+
+if __name__ == "__main__":
+    out = Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
+    ws = transcribe(sys.argv[1], out)
+    print(f"{len(ws)} words, {ws[0]['start']}s -> {ws[-1]['end']}s")
+    print(" ".join(w["word"] for w in ws))

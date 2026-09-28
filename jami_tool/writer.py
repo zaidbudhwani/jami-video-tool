@@ -1,0 +1,135 @@
+"""Step 6: transcript -> titles, hook, description, CTA in Jami's voice.
+
+Only the transcript goes to the AI (never filenames). The disclosure is added
+by code, not trusted to the model. Output is checked and retried once.
+"""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+from .config import CLAUDE_MODEL, PROMPTS_DIR
+from .errors import JamiError
+
+HYPE = ["amazing", "stunning", "breathtaking", "incredible", "gorgeous", "spectacular", "must-see",
+        "must see", "dream home", "won't last", "don't miss", "unbelievable", "jaw-dropping",
+        "game changer", "game-changer", "ultimate", "insane", "epic", "mind-blowing", "luxurious"]
+FAIR_HOUSING = ["family-friendly", "family friendly", "safe area", "safe neighborhood", "safe community",
+                "perfect for families", "great for kids", "ideal for families", "good schools",
+                "exclusive", "empty nester", "young professionals", "retirees", "bachelor",
+                "master bedroom", "walking distance to church", "christian", "integrated", "senior"]
+EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️]")
+
+TOOL = {
+    "name": "video_copy",
+    "description": "Return the YouTube Short copy.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "topic": {"type": "string", "enum": ["property_or_location", "general"],
+                      "description": "property_or_location if it is about a home, land, a town or an area. "
+                                     "general for recipes, tips, personal life."},
+            "titles": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3},
+            "hook": {"type": "string", "description": "8 words or fewer"},
+            "description": {"type": "string"},
+            "cta": {"type": "string"},
+        },
+        "required": ["topic", "titles", "hook", "description", "cta"],
+    },
+}
+
+
+def load_prompts():
+    disc = (PROMPTS_DIR / "disclosure.txt").read_text(encoding="utf-8").strip()
+    if "REPLACE THIS FILE" in disc or not disc:
+        raise JamiError("Brokerage disclosure hasn't been filled in. Get the exact wording from Jami.",
+                        PROMPTS_DIR / "disclosure.txt")
+    examples = (PROMPTS_DIR / "examples.md").read_text(encoding="utf-8")
+    if "(paste her real" in examples:
+        print("  WARNING: prompts/examples.md still has empty sections. Voice matching will be weaker.")
+    return disc, examples
+
+
+def build_prompt(transcript, examples, fix_notes=None):
+    p = f"""You write the YouTube Shorts copy for Jami Gordon, a real estate Broker Associate.
+She reviews everything before posting. Write routine copy only: titles, hook, description, CTA.
+
+Her real writing, to match her voice:
+<examples>
+{examples}
+</examples>
+
+Rules:
+- Sound like her: warm, plain, conversational, a little personal. Raw and authentic, never salesy.
+- No hype words (amazing, stunning, must-see, dream home, etc).
+- Emojis only if her examples use them.
+- Hook: 8 words or fewer. It is spoken/shown in the first second, so make it concrete.
+- Description: 2-4 short sentences based only on what she says. Do not invent facts.
+- CTA: one short, low-pressure line.
+- If the video is about a property, land, a town or an area, follow Fair Housing rules: describe the place,
+  never the people it suits (no "family-friendly", "safe area", "perfect for retirees", schools as a people cue).
+  For recipes, tips and personal life this rule does not apply; keep that copy relaxed and natural.
+
+Transcript of her voice-over:
+<transcript>
+{transcript}
+</transcript>"""
+    if fix_notes:
+        p += "\n\nYour previous attempt broke these rules. Fix them:\n- " + "\n- ".join(fix_notes)
+    return p
+
+
+def check(copy, examples):
+    problems = []
+    if len(copy["hook"].split()) > 8:
+        problems.append(f"Hook has {len(copy['hook'].split())} words, max is 8: {copy['hook']!r}")
+    text = " ".join([*copy["titles"], copy["hook"], copy["description"], copy["cta"]])
+    low = text.lower()
+    problems += [f"Hype word used: {w!r}" for w in HYPE if w in low]
+    if copy["topic"] == "property_or_location":
+        problems += [f"Fair Housing risk: {w!r}" for w in FAIR_HOUSING if w in low]
+    if EMOJI.search(text) and not EMOJI.search(examples):
+        problems.append("Emojis used, but her examples don't use them.")
+    return problems
+
+
+def write_copy(transcript, job_dir):
+    from anthropic import Anthropic
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    key = os.getenv("ANTHROPIC_API_KEY", "")
+    if not key or key == "your_key_here":
+        raise JamiError("No Anthropic API key. Copy .env.example to .env and put the key in it.", ".env")
+    if not transcript.strip():
+        raise JamiError("Transcript is empty, nothing to write copy from.")
+    disclosure, examples = load_prompts()
+
+    client = Anthropic()
+    notes = None
+    for attempt in (1, 2):
+        msg = client.messages.create(
+            model=CLAUDE_MODEL, max_tokens=1024, tools=[TOOL],
+            tool_choice={"type": "tool", "name": "video_copy"},
+            messages=[{"role": "user", "content": build_prompt(transcript, examples, notes)}],
+        )
+        copy = next(b.input for b in msg.content if b.type == "tool_use")
+        notes = check(copy, examples)
+        if not notes:
+            break
+        print(f"  writer attempt {attempt} broke rules: {notes}")
+    if notes:
+        raise JamiError("AI copy still broke the rules after a retry:\n  - " + "\n  - ".join(notes))
+
+    copy["description"] = copy["description"].rstrip() + "\n\n" + disclosure
+    copy["disclosure"] = disclosure
+    path = Path(job_dir) / "copy.json"
+    path.write_text(json.dumps(copy, indent=2, ensure_ascii=False), encoding="utf-8")
+    return path, copy
+
+
+if __name__ == "__main__":
+    job = Path(sys.argv[1])
+    p, c = write_copy((job / "transcript.txt").read_text(encoding="utf-8"), job)
+    print(json.dumps(c, indent=2, ensure_ascii=False))
