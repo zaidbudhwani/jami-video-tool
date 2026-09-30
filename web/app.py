@@ -14,7 +14,7 @@ import sys
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -25,7 +25,8 @@ UPLOADS = OUT / "_uploads"
 VIDEO_EXT = {".mp4", ".mov", ".m4v"}
 AUDIO_EXT = {".m4a", ".mp3", ".wav", ".aac"}
 JOB_RE = re.compile(r"^[a-z0-9-]+$")
-SERVE = {"final.mp4": "video/mp4", "copy.json": "application/json", "ai_prompt.txt": "text/plain"}
+SERVE = {"copy.json": "application/json", "ai_prompt.txt": "text/plain"}
+VIDEO_OUT = re.compile(r"^final(_part\d{1,2})?\.mp4$")
 
 app = FastAPI(title="Jami Video Tool")
 
@@ -72,7 +73,7 @@ def _run(job_id, folder):
         p = subprocess.run([sys.executable, "-u", "-W", "ignore", "-m", "jami_tool.pipeline", str(folder),
                             "--job-id", job_id], cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)
     text = log.read_text(encoding="utf-8", errors="replace")
-    if p.returncode == 0 and (OUT / job_id / "final.mp4").exists():
+    if p.returncode == 0 and (OUT / job_id / "report.json").exists():
         jobs[job_id]["status"] = "done"
     else:
         jobs[job_id]["status"] = "failed"
@@ -91,9 +92,9 @@ def index():
 
 
 @app.post("/api/jobs")
-def create_job(clips: List[UploadFile] = File(...), voice: UploadFile = File(...)):
+def create_job(clips: List[UploadFile] = File(...), voice: Optional[UploadFile] = File(None)):
     """Clips arrive in the order she set on the page and are saved as 01, 02, 03..."""
-    if Path(voice.filename).suffix.lower() not in AUDIO_EXT:
+    if voice and Path(voice.filename).suffix.lower() not in AUDIO_EXT:
         raise HTTPException(400, f"Voice-over must be an audio file (.m4a, .mp3, .wav). Got: {voice.filename}")
     bad = [c.filename for c in clips if Path(c.filename).suffix.lower() not in VIDEO_EXT]
     if bad:
@@ -105,10 +106,11 @@ def create_job(clips: List[UploadFile] = File(...), voice: UploadFile = File(...
     for i, c in enumerate(clips, 1):
         with open(folder / f"{i:02d}{Path(c.filename).suffix.lower()}", "wb") as fh:
             shutil.copyfileobj(c.file, fh)
-    with open(folder / f"voice{Path(voice.filename).suffix.lower()}", "wb") as fh:
-        shutil.copyfileobj(voice.file, fh)
+    if voice:  # no voice-over = use the clips' own sound
+        with open(folder / f"voice{Path(voice.filename).suffix.lower()}", "wb") as fh:
+            shutil.copyfileobj(voice.file, fh)
     (folder / "original_names.json").write_text(
-        json.dumps([c.filename for c in clips] + [voice.filename], indent=1), encoding="utf-8")
+        json.dumps([c.filename for c in clips] + ([voice.filename] if voice else []), indent=1), encoding="utf-8")
 
     jobs[job_id] = {"status": "queued"}
     threading.Thread(target=_run, args=(job_id, folder), daemon=True).start()
@@ -140,7 +142,8 @@ def job_status(job_id: str):
 @app.get("/api/jobs/{job_id}/{name}")
 def job_file(job_id: str, name: str):
     _check_id(job_id)
-    if name not in SERVE or not (OUT / job_id / name).exists():
+    is_video = bool(VIDEO_OUT.match(name))
+    if not (is_video or name in SERVE) or not (OUT / job_id / name).exists():
         raise HTTPException(404)
-    return FileResponse(OUT / job_id / name, media_type=SERVE[name],
-                        filename=f"{job_id}-{name}" if name == "final.mp4" else None)
+    return FileResponse(OUT / job_id / name, media_type="video/mp4" if is_video else SERVE[name],
+                        filename=f"{job_id}-{name}" if is_video else None)

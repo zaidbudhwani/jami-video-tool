@@ -62,7 +62,7 @@
   li.clip span, .voice span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .voice { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--clay-soft); }
   .voice svg { color: var(--clay); flex: none; }
-  .voice.missing { background: var(--warn-soft); color: var(--warn); }
+  .voice.missing { background: var(--accent-soft); color: var(--accent); }
 
   button { font: inherit; color: var(--ink); border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 6px 12px; cursor: pointer; transition: background .15s, border-color .15s; }
   button:hover:not(:disabled) { border-color: var(--accent); }
@@ -119,7 +119,7 @@
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg>
     </div>
     <h1>Jami's Video Maker</h1>
-    <p class="sub">Drop in your clips and voice-over. Get a finished Short back to review.</p>
+    <p class="sub">Drop in your clips. Get a finished vertical video back, ready for TikTok, Reels and Shorts.</p>
     <div class="brand">Jami Gordon · Pinnacle Realty</div>
   </header>
 
@@ -127,17 +127,17 @@
     <label id="drop">
       <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg></div>
       <b>Drop your files here</b>
-      <span class="hint muted">or tap to choose your video clips and one voice-over</span>
+      <span class="hint muted">or tap to choose your video clips, plus a voice-over if you recorded one</span>
       <input id="files" type="file" multiple accept="video/*,audio/*,.m4a" hidden>
     </label>
     <ul class="tips" id="tips">
-      <li>Phone clips are fine</li><li>Any order, you can fix it</li><li>Under 60 seconds of voice</li>
+      <li>Phone clips are fine</li><li>Any order, you can fix it</li><li>Voice-over optional</li><li>Long videos get split into parts</li>
     </ul>
 
     <div id="list" class="card hidden fade" style="margin-top:16px">
       <div class="label">Clips, in play order</div>
       <ol id="clips"></ol>
-      <div class="label">Voice-over</div>
+      <div class="label">Voice-over <span style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></div>
       <div id="voice" class="voice"></div>
       <p id="pickErr" class="err-box"></p>
       <button id="go" class="big">Make my video</button>
@@ -160,11 +160,8 @@
   </section>
 
   <section id="done" class="hidden fade">
-    <div class="player"><video id="player" controls playsinline></video></div>
-    <div class="card">
-      <div class="chips" id="notes"></div>
-      <a id="dl" download><button class="big" tabindex="-1">Download video</button></a>
-    </div>
+    <div id="players"></div>
+    <div class="card"><div class="chips" id="notes"></div></div>
     <div class="card" id="copyCard">
       <h2>Titles &amp; description</h2>
       <p class="muted" id="copySrc" style="margin-top:0"></p>
@@ -223,9 +220,12 @@ function render() {
   });
   if (!clips.length) $("clips").innerHTML = '<li class="muted">No clips yet</li>';
   $("voice").className = "voice" + (voice ? "" : " missing");
-  $("voice").innerHTML = voice ? `${ICON.mic}<span>${esc(voice.name)}</span>` : "<span>No voice-over yet. Add your audio file.</span>";
-  $("pickErr").textContent = !clips.length ? "Add at least one video clip." : !voice ? "Add your voice-over to continue." : "";
-  $("go").disabled = !clips.length || !voice;
+  $("voice").innerHTML = voice
+    ? `${ICON.mic}<span>${esc(voice.name)}</span><button class="icon-btn" id="rmVoice" aria-label="Remove voice-over">${ICON.x}</button>`
+    : "<span>None. We'll use the sound from your clips, great for talking-to-camera videos.</span>";
+  if (voice) $("rmVoice").onclick = () => { voice = null; render(); };
+  $("pickErr").textContent = !clips.length ? "Add at least one video clip." : "";
+  $("go").disabled = !clips.length;
 }
 
 const drop = $("drop");
@@ -241,7 +241,7 @@ function show(id) {
 }
 
 const STEPS = [
-  ["upload", "Uploading your files"], ["1/6", "Listening to your voice-over"], ["2/6", "Trimming the pauses"],
+  ["upload", "Uploading your files"], ["1/6", "Listening to what you say"], ["2/6", "Trimming the pauses"],
   ["3/6", "Lining up your clips"], ["4/6", "Adding captions"], ["5/6", "Adding music"],
   ["Rendering", "Putting it all together"], ["6/6", "Writing titles"],
 ];
@@ -255,7 +255,7 @@ function setStep(idx, label) {
 $("go").onclick = () => {
   const fd = new FormData();
   clips.forEach(f => fd.append("clips", f, f.name));
-  fd.append("voice", voice, voice.name);
+  if (voice) fd.append("voice", voice, voice.name);
   show("working");
   setStep(0);
   const xhr = new XMLHttpRequest();
@@ -306,9 +306,16 @@ function field(label, text, cls = "") {
 
 function finish(id, r) {
   show("done");
-  $("player").src = `/api/jobs/${id}/final.mp4`;
-  $("dl").href = `/api/jobs/${id}/final.mp4`;
-  const rep = r.report, chips = [`<span class="chip">${rep.length.toFixed(1)} seconds</span>`];
+  const rep = r.report, parts = rep.parts || [{ file: "final.mp4", length: rep.length }];
+  $("players").innerHTML = parts.map((p, i) => `
+    <div class="card" style="padding:14px">
+      ${parts.length > 1 ? `<h2 style="margin:4px 4px 12px">Part ${i + 1} of ${parts.length}</h2>` : ""}
+      <div class="player" style="margin-bottom:12px"><video controls playsinline preload="metadata" src="/api/jobs/${id}/${p.file}"></video></div>
+      <a href="/api/jobs/${id}/${p.file}" download><button class="big" tabindex="-1" style="margin-top:0">Download${parts.length > 1 ? ` part ${i + 1}` : " video"} (${p.length.toFixed(0)}s)</button></a>
+    </div>`).join("");
+  const chips = [`<span class="chip">Vertical 1080×1920 · TikTok, Reels, Shorts</span>`];
+  if (parts.length > 1) chips.push(`<span class="chip">Your video was long, so it was split into ${parts.length} parts, each under 60 seconds</span>`);
+  if (rep.mode === "own_audio") chips.push(`<span class="chip">Used the sound from your clips</span>`);
   if (rep.music) chips.push(`<span class="chip">Music added</span>`);
   if (rep.short_by) chips.push(`<span class="chip warn">Clips ${rep.short_by.toFixed(1)}s short, so the last frame is held. Add a clip to cover it.</span>`);
   if (rep.cut_from_end > 1) chips.push(`<span class="chip">${rep.cut_from_end.toFixed(0)}s of extra footage trimmed</span>`);

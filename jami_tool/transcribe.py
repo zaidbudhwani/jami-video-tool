@@ -11,10 +11,10 @@ from .errors import JamiError
 def check_voice(voice):
     info = ff.probe(voice)
     if not ff.has_stream(info, "audio"):
-        raise JamiError("Voice-over has no audio track.", voice)
+        raise JamiError("No audio track to transcribe.", voice)
     vol = ff.max_volume_db(voice)
     if vol.get("max_volume", -91) < -45:
-        raise JamiError(f"Voice-over is silent (peak {vol.get('max_volume')} dB). Check the recording.", voice)
+        raise JamiError(f"Audio is silent (peak {vol.get('max_volume')} dB). Check the recording.", voice)
     return info["duration"]
 
 
@@ -39,7 +39,7 @@ def transcribe(voice, job_dir):
             glued.append(w)
     words = glued
     if not words:
-        raise JamiError("Transcript came back empty. Whisper heard no words in the voice-over.", voice)
+        raise JamiError("Transcript came back empty. Whisper heard no words in the audio.", voice)
     (job_dir / "words.json").write_text(json.dumps(words, indent=1), encoding="utf-8")
     (job_dir / "transcript.txt").write_text(" ".join(w["word"] for w in words), encoding="utf-8")
     return words

@@ -1,4 +1,6 @@
-"""Find and validate a job folder: ordered clips + exactly one voice-over."""
+"""Find and validate a job folder: ordered clips + an optional voice-over.
+
+No voice-over means "talking to camera": the clips' own sound is used."""
 import re
 from pathlib import Path
 
@@ -18,9 +20,12 @@ def find_inputs(folder):
 
     if not clips:
         raise JamiError("No video clips found (.mp4 / .mov).", folder)
-    if len(voices) != 1:
-        names = ", ".join(v.name for v in voices) or "none"
-        raise JamiError(f"Need exactly one voice-over audio file, found {len(voices)}: {names}", folder)
+    if len(voices) > 1:
+        names = ", ".join(v.name for v in voices)
+        raise JamiError(f"Found {len(voices)} audio files ({names}). Use one voice-over, or none to keep the clips' own sound.", folder)
+    voice = voices[0] if voices else None
+    if len(clips) == 1:
+        return clips, voice
 
     unordered = [c.name for c in clips if not ORDER_RE.match(c.stem)]
     if unordered:
@@ -40,4 +45,4 @@ def find_inputs(folder):
             "Clip names look like camera timestamps, not a play order. Rename them 01, 02, 03...", folder
         )
     clips.sort(key=lambda c: int(ORDER_RE.match(c.stem).group(1)))
-    return clips, voices[0]
+    return clips, voice

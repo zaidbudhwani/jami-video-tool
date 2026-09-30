@@ -1,7 +1,9 @@
 """Dump and go: python -m jami_tool.pipeline <folder>
 
-Folder = numbered clips (01.mp4, 02.mp4...) + one voice-over (voice.m4a).
-Result = out/<job_id>/final.mp4 + copy.json, plus every intermediate file.
+Folder = numbered clips (01.mp4, 02.mp4...) + an optional voice-over (voice.m4a).
+No voice-over = talking to camera: the clips' own sound is used, and long videos
+are split into parts under 60s.
+Result = out/<job_id>/final.mp4 (or final_part1.mp4, final_part2.mp4...) + copy.json.
 """
 import argparse
 import json
@@ -10,26 +12,34 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import assemble, captions, ff, local_copy, music, silence, transcribe, writer
+from . import assemble, captions, ff, local_copy, music, own_audio, silence, transcribe, writer
 from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, VOICE_LUFS, WIDTH
 from .errors import JamiError
 from .inputs import find_inputs
 
 
-def render(job_dir, has_music):
-    args = ["-i", "video.mp4", "-i", "voice_trimmed.wav"]
-    voice = f"[1:a]loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,aresample={AUDIO_RATE},aformat=channel_layouts=stereo"
-    if has_music:
-        args += ["-i", "music_bed.wav"]
-        audio = f"{voice}[vo];[vo][2:a]amix=inputs=2:duration=first:normalize=0[a]"
+def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=None):
+    """Burn captions, level the voice, mix optional music, encode for TikTok/Reels/Shorts."""
+    args = []
+    if ss is not None:
+        args += ["-ss", f"{ss:.3f}", "-t", f"{dur:.3f}"]
+    args += ["-i", video]
+    src = "[0:a]"
+    if voice:
+        args += ["-i", voice]
+        src = "[1:a]"
+    level = f"{src}loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,aresample={AUDIO_RATE},aformat=channel_layouts=stereo"
+    if music_wav:
+        args += ["-i", music_wav]
+        audio = f"{level}[vo];[vo][{2 if voice else 1}:a]amix=inputs=2:duration=first:normalize=0[a]"
     else:
-        audio = f"{voice}[a]"
-    graph = f"[0:v]{captions.FILTER}[v];{audio}"
+        audio = f"{level}[a]"
+    graph = f"[0:v]subtitles={ass}[v];{audio}"
     ff.run([*args, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", FPS,
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
             "-c:a", "aac", "-b:a", "192k", "-ar", AUDIO_RATE, "-shortest", "-movflags", "+faststart",
-            "final.mp4"], cwd=job_dir, what="Final render")
+            out], cwd=job_dir, what="Final render")
 
 
 def verify(final):
@@ -49,7 +59,7 @@ def verify(final):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Turn Jami's clips + voice-over into a YouTube Short.")
+    ap = argparse.ArgumentParser(description="Turn Jami's clips into vertical short-form videos (TikTok, Reels, Shorts).")
     ap.add_argument("folder")
     ap.add_argument("--no-music", action="store_true", help="skip the music bed even if a track exists")
     ap.add_argument("--no-writer", action="store_true", help="skip titles/description")
@@ -61,36 +71,48 @@ def main(argv=None):
     job_id = a.job_id or f"{Path(a.folder).resolve().name}-{datetime.now():%Y%m%d-%H%M%S}"
     job = OUT_DIR / job_id
     job.mkdir(parents=True)
-    print(f"Job {job_id}: {len(clips)} clips + {voice.name}")
+    mode = "voice-over" if voice else "talking to camera (clips' own sound)"
+    print(f"Job {job_id}: {len(clips)} clip(s), {mode}")
     for c in clips:  # fail fast on a bad clip before the slow steps
         assemble.check_clip(c)
-
-    print("1/6 Transcribing voice-over...")
-    words = transcribe.transcribe(voice, job)
-
-    print("2/6 Trimming pauses over 0.7s...")
-    voice_wav, words, length = silence.trim_silence(voice, words, job)
-    orig = ff.probe(voice)["duration"]
-    print(f"  {orig:.1f}s -> {length:.1f}s")
-    if length > MAX_SECONDS:
-        raise JamiError(f"Voice-over is {length:.1f}s even after trimming pauses. Shorts must be under 60s. "
-                        f"Re-record about {length - MAX_SECONDS + 1:.0f}s shorter.", voice)
-
-    print("3/6 Normalizing and joining clips...")
-    _, fit = assemble.assemble(clips, length, job, words)
-
-    print("4/6 Captions...")
-    _, lines = captions.write_ass(words, job)
-    print(f"  {len(lines)} caption lines")
-
     track = None if a.no_music else music.pick_track()
-    print(f"5/6 Music: {track.name if track else 'none'}")
-    if track:
-        music.music_bed(track, length, job)
+    fit = {}
 
-    print("   Rendering final.mp4...")
-    render(job, bool(track))
-    final_len = verify(job / "final.mp4")
+    if voice:
+        print("1/6 Transcribing voice-over...")
+        words = transcribe.transcribe(voice, job)
+        print("2/6 Trimming pauses over 0.7s...")
+        voice_wav, words, length = silence.trim_silence(voice, words, job)
+        print(f"  {ff.probe(voice)['duration']:.1f}s -> {length:.1f}s")
+        if length > MAX_SECONDS:
+            raise JamiError(f"Voice-over is {length:.1f}s even after trimming pauses. Short-form videos must be "
+                            f"under 60s. Re-record about {length - MAX_SECONDS + 1:.0f}s shorter.", voice)
+        print("3/6 Normalizing and joining clips...")
+        video, fit = assemble.assemble(clips, length, job, words)
+        parts, voice_in = [(0.0, length)], voice_wav.name
+    else:
+        print("   Normalizing and joining clips...")
+        video, words, parts, fit = own_audio.prepare(clips, job)
+        voice_in = None
+
+    outputs = []
+    for n, (p0, p1) in enumerate(parts, 1):
+        tag = f" part {n}/{len(parts)}" if len(parts) > 1 else ""
+        name = "final.mp4" if len(parts) == 1 else f"final_part{n}.mp4"
+        part_words = [{**w, "start": round(w["start"] - p0, 3), "end": round(w["end"] - p0, 3)}
+                      for w in words if p0 <= w["start"] < p1]
+        print(f"4/6 Captions{tag}...")
+        ass = f"captions{'' if len(parts) == 1 else f'_part{n}'}.ass"
+        _, lines = captions.write_ass(part_words, job, ass)
+        print(f"  {len(lines)} caption lines")
+        print(f"5/6 Music{tag}: {track.name if track else 'none'}")
+        bed = music.music_bed(track, p1 - p0, job, f"music_bed_part{n}.wav").name if track else None
+        print(f"   Rendering {name}...")
+        render(job, Path(video).name, ass, name, voice=voice_in, music_wav=bed,
+               ss=None if voice else p0, dur=None if voice else p1 - p0)
+        outputs.append({"file": name, "length": round(verify(job / name), 2),
+                        "text": " ".join(w["word"] for w in part_words)})
+    final_len = outputs[0]["length"]
 
     copy_status = "skipped"
     transcript = (job / "transcript.txt").read_text(encoding="utf-8")
@@ -108,15 +130,18 @@ def main(argv=None):
             local_copy.write_local_copy(transcript, job)
             copy_status = "ok (auto)"
 
-    report = {"job_id": job_id, "final": str(job / "final.mp4"), "length": round(final_len, 2),
+    report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
+              "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),
               "music": track.name if track else None, "copy": copy_status,
               "seconds_to_build": round(time.time() - t0), **fit}
     (job / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
-    print(f"\nDONE  {job / 'final.mp4'}  ({final_len:.1f}s)")
-    if fit["short_by"]:
+    print()
+    for o in outputs:
+        print(f"DONE  {job / o['file']}  ({o['length']:.1f}s)")
+    if fit.get("short_by"):
         print(f"  NOTE: clips are {fit['short_by']:.1f}s short. The last frame is held. Add a clip to cover it.")
-    if fit["cut_from_end"]:
+    if fit.get("cut_from_end"):
         print(f"  {fit['cut_from_end']:.1f}s of extra footage was trimmed so the clips fit the voice.")
     if copy_status == "skipped":
         print("  Copy: skipped")

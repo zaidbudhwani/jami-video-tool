@@ -169,3 +169,11 @@ and all the processing stay here. Free, no account needed.
 
 The link changes every time you restart. For a permanent address you need a free Cloudflare
 account plus a domain (a "named tunnel").
+
+## Talking-to-camera videos (no voice-over)
+
+Upload clips without an audio file and the tool uses the clips' own sound: it transcribes
+what she says, cuts the pauses out of picture and sound together, and adds captions.
+Square or landscape clips are shown whole with black above and below so her face isn't cropped.
+Anything over 60 seconds is split into Part 1, Part 2... at natural pauses. Every file is
+vertical 1080x1920 and under 60s, so the same file posts to TikTok, Instagram Reels and YouTube Shorts.

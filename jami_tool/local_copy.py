@@ -16,7 +16,8 @@ PROPERTY_WORDS = ("home", "house", "bedroom", "bath", "kitchen", "acre", "acreag
 FILLER = re.compile(r"^(so|and|um|uh|okay|ok|well|now|alright|hi|hey)[, ]+", re.I)
 
 DANGLING = {"a", "an", "the", "in", "on", "at", "to", "for", "of", "with", "and", "or", "but", "then",
-            "i", "we", "you", "is", "are", "some", "my", "our", "your"}
+            "i", "we", "you", "is", "are", "some", "my", "our", "your",
+            "very", "really", "so", "just", "that", "this", "it", "was", "be", "have", "you're", "it's"}
 
 CTA_PROPERTY = "Want to see it in person or have questions? Send me a message. I would be honored to help."
 CTA_GENERAL = "Follow along for more. I share a little bit of everything here."

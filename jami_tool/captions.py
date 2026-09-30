@@ -10,9 +10,8 @@ STYLE = (f"Style: Default,Arial,78,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
          f"-1,0,0,0,100,100,0,0,1,6,0,2,80,80,{MARGIN_V},1")
 BREAK_AFTER = (".", ",", "?", "!", ";", ":")
 
-# Burned in during the final render. Uses the bare filename with cwd=job_dir,
+# Burned in during the final render with the bare filename and cwd=job_dir,
 # which avoids Windows drive-letter escaping inside ffmpeg filters.
-FILTER = "subtitles=captions.ass"
 
 
 def group_lines(words):
@@ -67,7 +66,7 @@ def rows(text):
     return r"\N".join(" ".join(w[i:i + size]) for i in range(0, len(w), size))
 
 
-def write_ass(words, job_dir):
+def write_ass(words, job_dir, name="captions.ass"):
     lines = group_lines(words)
     body = "\n".join(
         f"Dialogue: 0,{_ts(l['start'])},{_ts(l['end'])},Default,,0,0,0,,"
@@ -78,6 +77,6 @@ def write_ass(words, job_dir):
            "Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,"
            f"MarginL,MarginR,MarginV,Encoding\n{STYLE}\n\n"
            "[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n" + body + "\n")
-    path = Path(job_dir) / "captions.ass"
+    path = Path(job_dir) / name
     path.write_text(ass, encoding="utf-8")
     return path, lines

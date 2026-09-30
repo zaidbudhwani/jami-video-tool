@@ -10,12 +10,12 @@ def pick_track():
     return tracks[0] if tracks else None
 
 
-def music_bed(track, length, job_dir):
+def music_bed(track, length, job_dir, name="music_bed.wav"):
     """Loop/trim the track to length and set its average level to MUSIC_DB."""
     track = Path(track)
     mean = ff.max_volume_db(track).get("mean_volume")
     gain = MUSIC_DB - mean if mean is not None else 0
-    out = Path(job_dir) / "music_bed.wav"
+    out = Path(job_dir) / name
     fade_at = max(0.0, length - 1.5)
     ff.run(["-stream_loop", "-1", "-i", track, "-t", f"{length:.3f}",
             "-af", f"volume={gain:.2f}dB,afade=t=out:st={fade_at:.2f}:d=1.5,aresample={AUDIO_RATE}",
