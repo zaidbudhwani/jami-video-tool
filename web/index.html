@@ -380,6 +380,7 @@ function finish(id, r) {
   if (rep.music) chips.push(`<span class="chip">Music added</span>`);
   if (rep.short_by) chips.push(`<span class="chip warn">Clips ${rep.short_by.toFixed(1)}s short, so the last frame is held. Add a clip to cover it.</span>`);
   if (rep.cut_from_end > 1) chips.push(`<span class="chip">${rep.cut_from_end.toFixed(0)}s of extra footage trimmed</span>`);
+  (rep.warnings || []).forEach(w => chips.push(`<span class="chip warn">⚠ ${esc(w.message)}</span>`));
   $("notes").innerHTML = chips.join("");
 
   const c = r.copy;

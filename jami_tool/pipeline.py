@@ -12,7 +12,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import assemble, captions, ff, local_copy, music, own_audio, settings, silence, transcribe, writer
+from . import assemble, captions, ff, local_copy, music, own_audio, quality, settings, silence, transcribe, writer
 from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, VOICE_LUFS, WIDTH
 from .errors import JamiError
 from .inputs import find_inputs
@@ -100,6 +100,14 @@ def main(argv=None):
         words = captions.apply_fixes(words)
         voice_in = None
 
+    print("   Checking clip quality (shake, blur, light, audio)...")
+    normed = sorted((job / "normalized").glob("*.mp4"))
+    names = [clips[int(f.stem) - 1].name for f in normed]
+    warnings = quality.analyze(job, normed, names, voice or job / "joined.mp4",
+                               voice.name if voice else "your clips")
+    for w in warnings:
+        print(f"  HEADS UP: {w['message']}")
+
     outputs = []
     for n, (p0, p1) in enumerate(parts, 1):
         tag = f" part {n}/{len(parts)}" if len(parts) > 1 else ""
@@ -139,7 +147,7 @@ def main(argv=None):
     report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
               "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),
               "music": track.name if track else None, "copy": copy_status,
-              "seconds_to_build": round(time.time() - t0), "settings": opts, **fit}
+              "seconds_to_build": round(time.time() - t0), "settings": opts, "warnings": warnings, **fit}
     (job / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     print()
