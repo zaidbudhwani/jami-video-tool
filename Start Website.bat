@@ -20,4 +20,4 @@ echo   Keep this window open and the computer awake while she uses it.
 echo   The link changes each time you start this.
 echo  ================================================================
 echo.
-"C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --no-autoupdate --url http://localhost:8000
+"C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --no-autoupdate --protocol http2 --url http://localhost:8000
