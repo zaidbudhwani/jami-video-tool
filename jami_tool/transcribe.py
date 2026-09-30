@@ -32,7 +32,7 @@ def transcribe(voice, job_dir, reuse=None):
 
     model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
     segments, _ = model.transcribe(str(voice), language="en", word_timestamps=True, vad_filter=False,
-                                 initial_prompt="Jami Gordon, Pinnacle Realty.")
+                                 initial_prompt="Jami Gordon, Pinnacle Realty. Um, so, uh, I was like, hmm, let me think.")
     words = [
         {"word": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
         for seg in segments for w in (seg.words or []) if w.word.strip()

@@ -11,19 +11,40 @@ from . import settings
 from .config import AUDIO_RATE, SILENCE_KEEP
 
 
+FILLERS = {"um", "umm", "uh", "uhh", "uhm", "er", "erm", "ah", "hmm", "hm", "mm", "mhm"}
+FILLER_PAD = 0.04   # tight cut around a removed "um" so it doesn't sound chopped
+
+
+def is_filler(w):
+    return w["word"].strip(" ,.!?-…").lower() in FILLERS
+
+
+def clean(words):
+    """Words that stay in the video: fillers removed if that setting is on."""
+    if not settings.get("remove_fillers"):
+        return list(words)
+    return [w for w in words if not is_filler(w)] or list(words)
+
+
 def keep_segments(words, total):
-    """Spans of the original voice to keep."""
+    """Spans of the original audio to keep: long pauses and filler words are cut."""
     gap = settings.get("pause_gap")
+    kept = clean(words)
+    filler_times = [(w["start"], w["end"]) for w in words if w not in kept]
     segs = []
-    start = max(0.0, words[0]["start"] - SILENCE_KEEP)
-    prev_end = words[0]["end"]
-    for w in words[1:]:
+    start = max(0.0, kept[0]["start"] - SILENCE_KEEP)
+    prev_end = kept[0]["end"]
+    for w in kept[1:]:
+        had_filler = any(prev_end <= fs < w["start"] for fs, _ in filler_times)
         if w["start"] - prev_end > gap:
             segs.append((start, prev_end + SILENCE_KEEP))
             start = w["start"] - SILENCE_KEEP
+        elif had_filler:
+            segs.append((start, prev_end + FILLER_PAD))
+            start = w["start"] - FILLER_PAD
         prev_end = max(prev_end, w["end"])
     segs.append((start, min(total, prev_end + 0.4)))
-    return [(round(a, 3), round(b, 3)) for a, b in segs]
+    return [(round(a, 3), round(b, 3)) for a, b in segs if b - a > 0.05]
 
 
 def remap(words, segs):
@@ -49,7 +70,7 @@ def trim_silence(voice, words, job_dir):
     out = job_dir / "voice_trimmed.wav"
     ff.run(["-i", voice, "-filter_complex", f"{parts}{chain}concat=n={len(segs)}:v=0:a=1,aresample={AUDIO_RATE}[a]",
             "-map", "[a]", "-ac", "1", out], file=voice, what="Silence trim")
-    new_words = remap(words, segs)
+    new_words = remap(clean(words), segs)
     length = round(sum(b - a for a, b in segs), 3)
     (job_dir / "words_trimmed.json").write_text(json.dumps(new_words, indent=1), encoding="utf-8")
     (job_dir / "silence_cuts.json").write_text(json.dumps(

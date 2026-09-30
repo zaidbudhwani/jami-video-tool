@@ -207,6 +207,7 @@
       <div class="fb-group"><div class="label">Pauses</div><div class="opts">
         <button class="opt" data-k="pause" data-v="-1">Cut more pauses (snappier)</button>
         <button class="opt" data-k="pause" data-v="1">Keep more pauses (more natural)</button>
+        <button class="opt" data-k="fillers" data-v="1" id="fillerToggle">Keep the "um"s and "uh"s</button>
       </div></div>
 
       <div class="fb-group" id="frameGroup"><div class="label">Framing</div><div class="opts">
@@ -415,6 +416,7 @@ const NAMES = {
   pos: v => v > 0 ? "captions higher" : "captions lower",
   capoff: () => cur.captions_on === false ? "captions on" : "captions off",
   pause: v => v < 0 ? "cut more pauses" : "keep more pauses",
+  fillers: () => cur.remove_fillers === false ? "cut ums" : "keep ums",
   frame: v => v === "fill" ? "fill the screen" : "show whole frame",
   music: v => v === "off" ? "no music" : v > 0 ? "louder music" : "quieter music",
 };
@@ -448,6 +450,7 @@ function changes() {
   if (pick.capoff) c.captions_on = cur.captions_on === false;
   if (pick.pause) c.pause_gap = +(cur.pause_gap + STEP.pause * pick.pause).toFixed(2);
   if (pick.frame) c.framing = pick.frame;
+  if (pick.fillers) c.remove_fillers = cur.remove_fillers === false;
   if (pick.music === "off") c.music_on = false;
   else if (pick.music) c.music_db = cur.music_db + STEP.music * pick.music;
   const f = fixes();
@@ -462,9 +465,10 @@ function updateSummary() {
   $("remake").disabled = !all.length;
 }
 function resetFeedback(report) {
-  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.3, pause_gap: 0.7, music_db: -22, framing: "auto" }, report.settings);
+  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.3, pause_gap: 0.7, remove_fillers: true, music_db: -22, framing: "auto" }, report.settings);
   pick = {};
   document.querySelectorAll(".opt").forEach(x => x.classList.remove("on"));
+  $("fillerToggle").textContent = cur.remove_fillers === false ? 'Cut the "um"s and "uh"s' : 'Keep the "um"s and "uh"s';
   $("capToggle").textContent = cur.captions_on === false ? "Turn captions on" : "Turn captions off";
   $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio");
   $("musicGroup").classList.toggle("hidden", !report.music);

@@ -112,7 +112,7 @@ def prepare(clips, job, reuse=None):
     total = ff.probe(joined)["duration"]
     segs = silence.keep_segments(words, total)
     trimmed = cut_pauses(job, segs)
-    words = silence.remap(words, segs)
+    words = silence.remap(silence.clean(words), segs)
     length = ff.probe(trimmed)["duration"]
     print(f"  {total:.1f}s -> {length:.1f}s")
     parts = split_points(words, length)
