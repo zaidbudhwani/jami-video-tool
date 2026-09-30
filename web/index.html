@@ -4,88 +4,178 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jami's Video Maker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#faf8f5; --card:#fff; --ink:#222; --muted:#6b6b6b; --line:#e4dfd8; --accent:#2f6b4f; --warn:#9a5b00; --bad:#a3281f; }
+  :root {
+    --bg: #f6f1ea; --bg2: #efe6da; --card: #fffdf9; --ink: #1f2a24; --muted: #6d6a64;
+    --line: #e5dccf; --accent: #2f5d46; --accent-ink: #fff; --accent-soft: #e4eee7;
+    --clay: #c0643f; --clay-soft: #f7e6dc; --warn: #8a5300; --warn-soft: #fbf0dc; --bad: #a3281f; --bad-soft: #fbe7e4;
+    --shadow: 0 1px 2px rgba(40,30,20,.05), 0 8px 24px rgba(40,30,20,.06);
+    --serif: "Fraunces", Georgia, "Times New Roman", serif;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151a17; --bg2: #1b221e; --card: #1f2723; --ink: #eee9e1; --muted: #a39d93;
+      --line: #313b35; --accent: #7fc19c; --accent-ink: #10231a; --accent-soft: #23342b;
+      --clay: #e39472; --clay-soft: #3a2a22; --warn: #e8b86a; --warn-soft: #362c1b; --bad: #f08a80; --bad-soft: #3a2220;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+    }
+  }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; }
-  h1 { font-size: 26px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 24px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
-  #drop { border:2px dashed var(--line); border-radius:12px; padding:36px 16px; text-align:center; cursor:pointer; background:var(--card); }
-  #drop.over { border-color: var(--accent); background:#f1f7f3; }
-  #drop b { display:block; font-size:18px; margin-bottom:4px; }
-  ol { padding-left: 0; margin: 8px 0 0; list-style: none; counter-reset: n; }
-  li.clip { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); counter-increment:n; }
-  li.clip::before { content: counter(n, decimal-leading-zero); font-weight:700; color:var(--accent); width:28px; }
-  li.clip span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:4px 10px; cursor:pointer; }
-  button:disabled { opacity:.4; cursor:default; }
-  .big { width:100%; background:var(--accent); color:#fff; border:none; padding:14px; font-size:18px; font-weight:600; border-radius:10px; }
-  .label { font-size:13px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:14px 0 4px; }
-  .row { display:flex; gap:8px; align-items:flex-start; }
-  .row .text { flex:1; white-space:pre-wrap; }
-  .note { color:var(--warn); }
-  .err { color:var(--bad); white-space:pre-wrap; }
-  video { width:100%; max-height:70vh; background:#000; border-radius:10px; }
-  .hidden { display:none; }
-  .muted { color:var(--muted); font-size:14px; }
-  .spinner { display:inline-block; width:16px; height:16px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:s 1s linear infinite; vertical-align:-3px; margin-right:6px; }
-  @keyframes s { to { transform: rotate(360deg); } }
+  html { background: var(--bg); }
+  body { margin: 0; min-height: 100vh; color: var(--ink); font: 16px/1.55 var(--sans);
+         background: radial-gradient(1200px 500px at 50% -200px, var(--bg2), var(--bg)); }
+  main { max-width: 620px; margin: 0 auto; padding: 32px 16px 80px; }
+
+  header { text-align: center; margin-bottom: 28px; }
+  .mark { width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 16px; display: grid; place-items: center;
+          background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow); }
+  h1 { font: 650 32px/1.15 var(--serif); letter-spacing: -.01em; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0; font-size: 17px; }
+  .brand { color: var(--muted); font-size: 13px; letter-spacing: .06em; text-transform: uppercase; margin-top: 10px; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 22px; margin-bottom: 16px; box-shadow: var(--shadow); }
+  h2 { font: 600 20px/1.3 var(--serif); margin: 0 0 4px; }
+
+  #drop { display: block; border: 2px dashed var(--line); border-radius: 18px; padding: 44px 20px; text-align: center; cursor: pointer;
+          background: var(--card); transition: border-color .15s, background .15s, transform .15s; box-shadow: var(--shadow); }
+  #drop:hover { border-color: var(--accent); }
+  #drop.over { border-color: var(--accent); background: var(--accent-soft); transform: scale(1.01); }
+  #drop .icon { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+  #drop b { display: block; font: 600 21px/1.3 var(--serif); margin-bottom: 4px; }
+  #drop.compact { padding: 18px; }
+  #drop.compact .icon, #drop.compact .hint { display: none; }
+  #drop.compact b { font-size: 16px; font-family: var(--sans); color: var(--accent); margin: 0; }
+
+  .tips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 14px 0 0; padding: 0; list-style: none; }
+  .tips li { font-size: 13px; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 4px 12px; }
+
+  .label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 18px 0 8px; }
+  .label:first-child { margin-top: 0; }
+  ol { padding: 0; margin: 0; list-style: none; counter-reset: n; }
+  li.clip { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--line);
+            border-radius: 12px; background: var(--bg); counter-increment: n; }
+  li.clip::before { content: counter(n, decimal-leading-zero); font: 600 14px var(--sans); color: var(--accent-ink); background: var(--accent);
+                    border-radius: 8px; min-width: 32px; height: 28px; display: grid; place-items: center; }
+  li.clip span, .voice span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .voice { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--clay-soft); }
+  .voice svg { color: var(--clay); flex: none; }
+  .voice.missing { background: var(--warn-soft); color: var(--warn); }
+
+  button { font: inherit; color: var(--ink); border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 6px 12px; cursor: pointer; transition: background .15s, border-color .15s; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .35; cursor: default; }
+  .icon-btn { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; }
+  .big { display: block; width: 100%; margin-top: 20px; background: var(--accent); color: var(--accent-ink); border: none; padding: 16px;
+         font-size: 18px; font-weight: 600; border-radius: 14px; box-shadow: var(--shadow); }
+  .big:hover:not(:disabled) { filter: brightness(1.08); }
+  .ghost { background: none; border: none; color: var(--muted); text-decoration: underline; display: block; margin: 12px auto 0; }
+  a { color: var(--accent); }
+
+  .err-box { background: var(--bad-soft); color: var(--bad); border-radius: 12px; padding: 12px 14px; white-space: pre-wrap; margin: 14px 0 0; }
+  .err-box:empty { display: none; }
+
+  /* progress */
+  .steps { list-style: none; margin: 18px 0 0; padding: 0; }
+  .steps li { display: flex; align-items: center; gap: 12px; padding: 9px 0; color: var(--muted); }
+  .steps .dot { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; flex: none; font-size: 13px; }
+  .steps li.active { color: var(--ink); font-weight: 600; }
+  .steps li.active .dot { border-color: var(--accent); border-top-color: transparent; animation: spin 1s linear infinite; }
+  .steps li.done .dot { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .steps li.done .dot::after { content: "✓"; }
+  .bar { height: 8px; border-radius: 99px; background: var(--bg2); overflow: hidden; margin-top: 12px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .4s; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* results */
+  .player { background: #000; border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); margin-bottom: 16px; }
+  video { display: block; width: 100%; max-height: 72vh; background: #000; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 4px; }
+  .chip { font-size: 14px; border-radius: 99px; padding: 4px 12px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  .chip.warn { background: var(--warn-soft); color: var(--warn); }
+  .field { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: var(--bg); }
+  .field .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  .field .top .label { margin: 0; }
+  .field .text { white-space: pre-wrap; }
+  .field.title .text { font: 500 18px/1.35 var(--serif); }
+  .field button.copied { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .notes { background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 12px 14px; margin-top: 6px; }
+  .notes p { margin: 4px 0; }
+  .ai { margin-top: 18px; padding: 16px; border-radius: 14px; background: var(--clay-soft); }
+  .ai h3 { margin: 0 0 4px; font: 600 17px var(--serif); }
+  .ai p { margin: 0 0 12px; color: var(--muted); font-size: 15px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .hidden { display: none !important; }
+  .fade { animation: fade .3s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } }
 </style>
 </head>
 <body>
 <main>
-  <h1>Jami's Video Maker</h1>
-  <p class="sub">Drop in your clips and your voice-over. You'll get a finished Short back to review.</p>
+  <header>
+    <div class="mark" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg>
+    </div>
+    <h1>Jami's Video Maker</h1>
+    <p class="sub">Drop in your clips and voice-over. Get a finished Short back to review.</p>
+    <div class="brand">Jami Gordon · Pinnacle Realty</div>
+  </header>
 
-  <section id="pick">
+  <section id="pick" class="fade">
     <label id="drop">
-      <b>Drop files here</b>
-      <span class="muted">or tap to choose: your video clips + one voice-over</span>
+      <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg></div>
+      <b>Drop your files here</b>
+      <span class="hint muted">or tap to choose your video clips and one voice-over</span>
       <input id="files" type="file" multiple accept="video/*,audio/*,.m4a" hidden>
     </label>
+    <ul class="tips" id="tips">
+      <li>Phone clips are fine</li><li>Any order, you can fix it</li><li>Under 60 seconds of voice</li>
+    </ul>
 
-    <div id="list" class="card hidden">
+    <div id="list" class="card hidden fade" style="margin-top:16px">
       <div class="label">Clips, in play order</div>
       <ol id="clips"></ol>
-      <p class="muted">Use the arrows if the order is wrong.</p>
       <div class="label">Voice-over</div>
-      <div id="voice"></div>
-      <p id="pickErr" class="err"></p>
+      <div id="voice" class="voice"></div>
+      <p id="pickErr" class="err-box"></p>
       <button id="go" class="big">Make my video</button>
-      <p class="muted" style="text-align:center"><a href="#" id="reset">Start over</a></p>
+      <button class="ghost" id="reset">Start over</button>
     </div>
   </section>
 
-  <section id="working" class="card hidden">
-    <p><span class="spinner"></span><b id="step">Uploading...</b></p>
+  <section id="working" class="card hidden fade">
+    <h2 id="step">Uploading your files…</h2>
     <p class="muted">This usually takes a few minutes. You can leave this page open and come back.</p>
+    <div class="bar"><i id="barFill"></i></div>
+    <ul class="steps" id="steps"></ul>
   </section>
 
-  <section id="failed" class="card hidden">
-    <b>Something needs fixing</b>
-    <p id="failMsg" class="err"></p>
-    <button onclick="location.reload()">Try again</button>
+  <section id="failed" class="card hidden fade">
+    <h2>Something needs fixing</h2>
+    <p class="muted">Nothing was made. Here's what went wrong:</p>
+    <p id="failMsg" class="err-box"></p>
+    <button class="big" onclick="location.reload()">Try again</button>
   </section>
 
-  <section id="done" class="hidden">
+  <section id="done" class="hidden fade">
+    <div class="player"><video id="player" controls playsinline></video></div>
     <div class="card">
-      <video id="player" controls playsinline></video>
-      <p id="notes"></p>
-      <a id="dl"><button class="big">Download video</button></a>
+      <div class="chips" id="notes"></div>
+      <a id="dl" download><button class="big" tabindex="-1">Download video</button></a>
     </div>
     <div class="card" id="copyCard">
-      <b>Titles and description</b>
-      <span class="muted" id="copySrc"></span>
+      <h2>Titles &amp; description</h2>
+      <p class="muted" id="copySrc" style="margin-top:0"></p>
       <div id="copy"></div>
-      <div id="aiBox" class="hidden">
-        <div class="label">Want more polished titles?</div>
-        <p class="muted">Copy this, paste it into <a href="https://claude.ai" target="_blank" rel="noopener">claude.ai</a> (free), and it will write options in your voice.</p>
+      <div id="aiBox" class="ai hidden">
+        <h3>Want more polished titles?</h3>
+        <p>Copy this prompt, paste it into <a href="https://claude.ai" target="_blank" rel="noopener">claude.ai</a> (free), and it will write options in your voice.</p>
         <button id="copyPrompt">Copy prompt</button>
       </div>
     </div>
-    <button onclick="location.reload()">Make another video</button>
+    <button class="big" onclick="location.reload()" style="background:var(--card);color:var(--ink);border:1px solid var(--line)">Make another video</button>
   </section>
 </main>
 
@@ -93,6 +183,13 @@
 const $ = id => document.getElementById(id);
 const isAudio = f => /\.(m4a|mp3|wav|aac)$/i.test(f.name) || f.type.startsWith("audio");
 const isVideo = f => /\.(mp4|mov|m4v)$/i.test(f.name) || f.type.startsWith("video");
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ICON = {
+  up: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 15l6-6 6 6"/></svg>',
+  down: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>',
+  x: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  mic: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>',
+};
 let clips = [], voice = null, aiPrompt = "";
 
 function addFiles(list) {
@@ -105,21 +202,29 @@ function addFiles(list) {
 }
 
 function render() {
-  $("list").classList.toggle("hidden", !clips.length && !voice);
+  const any = clips.length || voice;
+  $("list").classList.toggle("hidden", !any);
+  $("tips").classList.toggle("hidden", !!any);
+  $("drop").classList.toggle("compact", !!any);
+  $("drop").querySelector("b").textContent = any ? "+ Add more files" : "Drop your files here";
   $("clips").innerHTML = "";
   clips.forEach((f, i) => {
     const li = document.createElement("li");
     li.className = "clip";
-    li.innerHTML = `<span></span><button ${i ? "" : "disabled"}>&uarr;</button><button ${i < clips.length - 1 ? "" : "disabled"}>&darr;</button><button>&times;</button>`;
-    li.querySelector("span").textContent = f.name;
+    li.innerHTML = `<span>${esc(f.name)}</span>
+      <button class="icon-btn" aria-label="Move up" ${i ? "" : "disabled"}>${ICON.up}</button>
+      <button class="icon-btn" aria-label="Move down" ${i < clips.length - 1 ? "" : "disabled"}>${ICON.down}</button>
+      <button class="icon-btn" aria-label="Remove">${ICON.x}</button>`;
     const [up, down, del] = li.querySelectorAll("button");
     up.onclick = () => { [clips[i - 1], clips[i]] = [clips[i], clips[i - 1]]; render(); };
     down.onclick = () => { [clips[i + 1], clips[i]] = [clips[i], clips[i + 1]]; render(); };
     del.onclick = () => { clips.splice(i, 1); render(); };
     $("clips").appendChild(li);
   });
-  $("voice").textContent = voice ? voice.name : "None yet. Add your voice-over audio file.";
-  $("pickErr").textContent = !clips.length ? "Add at least one video clip." : !voice ? "Add your voice-over." : "";
+  if (!clips.length) $("clips").innerHTML = '<li class="muted">No clips yet</li>';
+  $("voice").className = "voice" + (voice ? "" : " missing");
+  $("voice").innerHTML = voice ? `${ICON.mic}<span>${esc(voice.name)}</span>` : "<span>No voice-over yet. Add your audio file.</span>";
+  $("pickErr").textContent = !clips.length ? "Add at least one video clip." : !voice ? "Add your voice-over to continue." : "";
   $("go").disabled = !clips.length || !voice;
 }
 
@@ -128,10 +233,23 @@ drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add(
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); });
 $("files").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
-$("reset").onclick = e => { e.preventDefault(); clips = []; voice = null; render(); };
+$("reset").onclick = () => { clips = []; voice = null; render(); };
 
 function show(id) {
   for (const s of ["pick", "working", "failed", "done"]) $(s).classList.toggle("hidden", s !== id);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+const STEPS = [
+  ["upload", "Uploading your files"], ["1/6", "Listening to your voice-over"], ["2/6", "Trimming the pauses"],
+  ["3/6", "Lining up your clips"], ["4/6", "Adding captions"], ["5/6", "Adding music"],
+  ["Rendering", "Putting it all together"], ["6/6", "Writing titles"],
+];
+$("steps").innerHTML = STEPS.map(([, t]) => `<li><span class="dot"></span>${t}</li>`).join("");
+function setStep(idx, label) {
+  [...$("steps").children].forEach((li, i) => li.className = i < idx ? "done" : i === idx ? "active" : "");
+  $("step").textContent = (label || STEPS[idx][1]) + "…";
+  $("barFill").style.width = Math.round((idx / STEPS.length) * 100) + "%";
 }
 
 $("go").onclick = () => {
@@ -139,23 +257,19 @@ $("go").onclick = () => {
   clips.forEach(f => fd.append("clips", f, f.name));
   fd.append("voice", voice, voice.name);
   show("working");
+  setStep(0);
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/jobs");
-  xhr.upload.onprogress = e => { if (e.lengthComputable) $("step").textContent = `Uploading... ${Math.round(e.loaded / e.total * 100)}%`; };
+  xhr.upload.onprogress = e => { if (e.lengthComputable) setStep(0, `Uploading your files, ${Math.round(e.loaded / e.total * 100)}%`); };
   xhr.onload = () => {
-    const r = JSON.parse(xhr.responseText || "{}");
+    let r = {};
+    try { r = JSON.parse(xhr.responseText || "{}"); } catch (_) {}
     if (xhr.status !== 200) return fail(r.detail || "Upload failed.");
     try { localStorage.setItem("lastJob", r.job_id); } catch (_) {}
     poll(r.job_id);
   };
-  xhr.onerror = () => fail("Upload failed. Is the tool still running on the computer?");
+  xhr.onerror = () => fail("Upload failed. Is the Video Maker window still open on the computer?");
   xhr.send(fd);
-};
-
-const STEP_NAMES = {
-  "1/6": "Listening to your voice-over...", "2/6": "Trimming the pauses...",
-  "3/6": "Lining up your clips...", "4/6": "Adding captions...",
-  "5/6": "Adding music...", "Rendering": "Putting it all together...", "6/6": "Writing titles...",
 };
 
 async function poll(id) {
@@ -163,22 +277,30 @@ async function poll(id) {
   try { r = await (await fetch(`/api/jobs/${id}`)).json(); } catch (_) { return setTimeout(() => poll(id), 3000); }
   if (r.status === "failed") return fail(r.error);
   if (r.status !== "done") {
-    const key = Object.keys(STEP_NAMES).find(k => (r.step || "").includes(k));
-    $("step").textContent = key ? STEP_NAMES[key] : "Waiting to start...";
+    const idx = STEPS.findIndex(([k]) => (r.step || "").includes(k));
+    setStep(idx > 0 ? idx : 1, idx > 0 ? null : r.status === "queued" ? "Waiting for the last video to finish" : null);
     return setTimeout(() => poll(id), 2000);
   }
+  try { localStorage.removeItem("lastJob"); } catch (_) {}
   finish(id, r);
 }
 
-function fail(msg) { $("failMsg").textContent = msg; show("failed"); }
+function fail(msg) {
+  try { localStorage.removeItem("lastJob"); } catch (_) {}
+  $("failMsg").textContent = msg; show("failed");
+}
 
-function field(label, text) {
+function field(label, text, cls = "") {
   const wrap = document.createElement("div");
-  wrap.innerHTML = `<div class="label"></div><div class="row"><div class="text"></div><button>Copy</button></div>`;
+  wrap.className = "field " + cls;
+  wrap.innerHTML = `<div class="top"><div class="label"></div><button>Copy</button></div><div class="text"></div>`;
   wrap.querySelector(".label").textContent = label;
   wrap.querySelector(".text").textContent = text;
   const b = wrap.querySelector("button");
-  b.onclick = () => navigator.clipboard.writeText(text).then(() => { b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1500); });
+  b.onclick = () => navigator.clipboard.writeText(text).then(() => {
+    b.textContent = "Copied ✓"; b.classList.add("copied");
+    setTimeout(() => { b.textContent = "Copy"; b.classList.remove("copied"); }, 1500);
+  });
   return wrap;
 }
 
@@ -186,39 +308,42 @@ function finish(id, r) {
   show("done");
   $("player").src = `/api/jobs/${id}/final.mp4`;
   $("dl").href = `/api/jobs/${id}/final.mp4`;
-  const rep = r.report, notes = [];
-  notes.push(`${rep.length.toFixed(1)} seconds long.`);
-  if (rep.short_by) notes.push(`<span class="note">Your clips are ${rep.short_by.toFixed(1)}s short, so the last frame is held. Add a clip to cover it.</span>`);
-  if (rep.cut_from_end > 1) notes.push(`<span class="muted">${rep.cut_from_end.toFixed(0)}s of extra footage was cut from the end.</span>`);
-  $("notes").innerHTML = notes.join("<br>");
+  const rep = r.report, chips = [`<span class="chip">${rep.length.toFixed(1)} seconds</span>`];
+  if (rep.music) chips.push(`<span class="chip">Music added</span>`);
+  if (rep.short_by) chips.push(`<span class="chip warn">Clips ${rep.short_by.toFixed(1)}s short, so the last frame is held. Add a clip to cover it.</span>`);
+  if (rep.cut_from_end > 1) chips.push(`<span class="chip">${rep.cut_from_end.toFixed(0)}s of extra footage trimmed</span>`);
+  $("notes").innerHTML = chips.join("");
 
   const c = r.copy;
   if (!c) { $("copyCard").classList.add("hidden"); return; }
-  $("copySrc").textContent = c.source ? " (pulled from your own words)" : " (written by AI)";
+  $("copySrc").textContent = c.source ? "Pulled from your own words. Pick one and tweak as you like." : "Written in your voice. Review before posting.";
   const box = $("copy");
-  (c.titles || []).forEach((t, i) => box.appendChild(field(`Title option ${i + 1}`, t)));
+  box.innerHTML = "";
+  (c.titles || []).forEach((t, i) => box.appendChild(field(`Title option ${i + 1}`, t, "title")));
   box.appendChild(field("Hook", c.hook));
   box.appendChild(field("Description", c.description));
   box.appendChild(field("Call to action", c.cta));
   if (c.review_notes && c.review_notes.length) {
     const n = document.createElement("div");
-    n.innerHTML = `<div class="label">Check before posting</div>`;
-    c.review_notes.forEach(t => { const p = document.createElement("p"); p.className = "note"; p.textContent = t; n.appendChild(p); });
+    n.className = "notes";
+    n.innerHTML = `<div class="label" style="color:inherit;margin:0 0 4px">Check before posting</div>`;
+    c.review_notes.forEach(t => { const p = document.createElement("p"); p.textContent = t; n.appendChild(p); });
     box.appendChild(n);
   }
   if (r.ai_prompt) {
     aiPrompt = r.ai_prompt;
     $("aiBox").classList.remove("hidden");
-    $("copyPrompt").onclick = () => navigator.clipboard.writeText(aiPrompt).then(() => $("copyPrompt").textContent = "Copied. Now paste it into claude.ai");
+    $("copyPrompt").onclick = () => navigator.clipboard.writeText(aiPrompt).then(() => $("copyPrompt").textContent = "Copied ✓ Now paste it into claude.ai");
   }
 }
 
+render();
 // Came back after closing the tab? Pick the last job up again.
 try {
   const last = localStorage.getItem("lastJob");
   if (last) fetch(`/api/jobs/${last}`).then(r => r.ok ? r.json() : null).then(r => {
-    if (r && r.status !== "failed") { show(r.status === "done" ? "done" : "working"); poll(last); }
-    localStorage.removeItem("lastJob");
+    if (!r) return localStorage.removeItem("lastJob");
+    show(r.status === "done" ? "done" : "working"); poll(last);
   }).catch(() => {});
 } catch (_) {}
 </script>

@@ -77,7 +77,7 @@ def main(argv=None):
                         f"Re-record about {length - MAX_SECONDS + 1:.0f}s shorter.", voice)
 
     print("3/6 Normalizing and joining clips...")
-    _, fit = assemble.assemble(clips, length, job)
+    _, fit = assemble.assemble(clips, length, job, words)
 
     print("4/6 Captions...")
     _, lines = captions.write_ass(words, job)
@@ -117,7 +117,7 @@ def main(argv=None):
     if fit["short_by"]:
         print(f"  NOTE: clips are {fit['short_by']:.1f}s short. The last frame is held. Add a clip to cover it.")
     if fit["cut_from_end"]:
-        print(f"  {fit['cut_from_end']:.1f}s of footage was cut from the end to match the voice.")
+        print(f"  {fit['cut_from_end']:.1f}s of extra footage was trimmed so the clips fit the voice.")
     if copy_status == "skipped":
         print("  Copy: skipped")
     else:
