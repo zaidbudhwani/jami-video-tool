@@ -12,7 +12,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import assemble, captions, ff, local_copy, music, own_audio, silence, transcribe, writer
+from . import assemble, captions, ff, local_copy, music, own_audio, settings, silence, transcribe, writer
 from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, VOICE_LUFS, WIDTH
 from .errors import JamiError
 from .inputs import find_inputs
@@ -64,9 +64,13 @@ def main(argv=None):
     ap.add_argument("--no-music", action="store_true", help="skip the music bed even if a track exists")
     ap.add_argument("--no-writer", action="store_true", help="skip titles/description")
     ap.add_argument("--job-id", help="use this job id instead of folder name + time")
+    ap.add_argument("--settings", help="JSON file of one-off setting overrides (from feedback)")
+    ap.add_argument("--reuse", help="earlier job folder for the same files: reuse its transcript")
     a = ap.parse_args(argv)
 
     t0 = time.time()
+    overrides = json.loads(Path(a.settings).read_text(encoding="utf-8")) if a.settings else {}
+    opts = settings.configure(overrides)
     clips, voice = find_inputs(a.folder)
     job_id = a.job_id or f"{Path(a.folder).resolve().name}-{datetime.now():%Y%m%d-%H%M%S}"
     job = OUT_DIR / job_id
@@ -75,12 +79,12 @@ def main(argv=None):
     print(f"Job {job_id}: {len(clips)} clip(s), {mode}")
     for c in clips:  # fail fast on a bad clip before the slow steps
         assemble.check_clip(c)
-    track = None if a.no_music else music.pick_track()
+    track = None if a.no_music or not opts["music_on"] else music.pick_track()
     fit = {}
 
     if voice:
         print("1/6 Transcribing voice-over...")
-        words = transcribe.transcribe(voice, job)
+        words = captions.apply_fixes(transcribe.transcribe(voice, job, a.reuse))
         print("2/6 Trimming pauses over 0.7s...")
         voice_wav, words, length = silence.trim_silence(voice, words, job)
         print(f"  {ff.probe(voice)['duration']:.1f}s -> {length:.1f}s")
@@ -92,7 +96,8 @@ def main(argv=None):
         parts, voice_in = [(0.0, length)], voice_wav.name
     else:
         print("   Normalizing and joining clips...")
-        video, words, parts, fit = own_audio.prepare(clips, job)
+        video, words, parts, fit = own_audio.prepare(clips, job, a.reuse)
+        words = captions.apply_fixes(words)
         voice_in = None
 
     outputs = []
@@ -115,7 +120,8 @@ def main(argv=None):
     final_len = outputs[0]["length"]
 
     copy_status = "skipped"
-    transcript = (job / "transcript.txt").read_text(encoding="utf-8")
+    transcript = " ".join(w["word"] for w in words)  # includes her word fixes
+    (job / "transcript.txt").write_text(transcript, encoding="utf-8")
     if not a.no_writer:
         if writer.has_key():
             print("6/6 Writing titles, hook, description (AI)...")
@@ -133,7 +139,7 @@ def main(argv=None):
     report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
               "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),
               "music": track.name if track else None, "copy": copy_status,
-              "seconds_to_build": round(time.time() - t0), **fit}
+              "seconds_to_build": round(time.time() - t0), "settings": opts, **fit}
     (job / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     print()

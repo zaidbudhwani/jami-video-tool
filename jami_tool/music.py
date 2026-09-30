@@ -2,7 +2,8 @@
 from pathlib import Path
 
 from . import ff
-from .config import AUDIO_EXT, AUDIO_RATE, MUSIC_DB, MUSIC_DIR
+from . import settings
+from .config import AUDIO_EXT, AUDIO_RATE, MUSIC_DIR
 
 
 def pick_track():
@@ -14,7 +15,7 @@ def music_bed(track, length, job_dir, name="music_bed.wav"):
     """Loop/trim the track to length and set its average level to MUSIC_DB."""
     track = Path(track)
     mean = ff.max_volume_db(track).get("mean_volume")
-    gain = MUSIC_DB - mean if mean is not None else 0
+    gain = settings.get("music_db") - mean if mean is not None else 0
     out = Path(job_dir) / name
     fade_at = max(0.0, length - 1.5)
     ff.run(["-stream_loop", "-1", "-i", track, "-t", f"{length:.3f}",

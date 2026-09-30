@@ -107,6 +107,22 @@
   .ai h3 { margin: 0 0 4px; font: 600 17px var(--serif); }
   .ai p { margin: 0 0 12px; color: var(--muted); font-size: 15px; }
   .muted { color: var(--muted); font-size: 14px; }
+  .fb-group { margin-top: 16px; }
+  .fb-group .label { margin: 0 0 8px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .opt { padding: 9px 14px; border-radius: 99px; background: var(--bg); }
+  .opt.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .fix { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .fix input, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; min-width: 0; }
+  .fix input { flex: 1; }
+  textarea { width: 100%; min-height: 80px; resize: vertical; }
+  .check { display: flex; gap: 10px; align-items: center; margin-top: 16px; font-size: 15px; }
+  .check input { width: 20px; height: 20px; accent-color: var(--accent); }
+  .summary { font-size: 14px; color: var(--accent); margin-top: 12px; min-height: 1.2em; }
+  .row2 { display: flex; gap: 10px; }
+  .row2 .big { margin-top: 14px; }
+  .secondary { background: var(--card) !important; color: var(--ink) !important; border: 1px solid var(--line) !important; }
+  .version { display: inline-block; font-size: 13px; font-weight: 600; color: var(--clay); background: var(--clay-soft); border-radius: 99px; padding: 2px 10px; margin-bottom: 10px; }
   .hidden { display: none !important; }
   .fade { animation: fade .3s ease; }
   @keyframes fade { from { opacity: 0; transform: translateY(6px); } }
@@ -160,6 +176,7 @@
   </section>
 
   <section id="done" class="hidden fade">
+    <div id="versionTag"></div>
     <div id="players"></div>
     <div class="card"><div class="chips" id="notes"></div></div>
     <div class="card" id="copyCard">
@@ -170,6 +187,47 @@
         <h3>Want more polished titles?</h3>
         <p>Copy this prompt, paste it into <a href="https://claude.ai" target="_blank" rel="noopener">claude.ai</a> (free), and it will write options in your voice.</p>
         <button id="copyPrompt">Copy prompt</button>
+      </div>
+    </div>
+    <div class="card" id="fbCard">
+      <h2>Not quite right?</h2>
+      <p class="muted" style="margin-top:0">Tap what you'd change and we'll remake it. Your choices can be saved for every future video.</p>
+
+      <div class="fb-group"><div class="label">Captions</div><div class="opts">
+        <button class="opt" data-k="size" data-v="-1">Smaller</button><button class="opt" data-k="size" data-v="1">Bigger</button>
+        <button class="opt" data-k="pos" data-v="1">Higher</button><button class="opt" data-k="pos" data-v="-1">Lower</button>
+        <button class="opt" data-k="capoff" data-v="1" id="capToggle">Turn captions off</button>
+      </div></div>
+
+      <div class="fb-group"><div class="label">Fix a word in the captions</div>
+        <div id="fixes"></div>
+        <button id="addFix">+ Add a word fix</button>
+      </div>
+
+      <div class="fb-group"><div class="label">Pauses</div><div class="opts">
+        <button class="opt" data-k="pause" data-v="-1">Cut more pauses (snappier)</button>
+        <button class="opt" data-k="pause" data-v="1">Keep more pauses (more natural)</button>
+      </div></div>
+
+      <div class="fb-group" id="frameGroup"><div class="label">Framing</div><div class="opts">
+        <button class="opt" data-k="frame" data-v="fill">Fill the screen (crop edges)</button>
+        <button class="opt" data-k="frame" data-v="fit">Show the whole frame</button>
+      </div></div>
+
+      <div class="fb-group" id="musicGroup"><div class="label">Music</div><div class="opts">
+        <button class="opt" data-k="music" data-v="-1">Quieter</button><button class="opt" data-k="music" data-v="1">Louder</button>
+        <button class="opt" data-k="music" data-v="off">No music</button>
+      </div></div>
+
+      <div class="fb-group"><div class="label">Anything else? <span style="text-transform:none;letter-spacing:0;font-weight:400">(goes to Zaid, Joshua &amp; Braylon)</span></div>
+        <textarea id="comment" placeholder="e.g. The second clip should be first, or I loved this one!"></textarea>
+      </div>
+
+      <label class="check"><input type="checkbox" id="remember" checked> Use these settings for all my future videos</label>
+      <div class="summary" id="summary"></div>
+      <div class="row2">
+        <button class="big secondary" id="sendOnly">Just send feedback</button>
+        <button class="big" id="remake" disabled>Remake video</button>
       </div>
     </div>
     <button class="big" onclick="location.reload()" style="background:var(--card);color:var(--ink);border:1px solid var(--line)">Make another video</button>
@@ -306,6 +364,9 @@ function field(label, text, cls = "") {
 
 function finish(id, r) {
   show("done");
+  jobId = id;
+  resetFeedback(r.report);
+  $("sendOnly").textContent = "Just send feedback";
   const rep = r.report, parts = rep.parts || [{ file: "final.mp4", length: rep.length }];
   $("players").innerHTML = parts.map((p, i) => `
     <div class="card" style="padding:14px">
@@ -343,6 +404,87 @@ function finish(id, r) {
     $("copyPrompt").onclick = () => navigator.clipboard.writeText(aiPrompt).then(() => $("copyPrompt").textContent = "Copied ✓ Now paste it into claude.ai");
   }
 }
+
+
+// ---------- feedback ----------
+let cur = {}, pick = {}, jobId = null, version = 1;
+const STEP = { size: 10, pos: 0.06, pause: 0.25, music: 4 };
+const NAMES = {
+  size: v => v > 0 ? "bigger captions" : "smaller captions",
+  pos: v => v > 0 ? "captions higher" : "captions lower",
+  capoff: () => cur.captions_on === false ? "captions on" : "captions off",
+  pause: v => v < 0 ? "cut more pauses" : "keep more pauses",
+  frame: v => v === "fill" ? "fill the screen" : "show whole frame",
+  music: v => v === "off" ? "no music" : v > 0 ? "louder music" : "quieter music",
+};
+document.querySelectorAll(".opt").forEach(b => b.onclick = () => {
+  const k = b.dataset.k, v = b.dataset.v;
+  pick[k] = pick[k] === v ? undefined : v;   // tap again to undo
+  document.querySelectorAll(`.opt[data-k="${k}"]`).forEach(x => x.classList.toggle("on", pick[k] === x.dataset.v));
+  updateSummary();
+});
+function addFixRow() {
+  const row = document.createElement("div");
+  row.className = "fix";
+  row.innerHTML = `<input placeholder="Wrong, e.g. Jamie"><span>&rarr;</span><input placeholder="Right, e.g. Jami"><button class="icon-btn" aria-label="Remove">${ICON.x}</button>`;
+  row.querySelectorAll("input").forEach(i => i.oninput = updateSummary);
+  row.querySelector("button").onclick = () => { row.remove(); updateSummary(); };
+  $("fixes").appendChild(row);
+}
+$("addFix").onclick = () => addFixRow();
+function fixes() {
+  const out = {};
+  document.querySelectorAll("#fixes .fix").forEach(r => {
+    const [a, b] = r.querySelectorAll("input");
+    if (a.value.trim() && b.value.trim()) out[a.value.trim()] = b.value.trim();
+  });
+  return out;
+}
+function changes() {
+  const c = {};
+  if (pick.size) c.caption_size = cur.caption_size + STEP.size * pick.size;
+  if (pick.pos) c.caption_margin = +(cur.caption_margin + STEP.pos * pick.pos).toFixed(3);
+  if (pick.capoff) c.captions_on = cur.captions_on === false;
+  if (pick.pause) c.pause_gap = +(cur.pause_gap + STEP.pause * pick.pause).toFixed(2);
+  if (pick.frame) c.framing = pick.frame;
+  if (pick.music === "off") c.music_on = false;
+  else if (pick.music) c.music_db = cur.music_db + STEP.music * pick.music;
+  const f = fixes();
+  if (Object.keys(f).length) c.caption_fixes = f;
+  return c;
+}
+function updateSummary() {
+  const list = Object.entries(pick).filter(([, v]) => v !== undefined).map(([k, v]) => NAMES[k](isNaN(+v) ? v : +v));
+  const f = Object.entries(fixes()).map(([a, b]) => `"${a}" → "${b}"`);
+  const all = [...list, ...f];
+  $("summary").textContent = all.length ? "Changes: " + all.join(", ") : "";
+  $("remake").disabled = !all.length;
+}
+function resetFeedback(report) {
+  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.3, pause_gap: 0.7, music_db: -22, framing: "auto" }, report.settings);
+  pick = {};
+  document.querySelectorAll(".opt").forEach(x => x.classList.remove("on"));
+  $("capToggle").textContent = cur.captions_on === false ? "Turn captions on" : "Turn captions off";
+  $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio");
+  $("musicGroup").classList.toggle("hidden", !report.music);
+  $("fixes").innerHTML = ""; addFixRow();
+  $("comment").value = "";
+  $("versionTag").innerHTML = version > 1 ? `<span class="version">Version ${version}</span>` : "";
+  updateSummary();
+}
+async function sendFeedback(remake) {
+  const body = { changes: remake ? changes() : {}, remember: $("remember").checked, comment: $("comment").value, remake };
+  const res = await fetch(`/api/jobs/${jobId}/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const r = await res.json().catch(() => ({}));
+  if (!res.ok) return fail(r.detail || "Couldn't send feedback.");
+  if (!remake) { $("sendOnly").textContent = "Thanks! Sent ✓"; $("comment").value = ""; return; }
+  version += 1;
+  show("working"); setStep(1, "Remaking with your changes");
+  try { localStorage.setItem("lastJob", r.job_id); } catch (_) {}
+  poll(r.job_id);
+}
+$("remake").onclick = () => sendFeedback(true);
+$("sendOnly").onclick = () => { if ($("comment").value.trim()) sendFeedback(false); else $("comment").focus(); };
 
 render();
 // Came back after closing the tab? Pick the last job up again.

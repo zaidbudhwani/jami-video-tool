@@ -7,16 +7,18 @@ import json
 from pathlib import Path
 
 from . import ff
-from .config import AUDIO_RATE, SILENCE_GAP, SILENCE_KEEP
+from . import settings
+from .config import AUDIO_RATE, SILENCE_KEEP
 
 
 def keep_segments(words, total):
     """Spans of the original voice to keep."""
+    gap = settings.get("pause_gap")
     segs = []
     start = max(0.0, words[0]["start"] - SILENCE_KEEP)
     prev_end = words[0]["end"]
     for w in words[1:]:
-        if w["start"] - prev_end > SILENCE_GAP:
+        if w["start"] - prev_end > gap:
             segs.append((start, prev_end + SILENCE_KEEP))
             start = w["start"] - SILENCE_KEEP
         prev_end = max(prev_end, w["end"])

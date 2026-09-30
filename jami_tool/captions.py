@@ -1,13 +1,30 @@
 """Step 4: words -> 2-4 word caption lines -> .ass file (burned in by the final render)."""
+import re
 from pathlib import Path
 
+from . import settings
 from .config import CAPTION_MAX_WORDS, CAPTION_MIN_SECONDS, CAPTION_MIN_WORDS, HEIGHT, WIDTH
 
-# Plain bold white, black outline, no animation. Bottom-centre anchored with a
-# margin that keeps text out of the bottom 20% and in the lower-middle.
-MARGIN_V = int(HEIGHT * 0.30)
-STYLE = (f"Style: Default,Arial,78,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
-         f"-1,0,0,0,100,100,0,0,1,6,0,2,80,80,{MARGIN_V},1")
+
+# Plain bold white, black outline, no animation. Bottom-centre anchored; size and
+# height come from her feedback (settings), clamped out of the bottom 20%.
+def style():
+    size, margin = settings.get("caption_size"), int(HEIGHT * settings.get("caption_margin"))
+    outline = max(4, round(size / 13))
+    return (f"Style: Default,Arial,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
+            f"-1,0,0,0,100,100,0,0,1,{outline},0,2,80,80,{margin},1")
+
+
+def apply_fixes(words):
+    """Her word corrections ("Jamie" -> "Jami"): whole words, punctuation kept."""
+    fixes = settings.get("caption_fixes")
+    out = []
+    for w in words:
+        text = w["word"]
+        for wrong, right in fixes.items():
+            text = re.sub(rf"(?i)(?<![\w-]){re.escape(wrong)}(?![\w-])", right, text)
+        out.append({**w, "word": text})
+    return out
 BREAK_AFTER = (".", ",", "?", "!", ";", ":")
 
 # Burned in during the final render with the bare filename and cwd=job_dir,
@@ -67,7 +84,7 @@ def rows(text):
 
 
 def write_ass(words, job_dir, name="captions.ass"):
-    lines = group_lines(words)
+    lines = group_lines(words) if settings.get("captions_on") and words else []
     body = "\n".join(
         f"Dialogue: 0,{_ts(l['start'])},{_ts(l['end'])},Default,,0,0,0,,"
         + rows(l["text"].replace("{", "(").replace("}", ")"))
@@ -75,7 +92,7 @@ def write_ass(words, job_dir, name="captions.ass"):
     ass = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 0\n\n"
            "[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,"
            "Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,"
-           f"MarginL,MarginR,MarginV,Encoding\n{STYLE}\n\n"
+           f"MarginL,MarginR,MarginV,Encoding\n{style()}\n\n"
            "[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n" + body + "\n")
     path = Path(job_dir) / name
     path.write_text(ass, encoding="utf-8")

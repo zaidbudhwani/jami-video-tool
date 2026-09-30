@@ -177,3 +177,11 @@ what she says, cuts the pauses out of picture and sound together, and adds capti
 Square or landscape clips are shown whole with black above and below so her face isn't cropped.
 Anything over 60 seconds is split into Part 1, Part 2... at natural pauses. Every file is
 vertical 1080x1920 and under 60s, so the same file posts to TikTok, Instagram Reels and YouTube Shorts.
+
+## Feedback
+
+Under every finished video there's a "Not quite right?" panel: caption size and height,
+captions off, word fixes (e.g. "Jamie" -> "Jami"), cut more / fewer pauses, fill vs whole frame,
+music volume, and a comments box. "Remake video" re-renders with the changes (reuses the
+transcript, so it's quicker). "Use these settings for all my future videos" saves them to
+`prefs.json`. Every piece of feedback is logged to `out/feedback.jsonl` for the team.

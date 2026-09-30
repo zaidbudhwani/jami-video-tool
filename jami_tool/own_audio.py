@@ -6,7 +6,7 @@ longer than one Short is split into parts at sentence breaks.
 import math
 from pathlib import Path
 
-from . import ff, silence, transcribe
+from . import ff, settings, silence, transcribe
 from .assemble import ENCODE, FRAME, TONEMAP, check_clip
 from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, WIDTH
 
@@ -33,7 +33,9 @@ def normalize_av(clip, out, hdr):
     are shown whole with black above and below instead of being cropped.
     """
     info = ff.probe(clip)
-    vf = (TONEMAP if hdr else "") + (FRAME if is_vertical(info) else FIT)
+    mode = settings.get("framing")
+    fill = is_vertical(info) if mode == "auto" else mode == "fill"
+    vf = (TONEMAP if hdr else "") + (FRAME if fill else FIT)
     silent = [] if ff.has_stream(info, "audio") else ["-f", "lavfi", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
     maps = ["-map", "0:v:0", "-map", "0:a:0" if not silent else "1:a:0", "-shortest"]
     ff.run(["-xerror", "-i", clip, *silent, *maps, "-vf", vf, *ENCODE,
@@ -98,13 +100,13 @@ def split_points(words, total):
     return parts
 
 
-def prepare(clips, job):
+def prepare(clips, job, reuse=None):
     """Returns (video with pauses cut, words on that timeline, parts)."""
     joined = join(clips, job)
     print("1/6 Transcribing what you say on camera...")
     audio = job / "clip_audio.wav"
     ff.run(["-i", joined, "-vn", "-ac", "1", "-ar", "16000", audio], what="Extracting clip audio")
-    words = transcribe.transcribe(audio, job)
+    words = transcribe.transcribe(audio, job, reuse)
 
     print("2/6 Trimming pauses over 0.7s...")
     total = ff.probe(joined)["duration"]

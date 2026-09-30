@@ -62,16 +62,19 @@ async def require_password(request: Request, call_next):
             pass
     return Response("Password required.", status_code=401,
                     headers={"WWW-Authenticate": 'Basic realm="Jami Video Maker"'})
-jobs = {}                      # job_id -> {"status": ..., "error": ...}
+
+
+jobs = {}                      # job_id -> {"status": ..., "error": ..., "source": upload folder}
 render_lock = threading.Lock()  # one render at a time: it uses the whole CPU
+FEEDBACK_LOG = OUT / "feedback.jsonl"
 
 
-def _run(job_id, folder):
+def _run(job_id, folder, extra=()):
     log = OUT / f"{job_id}.log"
     with render_lock, open(log, "w", encoding="utf-8") as fh:
         jobs[job_id]["status"] = "running"
         p = subprocess.run([sys.executable, "-u", "-W", "ignore", "-m", "jami_tool.pipeline", str(folder),
-                            "--job-id", job_id], cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)
+                            "--job-id", job_id, *extra], cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)
     text = log.read_text(encoding="utf-8", errors="replace")
     if p.returncode == 0 and (OUT / job_id / "report.json").exists():
         jobs[job_id]["status"] = "done"
@@ -112,15 +115,62 @@ def create_job(clips: List[UploadFile] = File(...), voice: Optional[UploadFile] 
     (folder / "original_names.json").write_text(
         json.dumps([c.filename for c in clips] + ([voice.filename] if voice else []), indent=1), encoding="utf-8")
 
-    jobs[job_id] = {"status": "queued"}
-    threading.Thread(target=_run, args=(job_id, folder), daemon=True).start()
+    _start(job_id, folder)
     return {"job_id": job_id}
+
+
+def _start(job_id, folder, extra=()):
+    jobs[job_id] = {"status": "queued"}
+    (OUT / f"{job_id}.source").write_text(str(folder), encoding="utf-8")  # remakes survive a restart
+    threading.Thread(target=_run, args=(job_id, folder, extra), daemon=True).start()
+
+
+def _log_feedback(entry):
+    entry = {"time": datetime.now().isoformat(timespec="seconds"), **entry}
+    with open(FEEDBACK_LOG, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+@app.post("/api/jobs/{job_id}/feedback")
+async def feedback(job_id: str, request: Request):
+    """Log her feedback; if she asked for changes, remake the video with them.
+
+    Body: {"changes": {setting: value}, "remember": bool, "comment": str, "remake": bool}
+    """
+    _check_id(job_id)
+    from jami_tool import settings as S
+
+    body = await request.json()
+    changes = {k: v for k, v in (body.get("changes") or {}).items() if k in S.DEFAULTS}
+    if "caption_fixes" in changes:
+        changes["caption_fixes"] = {str(k).strip(): str(v).strip() for k, v in changes["caption_fixes"].items()
+                                    if str(k).strip() and str(v).strip()}
+    remember = bool(body.get("remember"))
+    comment = str(body.get("comment") or "")[:2000]
+    _log_feedback({"job": job_id, "changes": changes, "remember": remember, "comment": comment,
+                   "remake": bool(body.get("remake"))})
+    if remember and changes:
+        S.remember(changes)
+    if not body.get("remake"):
+        return {"ok": True}
+
+    src = OUT / f"{job_id}.source"
+    if not src.exists():
+        raise HTTPException(404, "Can't find the original files for this video.")
+    new_id = f"web-{datetime.now():%Y%m%d-%H%M%S-%f}"[:25]
+    over = OUT / f"{new_id}.settings.json"
+    over.write_text(json.dumps(changes), encoding="utf-8")
+    _start(new_id, Path(src.read_text(encoding="utf-8")),
+           ["--settings", str(over), "--reuse", str(OUT / job_id)])
+    return {"job_id": new_id}
 
 
 @app.get("/api/jobs/{job_id}")
 def job_status(job_id: str):
     _check_id(job_id)
     job = jobs.get(job_id)
+    if not job and (OUT / job_id / "report.json").exists():
+        job = jobs[job_id] = {"status": "done"}  # finished before a server restart
     if not job:
         raise HTTPException(404, "Job not found (the server may have restarted).")
     out = dict(job)

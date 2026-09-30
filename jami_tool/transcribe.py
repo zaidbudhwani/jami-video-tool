@@ -18,8 +18,15 @@ def check_voice(voice):
     return info["duration"]
 
 
-def transcribe(voice, job_dir):
+def transcribe(voice, job_dir, reuse=None):
+    """reuse = an earlier job folder made from the same files: skip Whisper (remakes)."""
     voice, job_dir = Path(voice), Path(job_dir)
+    if reuse and (Path(reuse) / "words.json").exists():
+        words = json.loads((Path(reuse) / "words.json").read_text(encoding="utf-8"))
+        (job_dir / "words.json").write_text(json.dumps(words, indent=1), encoding="utf-8")
+        (job_dir / "transcript.txt").write_text(" ".join(w["word"] for w in words), encoding="utf-8")
+        print("  (reusing the transcript from the last version)")
+        return words
     check_voice(voice)
     from faster_whisper import WhisperModel  # slow import, only when needed
 
