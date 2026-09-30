@@ -156,3 +156,16 @@ No key in `.env`? Every video still gets `copy.json`: titles, hook, description 
 from her own sentences, plus the disclosure and Fair Housing / hype warnings. It also saves
 `ai_prompt.txt`: paste it into the free claude.ai chat for polished AI options (the page has a
 "Copy prompt" button). Add a key later and the tool writes the AI version automatically.
+
+## Sharing it as a website (Jami uses it from anywhere)
+
+The tool keeps running on this computer. Cloudflare gives it a public link, so her uploads
+and all the processing stay here. Free, no account needed.
+
+1. Open `.env` in Notepad and set `APP_PASSWORD=` to a password you choose. Save.
+2. Double-click **Start Website.bat**.
+3. Find the line ending in `.trycloudflare.com`. That's the link. Send it to Jami with the password.
+4. Keep the window open and the computer awake and online while she uses it.
+
+The link changes every time you restart. For a permanent address you need a free Cloudflare
+account plus a domain (a "named tunnel").

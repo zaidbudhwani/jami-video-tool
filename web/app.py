@@ -3,8 +3,11 @@
 Each upload runs the normal command-line pipeline in a subprocess, so the web
 page and the CLI always behave the same. One video renders at a time.
 """
+import base64
 import json
+import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -13,8 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import List
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "out"
@@ -25,6 +28,34 @@ JOB_RE = re.compile(r"^[a-z0-9-]+$")
 SERVE = {"final.mp4": "video/mp4", "copy.json": "application/json", "ai_prompt.txt": "text/plain"}
 
 app = FastAPI(title="Jami Video Tool")
+
+
+# Password gate. On the public link (Start Website.bat) APP_PASSWORD in .env is required;
+# the browser shows its own sign-in box. Local-only use (Start Video Maker.bat) needs none.
+def _password():
+    from dotenv import load_dotenv
+    load_dotenv(ROOT / ".env")
+    return os.getenv("APP_PASSWORD", "")
+
+
+@app.middleware("http")
+async def require_password(request: Request, call_next):
+    pw = _password()
+    if not pw:
+        # No password set: only answer requests that didn't come through the tunnel
+        if "cf-connecting-ip" in request.headers:
+            return Response("Set APP_PASSWORD in .env before sharing the link.", status_code=403)
+        return await call_next(request)
+    auth = request.headers.get("authorization", "")
+    if auth.startswith("Basic "):
+        try:
+            _, _, given = base64.b64decode(auth[6:]).decode("utf-8").partition(":")
+            if secrets.compare_digest(given.encode(), pw.encode()):
+                return await call_next(request)
+        except ValueError:
+            pass
+    return Response("Password required.", status_code=401,
+                    headers={"WWW-Authenticate": 'Basic realm="Jami Video Maker"'})
 jobs = {}                      # job_id -> {"status": ..., "error": ...}
 render_lock = threading.Lock()  # one render at a time: it uses the whole CPU
 
