@@ -33,9 +33,9 @@ app = FastAPI(title="Jami Video Tool")
 # Password gate. On the public link (Start Website.bat) APP_PASSWORD in .env is required;
 # the browser shows its own sign-in box. Local-only use (Start Video Maker.bat) needs none.
 def _password():
-    from dotenv import load_dotenv
-    load_dotenv(ROOT / ".env")
-    return os.getenv("APP_PASSWORD", "")
+    # Read fresh every time so editing .env takes effect without a restart
+    from dotenv import dotenv_values
+    return (dotenv_values(ROOT / ".env").get("APP_PASSWORD") or os.getenv("APP_PASSWORD", "")).strip()
 
 
 @app.middleware("http")
@@ -49,8 +49,8 @@ async def require_password(request: Request, call_next):
     auth = request.headers.get("authorization", "")
     if auth.startswith("Basic "):
         try:
-            _, _, given = base64.b64decode(auth[6:]).decode("utf-8").partition(":")
-            if secrets.compare_digest(given.encode(), pw.encode()):
+            _, _, given = base64.b64decode(auth[6:]).decode("utf-8", "replace").partition(":")
+            if secrets.compare_digest(given.strip().encode(), pw.encode()):
                 return await call_next(request)
         except ValueError:
             pass
