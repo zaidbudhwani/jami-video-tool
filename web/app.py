@@ -35,12 +35,17 @@ app = FastAPI(title="Jami Video Tool")
 def _password():
     # Read fresh every time so editing .env takes effect without a restart
     from dotenv import dotenv_values
-    return (dotenv_values(ROOT / ".env").get("APP_PASSWORD") or os.getenv("APP_PASSWORD", "")).strip()
+    env = dotenv_values(ROOT / ".env")
+    if (env.get("PASSWORD_OFF") or "").strip().lower() == "true":
+        return None  # testing only: anyone with the link can use it
+    return (env.get("APP_PASSWORD") or os.getenv("APP_PASSWORD", "")).strip()
 
 
 @app.middleware("http")
 async def require_password(request: Request, call_next):
     pw = _password()
+    if pw is None:
+        return await call_next(request)
     if not pw:
         # No password set: only answer requests that didn't come through the tunnel
         if "cf-connecting-ip" in request.headers:
