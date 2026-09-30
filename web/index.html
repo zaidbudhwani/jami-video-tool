@@ -211,7 +211,8 @@
       </div></div>
 
       <div class="fb-group" id="frameGroup"><div class="label">Framing</div><div class="opts">
-        <button class="opt" data-k="frame" data-v="fill">Fill the screen (crop edges)</button>
+        <button class="opt" data-k="frame" data-v="auto">Fill the screen, centered on me</button>
+        <button class="opt" data-k="frame" data-v="fill">Fill the screen, centered crop</button>
         <button class="opt" data-k="frame" data-v="fit">Show the whole frame</button>
       </div></div>
 
@@ -417,7 +418,7 @@ const NAMES = {
   capoff: () => cur.captions_on === false ? "captions on" : "captions off",
   pause: v => v < 0 ? "cut more pauses" : "keep more pauses",
   fillers: () => cur.remove_fillers === false ? "cut ums" : "keep ums",
-  frame: v => v === "fill" ? "fill the screen" : "show whole frame",
+  frame: v => ({ auto: "center on me", fill: "centered crop", fit: "show whole frame" })[v],
   music: v => v === "off" ? "no music" : v > 0 ? "louder music" : "quieter music",
 };
 document.querySelectorAll(".opt").forEach(b => b.onclick = () => {

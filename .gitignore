@@ -11,3 +11,4 @@ assets/music/
 *.wav
 .DS_Store
 prefs.json
+assets/models/

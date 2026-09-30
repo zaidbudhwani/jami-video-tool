@@ -6,7 +6,7 @@ longer than one Short is split into parts at sentence breaks.
 import math
 from pathlib import Path
 
-from . import ff, settings, silence, transcribe
+from . import facecrop, ff, settings, silence, transcribe
 from .assemble import ENCODE, FRAME, TONEMAP, check_clip
 from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, WIDTH
 
@@ -29,13 +29,20 @@ def is_vertical(info):
 def normalize_av(clip, out, hdr):
     """Like voice-over mode, but keep the clip's audio (or add silence).
 
-    A person talking to camera must stay in frame, so square or landscape clips
-    are shown whole with black above and below instead of being cropped.
+    A person talking to camera must stay in frame: square or landscape clips get a
+    crop centred on her face, or are shown whole with black bars if that can't work.
     """
     info = ff.probe(clip)
     mode = settings.get("framing")
-    fill = is_vertical(info) if mode == "auto" else mode == "fill"
-    vf = (TONEMAP if hdr else "") + (FRAME if fill else FIT)
+    if is_vertical(info) or mode == "fill":
+        frame = FRAME
+    elif mode == "fit":
+        frame = FIT
+    else:  # auto: keep her face in a full-screen crop, else show the whole frame
+        crop, why = facecrop.plan_crop(clip, info)
+        print(f"    framing: {'face-centred crop' if crop else 'whole frame with bars'} ({why})")
+        frame = f"{crop},setsar=1,fps={FPS},format=yuv420p" if crop else FIT
+    vf = (TONEMAP if hdr else "") + frame
     silent = [] if ff.has_stream(info, "audio") else ["-f", "lavfi", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
     maps = ["-map", "0:v:0", "-map", "0:a:0" if not silent else "1:a:0", "-shortest"]
     ff.run(["-xerror", "-i", clip, *silent, *maps, "-vf", vf, *ENCODE,
