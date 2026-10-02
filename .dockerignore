@@ -1,0 +1,11 @@
+venv
+out
+.env
+.git
+__pycache__
+samples
+*.pyc
+prefs.json
+users.json
+secret.key
+zaid-login.txt

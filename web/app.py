@@ -3,79 +3,148 @@
 Each upload runs the normal command-line pipeline in a subprocess, so the web
 page and the CLI always behave the same. One video renders at a time.
 """
-import base64
 import importlib
 import json
 import os
 import re
-import secrets
 import shutil
 import subprocess
 import sys
 import threading
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+
+from jami_tool.config import DATA_DIR
+from . import auth
+from .interpret import describe, interpret
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "out"
+OUT = DATA_DIR / "out"
+OUT.mkdir(parents=True, exist_ok=True)
 UPLOADS = OUT / "_uploads"
 VIDEO_EXT = {".mp4", ".mov", ".m4v"}
 AUDIO_EXT = {".m4a", ".mp3", ".wav", ".aac"}
 JOB_RE = re.compile(r"^[a-z0-9-]+$")
 SERVE = {"copy.json": "application/json", "ai_prompt.txt": "text/plain"}
 VIDEO_OUT = re.compile(r"^final(_part\d{1,2})?\.mp4$")
+PUBLIC = {"/login", "/api/login", "/healthz"}
 
 app = FastAPI(title="Jami Video Tool")
+auth.bootstrap()
 
 
-# Password gate. On the public link (Start Website.bat) APP_PASSWORD in .env is required;
-# the browser shows its own sign-in box. Local-only use (Start Video Maker.bat) needs none.
-def _password():
-    # Read fresh every time so editing .env takes effect without a restart
+def _hosted(request):
+    """Reached over the internet (tunnel/host), or running as a hosted service."""
+    return bool(os.getenv("JAMI_HOSTED")) or "cf-connecting-ip" in request.headers         or "x-forwarded-for" in request.headers
+
+
+def _wants_login(request):
     from dotenv import dotenv_values
-    env = dotenv_values(ROOT / ".env")
-    if (env.get("PASSWORD_OFF") or "").strip().lower() == "true":
-        return None  # testing only: anyone with the link can use it
-    return (env.get("APP_PASSWORD") or os.getenv("APP_PASSWORD", "")).strip()
+    if (dotenv_values(ROOT / ".env").get("PASSWORD_OFF") or "").strip().lower() == "true":
+        return False   # testing only
+    return _hosted(request) or bool(auth.load_users())
 
 
 @app.middleware("http")
-async def require_password(request: Request, call_next):
-    pw = _password()
-    if pw is None:
+async def require_login(request: Request, call_next):
+    path = request.url.path
+    if path in PUBLIC:
         return await call_next(request)
-    if not pw:
-        # No password set: only answer requests that didn't come through the tunnel
-        if "cf-connecting-ip" in request.headers:
-            return Response("Set APP_PASSWORD in .env before sharing the link.", status_code=403)
+    if not _wants_login(request):
+        request.state.user = auth.LOCAL_USER   # the owner on their own computer: no login
         return await call_next(request)
-    auth = request.headers.get("authorization", "")
-    if auth.startswith("Basic "):
-        try:
-            _, _, given = base64.b64decode(auth[6:]).decode("utf-8", "replace").partition(":")
-            if secrets.compare_digest(given.strip().encode(), pw.encode()):
-                return await call_next(request)
-        except ValueError:
-            pass
-    return Response("Password required.", status_code=401,
-                    headers={"WWW-Authenticate": 'Basic realm="Jami Video Maker"'})
+    user = auth.read_cookie(request.cookies.get(auth.COOKIE))
+    if not user:
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": "Please sign in again."}, status_code=401)
+        return RedirectResponse("/login", status_code=303)
+    request.state.user = user
+    return await call_next(request)
+
+
+def _user_dir(user):
+    return ROOT if user == auth.LOCAL_USER else DATA_DIR / "users" / user
+
+
+def _prefs_file(user):
+    return ROOT / "prefs.json" if user == auth.LOCAL_USER else _user_dir(user) / "prefs.json"
+
+
+def _owner_of(job_id):
+    try:
+        return (OUT / f"{job_id}.owner").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
+def _mine(request, job_id):
+    """Her own videos only. Old videos from before accounts belong to nobody: admin only."""
+    _check_id(job_id)
+    me = request.state.user
+    owner = _owner_of(job_id)
+    if owner != me and not auth.is_admin(me):
+        raise HTTPException(404, "Job not found.")
+    return owner
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page():
+    return (Path(__file__).parent / "login.html").read_text(encoding="utf-8")
+
+
+@app.post("/api/login")
+async def login(request: Request):
+    body = await request.json()
+    ip = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0]         or (request.client.host if request.client else "")
+    name = auth.check_login(ip, str(body.get("username", "")), str(body.get("password", "")))
+    if name is None:
+        raise HTTPException(429, "Too many tries. Wait a minute and try again.")
+    if not name:
+        raise HTTPException(401, "That username or password isn't right.")
+    resp = JSONResponse({"ok": True, "user": name})
+    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    resp.set_cookie(auth.COOKIE, auth.make_cookie(name), max_age=auth.SESSION_DAYS * 86400,
+                    httponly=True, samesite="lax", secure=secure)
+    return resp
+
+
+@app.post("/api/logout")
+def logout():
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(auth.COOKIE)
+    return resp
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def me(request: Request):
+    u = request.state.user
+    return {"user": u, "admin": auth.is_admin(u), "local": u == auth.LOCAL_USER}
 
 
 jobs = {}                      # job_id -> {"status": ..., "error": ..., "source": upload folder}
 render_lock = threading.Lock()  # one render at a time: it uses the whole CPU
 FEEDBACK_LOG = OUT / "feedback.jsonl"
+feedback_lock = threading.Lock()
 
 
-def _run(job_id, folder, extra=()):
+def _run(job_id, folder, user, extra=()):
     log = OUT / f"{job_id}.log"
+    # The pipeline reads this person's saved settings, nobody else's
+    env = {**os.environ, "JAMI_PREFS_FILE": str(_prefs_file(user))}
     with render_lock, open(log, "w", encoding="utf-8") as fh:
         jobs[job_id]["status"] = "running"
         p = subprocess.run([sys.executable, "-u", "-W", "ignore", "-m", "jami_tool.pipeline", str(folder),
-                            "--job-id", job_id, *extra], cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)
+                            "--job-id", job_id, *extra], cwd=ROOT, env=env, stdout=fh, stderr=subprocess.STDOUT)
     text = log.read_text(encoding="utf-8", errors="replace")
     if p.returncode == 0 and (OUT / job_id / "report.json").exists():
         jobs[job_id]["status"] = "done"
@@ -95,15 +164,27 @@ def index():
     return (Path(__file__).parent / "index.html").read_text(encoding="utf-8")
 
 
+@app.get("/api/prefs")
+def prefs(request: Request):
+    """What the upload page needs to show her saved choice in the noise checkbox."""
+    from jami_tool import settings as S
+    return {"denoise": {**S.DEFAULTS, **S.load_prefs(_prefs_file(request.state.user))}.get("denoise") is True}
+
+
 @app.post("/api/jobs")
-def create_job(clips: List[UploadFile] = File(...), voice: Optional[UploadFile] = File(None)):
-    """Clips arrive in the order she set on the page and are saved as 01, 02, 03..."""
+def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Optional[UploadFile] = File(None),
+               denoise: Optional[bool] = Form(None)):
+    """Clips arrive in the order she set on the page and are saved as 01, 02, 03...
+
+    denoise is the "Remove background noise" checkbox: a choice for this video only.
+    """
     if voice and Path(voice.filename).suffix.lower() not in AUDIO_EXT:
         raise HTTPException(400, f"Voice-over must be an audio file (.m4a, .mp3, .wav). Got: {voice.filename}")
     bad = [c.filename for c in clips if Path(c.filename).suffix.lower() not in VIDEO_EXT]
     if bad:
         raise HTTPException(400, "These aren't video files: " + ", ".join(bad))
 
+    user = request.state.user
     job_id = f"web-{datetime.now():%Y%m%d-%H%M%S-%f}"[:25]
     folder = UPLOADS / job_id
     folder.mkdir(parents=True)
@@ -116,29 +197,71 @@ def create_job(clips: List[UploadFile] = File(...), voice: Optional[UploadFile] 
     (folder / "original_names.json").write_text(
         json.dumps([c.filename for c in clips] + ([voice.filename] if voice else []), indent=1), encoding="utf-8")
 
-    _start(job_id, folder)
+    _start(job_id, folder, user, [] if denoise is None else _settings_arg(job_id, {"denoise": denoise}))
     return {"job_id": job_id}
 
 
-def _start(job_id, folder, extra=()):
+def _own_settings(job_id):
+    """The one-off settings a job was made with (not her saved prefs)."""
+    try:
+        return json.loads((OUT / f"{job_id}.settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _settings_arg(job_id, overrides):
+    """Save a job's one-off settings and return the pipeline arguments that apply them."""
+    over = OUT / f"{job_id}.settings.json"
+    over.write_text(json.dumps(overrides), encoding="utf-8")
+    return ["--settings", str(over)]
+
+
+def _start(job_id, folder, user, extra=()):
     jobs[job_id] = {"status": "queued"}
+    (OUT / f"{job_id}.owner").write_text(user, encoding="utf-8")
     (OUT / f"{job_id}.source").write_text(str(folder), encoding="utf-8")  # remakes survive a restart
-    threading.Thread(target=_run, args=(job_id, folder, extra), daemon=True).start()
+    threading.Thread(target=_run, args=(job_id, folder, user, extra), daemon=True).start()
+
+
+def _read_feedback():
+    try:
+        lines = FEEDBACK_LOG.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    out = []
+    for l in lines:
+        try:
+            out.append(json.loads(l))
+        except ValueError:
+            pass
+    return out
 
 
 def _log_feedback(entry):
-    entry = {"time": datetime.now().isoformat(timespec="seconds"), **entry}
-    with open(FEEDBACK_LOG, "a", encoding="utf-8") as fh:
+    entry = {"id": uuid.uuid4().hex[:10], "time": datetime.now().isoformat(timespec="seconds"), **entry}
+    with feedback_lock, open(FEEDBACK_LOG, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return entry["id"]
+
+
+def _job_settings(job_id):
+    """The settings the version she is looking at was built with."""
+    try:
+        return json.loads((OUT / job_id / "report.json").read_text(encoding="utf-8")).get("settings", {})
+    except (OSError, ValueError):
+        return {}
 
 
 @app.post("/api/jobs/{job_id}/feedback")
 async def feedback(job_id: str, request: Request):
-    """Log her feedback; if she asked for changes, remake the video with them.
+    """Apply her feedback: button choices plus anything she typed, then remake the video.
 
     Body: {"changes": {setting: value}, "remember": bool, "comment": str, "remake": bool}
+    A typed comment is read by Claude and turned into settings. Requests no setting can do are
+    saved as open items on the admin page so they get fixed in the code.
     """
-    _check_id(job_id)
+    owner = _mine(request, job_id)
+    user = request.state.user
     from jami_tool import settings as S
     S = importlib.reload(S)  # re-read DEFAULTS so a newly added setting isn't dropped until a restart
 
@@ -149,27 +272,46 @@ async def feedback(job_id: str, request: Request):
                                     if str(k).strip() and str(v).strip()}
     remember = bool(body.get("remember"))
     comment = str(body.get("comment") or "")[:2000]
-    _log_feedback({"job": job_id, "changes": changes, "remember": remember, "comment": comment,
-                   "remake": bool(body.get("remake"))})
-    if remember and changes:
-        S.remember(changes)
-    if not body.get("remake"):
-        return {"ok": True}
+    remake = bool(body.get("remake"))
+
+    typed, unsupported, how = {}, [], "none"
+    if comment.strip() and remake:
+        typed, unsupported, how = interpret(comment, _job_settings(job_id))
+    elif comment.strip():
+        unsupported = [comment.strip()]   # "Just send feedback": a note for the team, nothing to apply
+    # Buttons win over words when both touch the same setting; caption fixes combine
+    merged = {**typed, **changes}
+    if "caption_fixes" in typed or "caption_fixes" in changes:
+        merged["caption_fixes"] = {**typed.get("caption_fixes", {}), **changes.get("caption_fixes", {})}
+    applied = describe(merged)
+
+    status = "open" if unsupported else ("applied" if merged else "noted")
+    _log_feedback({"job": job_id, "user": user, "comment": comment, "button_changes": changes,
+                   "typed_changes": typed, "applied": applied, "unsupported": unsupported, "how": how,
+                   "remember": remember, "remake": remake, "status": status})
+    if remember and merged:
+        S.remember(merged, _prefs_file(owner or user))
+    if not remake or not merged:
+        return {"ok": True, "applied": applied, "unsupported": unsupported}
 
     src = OUT / f"{job_id}.source"
     if not src.exists():
         raise HTTPException(404, "Can't find the original files for this video.")
     new_id = f"web-{datetime.now():%Y%m%d-%H%M%S-%f}"[:25]
-    over = OUT / f"{new_id}.settings.json"
-    over.write_text(json.dumps(changes), encoding="utf-8")
-    _start(new_id, Path(src.read_text(encoding="utf-8")),
-           ["--settings", str(over), "--reuse", str(OUT / job_id)])
-    return {"job_id": new_id}
+    # A remake starts from the one-off choices of the version she is looking at (e.g. the noise
+    # checkbox, or a change she didn't save for all videos), then adds what she just changed.
+    before = _own_settings(job_id)
+    overrides = {**before, **merged}
+    if "caption_fixes" in before or "caption_fixes" in merged:
+        overrides["caption_fixes"] = {**before.get("caption_fixes", {}), **merged.get("caption_fixes", {})}
+    _start(new_id, Path(src.read_text(encoding="utf-8")), owner or user,
+           [*_settings_arg(new_id, overrides), "--reuse", str(OUT / job_id)])
+    return {"job_id": new_id, "applied": applied, "unsupported": unsupported}
 
 
 @app.get("/api/jobs/{job_id}")
-def job_status(job_id: str):
-    _check_id(job_id)
+def job_status(job_id: str, request: Request):
+    _mine(request, job_id)
     job = jobs.get(job_id)
     if not job and (OUT / job_id / "report.json").exists():
         job = jobs[job_id] = {"status": "done"}  # finished before a server restart
@@ -192,10 +334,53 @@ def job_status(job_id: str):
 
 
 @app.get("/api/jobs/{job_id}/{name}")
-def job_file(job_id: str, name: str):
-    _check_id(job_id)
+def job_file(job_id: str, name: str, request: Request):
+    _mine(request, job_id)
     is_video = bool(VIDEO_OUT.match(name))
     if not (is_video or name in SERVE) or not (OUT / job_id / name).exists():
         raise HTTPException(404)
     return FileResponse(OUT / job_id / name, media_type="video/mp4" if is_video else SERVE[name],
                         filename=f"{job_id}-{name}" if is_video else None)
+
+
+# ---------- admin: unresolved feedback + accounts ----------
+def _admin(request):
+    if not auth.is_admin(request.state.user):
+        raise HTTPException(403, "Admins only.")
+
+
+@app.get("/admin", response_class=HTMLResponse)
+def admin_page(request: Request):
+    _admin(request)
+    return (Path(__file__).parent / "admin.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/admin/feedback")
+def admin_feedback(request: Request):
+    _admin(request)
+    return {"items": list(reversed(_read_feedback())),
+            "users": {n: {"admin": u.get("admin", False)} for n, u in auth.load_users().items()}}
+
+
+@app.post("/api/admin/feedback/{fid}/resolve")
+def admin_resolve(fid: str, request: Request):
+    _admin(request)
+    with feedback_lock:
+        items = _read_feedback()
+        for it in items:
+            if it.get("id") == fid:
+                it["status"] = "resolved"
+        FEEDBACK_LOG.write_text("".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items), encoding="utf-8")
+    return {"ok": True}
+
+
+@app.post("/api/admin/users")
+async def admin_add_user(request: Request):
+    _admin(request)
+    body = await request.json()
+    try:
+        name = auth.set_user(str(body.get("username", "")), str(body.get("password", "")),
+                             admin=bool(body.get("admin")) if "admin" in body else None)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "user": name}

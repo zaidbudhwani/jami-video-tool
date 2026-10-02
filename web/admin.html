@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Video Maker</title>
+<style>
+  :root { --bg:#f6f1ea; --card:#fffdf9; --ink:#1f2a24; --muted:#6d6a64; --line:#e5dccf; --accent:#2f5d46; --accent-ink:#fff; --warn:#8a5300; --warn-soft:#fbf0dc; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151a17; --card:#1f2723; --ink:#eee9e1; --muted:#a39d93; --line:#313b35; --accent:#7fc19c; --accent-ink:#10231a; --warn:#e8b86a; --warn-soft:#362c1b; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 80px; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:16px; margin:28px 0 10px; }
+  .muted { color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:10px; }
+  .meta { font-size:13px; color:var(--muted); }
+  .tag { display:inline-block; font-size:12px; font-weight:600; padding:1px 8px; border-radius:99px; background:var(--warn-soft); color:var(--warn); }
+  .tag.ok { background:transparent; border:1px solid var(--line); color:var(--muted); }
+  button { font:inherit; font-weight:600; padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:var(--accent-ink); cursor:pointer; }
+  button.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); }
+  input { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--ink); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  blockquote { margin:6px 0; padding-left:10px; border-left:3px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Feedback &amp; accounts</h1>
+  <p class="muted"><a href="/" style="color:inherit">&larr; Back to the video maker</a></p>
+
+  <h2>Open requests <span class="muted" id="count"></span></h2>
+  <p class="muted">Things people asked for that no setting can do. Paste this list into a Claude session to have the code changed.</p>
+  <div class="row" style="margin:0 0 12px"><button id="copy" class="ghost">Copy open requests</button></div>
+  <div id="open"></div>
+
+  <h2>Everything else</h2>
+  <div id="rest"></div>
+
+  <h2>People</h2>
+  <div id="users" class="muted"></div>
+  <div class="card">
+    <div class="row" style="margin-top:0">
+      <input id="nu" placeholder="username" autocapitalize="none">
+      <input id="np" type="password" placeholder="password (6+)">
+      <label class="muted"><input type="checkbox" id="na"> admin</label>
+      <button id="add">Add / reset</button>
+    </div>
+    <div id="msg" class="meta" style="margin-top:8px"></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let items = [];
+function card(it) {
+  const applied = (it.applied || []).length ? `<div class="meta">Applied: ${it.applied.map(esc).join(", ")}</div>` : "";
+  const open = it.status === "open";
+  return `<div class="card"><div class="meta">${esc(it.time)} · ${esc(it.user)} · video ${esc(it.job)} · <span class="tag ${open ? "" : "ok"}">${esc(it.status)}</span></div>
+    ${it.comment ? `<blockquote>${esc(it.comment)}</blockquote>` : ""}
+    ${(it.unsupported || []).length && it.comment !== it.unsupported[0] ? `<div>Can't do yet: ${it.unsupported.map(esc).join("; ")}</div>` : ""}
+    ${applied}
+    ${open ? `<div class="row"><button data-id="${esc(it.id)}">Mark resolved</button></div>` : ""}</div>`;
+}
+async function load() {
+  const r = await fetch("/api/admin/feedback");
+  if (!r.ok) { document.body.textContent = "Admins only."; return; }
+  const d = await r.json();
+  items = d.items;
+  const open = items.filter(i => i.status === "open"), rest = items.filter(i => i.status !== "open" && (i.comment || (i.applied || []).length));
+  $("count").textContent = `(${open.length})`;
+  $("open").innerHTML = open.map(card).join("") || '<p class="muted">Nothing waiting.</p>';
+  $("rest").innerHTML = rest.slice(0, 40).map(card).join("") || '<p class="muted">No feedback yet.</p>';
+  $("users").textContent = Object.entries(d.users).map(([n, u]) => n + (u.admin ? " (admin)" : "")).join(", ") || "No accounts yet.";
+  document.querySelectorAll("button[data-id]").forEach(b => b.onclick = async () => { await fetch(`/api/admin/feedback/${b.dataset.id}/resolve`, { method: "POST" }); load(); });
+}
+$("copy").onclick = () => {
+  const t = items.filter(i => i.status === "open").map(i => `- [${i.user}, video ${i.job}] ${(i.unsupported || [i.comment]).join("; ")}`).join("\n");
+  navigator.clipboard.writeText("Open feedback to fix in the Jami video tool:\n" + t).then(() => { $("copy").textContent = "Copied ✓"; setTimeout(() => $("copy").textContent = "Copy open requests", 1500); });
+};
+$("add").onclick = async () => {
+  const body = { username: $("nu").value, password: $("np").value }; if ($("na").checked) body.admin = true;
+  const r = await fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  $("msg").textContent = r.ok ? `Saved ${d.user}.` : d.detail || "Failed.";
+  if (r.ok) { $("np").value = ""; load(); }
+};
+load();
+</script>
+</body>
+</html>
