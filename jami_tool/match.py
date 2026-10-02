@@ -1,0 +1,289 @@
+"""Match clips to what she says (Claude vision), voice-over mode.
+
+Her clip order never changes. The only thing that moves is WHEN each cut lands in the
+voice-over, so the deck is on screen while she says "I love the large deck".
+
+Claude sees still frames (labelled "Shot 1, frame 2", never filenames) plus the numbered
+phrases of her voice-over, and scores every frame against every phrase. A small search
+then picks the cut times that put the best-matching footage under each phrase.
+
+Nothing here can stop a video: no key, an API error, a refusal, or a plan that isn't
+clearly better all fall back to the even plan from assemble.plan_slots.
+"""
+import base64
+import hashlib
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+from . import ai, ff
+from .config import CLAUDE_MODEL, TONEMAP
+
+VERSION = 1                  # bump when the prompt or frame plan changes (invalidates cached scores)
+OFFSETS = (0.5, 2, 4, 7, 11, 16, 23)   # seconds into the usable part of a clip; only clip starts are ever shown
+FRAME_VF = "scale=288:512:force_original_aspect_ratio=increase,crop=288:512,format=yuvj420p"
+MIN_SLOT = 1.5
+LONG_PHRASE = 2.0            # sentences longer than this are split at commas
+DT = 0.05
+CUT_COST = {"sentence": 0.0, "comma": 1.0, "word": 4.0}   # in relevance-seconds (10 = 1s of perfect match)
+NEAR_SENTENCE_END = 8.0      # cutting one or two words before a sentence ends looks like a mistake
+MAX_FRAMES = 80              # keeps one request around 10 cents at most
+GATE_GAIN, GATE_SECONDS = 1.10, 2.0   # use the matched plan only if clearly better than the even one
+
+PROMPT = """Above are frames from {n} short phone video shots, in the order they will be played, and below are the
+numbered phrases of the voice-over that will play over them.
+
+For EVERY frame, score how well that frame would illustrate each phrase, from 0 to 10:
+10 = the phrase names exactly what is on screen; 5 = neutral (the phrase doesn't describe anything visible,
+e.g. a greeting or call to action, so any shot is fine); 0 = the frame clearly shows something different
+from what the phrase describes. Judge only from what is visible.
+
+Phrases:
+{phrases}
+
+Return one row per frame (shot number, frame number, and a list of exactly {m} integer scores in phrase order)."""
+
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["rows"],
+          "properties": {"rows": {"type": "array", "items": {
+              "type": "object", "additionalProperties": False, "required": ["shot", "frame", "scores"],
+              "properties": {"shot": {"type": "integer"}, "frame": {"type": "integer"},
+                             "scores": {"type": "array", "items": {"type": "integer"}}}}}}}
+
+
+def phrases(words, total):
+    """Timed phrases: sentences, with long ones split at commas. Gaps belong to the phrase before."""
+    sents, cur = [], []
+    for w in words:
+        cur.append(w)
+        if w["word"].endswith((".", "?", "!")):
+            sents.append(cur)
+            cur = []
+    if cur:
+        sents.append(cur)
+    out = []
+    for s in sents:
+        long = s[-1]["end"] - s[0]["start"] > LONG_PHRASE
+        pieces, cur = [], []
+        for w in s:
+            cur.append(w)
+            if long and w["word"].endswith((",", ";", ":")) and len(cur) >= 3:
+                pieces.append(cur)
+                cur = []
+        if cur:
+            if pieces and len(cur) < 3:
+                pieces[-1] += cur
+            else:
+                pieces.append(cur)
+        for j, p in enumerate(pieces):
+            out.append({"text": " ".join(w["word"] for w in p), "start": p[0]["start"],
+                        "sentence_end": j == len(pieces) - 1, "last_words": [w["start"] for w in p[-2:]]})
+    for i, p in enumerate(out):
+        p["start"] = 0.0 if i == 0 else p["start"]
+        p["end"] = out[i + 1]["start"] if i + 1 < len(out) else total
+    return out
+
+
+def frame_times(usable):
+    ts = [t for t in OFFSETS if t < usable - 0.3]
+    return ts if len(ts) >= 2 else [min(0.3, usable / 4), usable / 2]
+
+
+def extract_frames(checked, per_clip, out_dir):
+    """checked: (clip, usable, hdr, skip). Frames are cropped like the final video so Claude sees what viewers see."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jobs = [(i, j, clip, skip + t, hdr) for i, (clip, _, hdr, skip) in enumerate(checked)
+            for j, t in enumerate(per_clip[i])]
+
+    def one(job):
+        i, j, clip, at, hdr = job
+        out = out_dir / f"{i + 1:02d}_{j + 1}.jpg"
+        ff.run(["-ss", f"{at:.2f}", "-i", clip, "-frames:v", "1", "-vf", FRAME_VF if not hdr else
+                "scale=576:-2," + TONEMAP + FRAME_VF, "-q:v", "4", out], file=clip, what="Grabbing a frame")
+        return out
+
+    with ThreadPoolExecutor(4) as ex:
+        paths = list(ex.map(one, jobs))
+    grid, k = [], 0
+    for ts in per_clip:
+        grid.append(paths[k:k + len(ts)])
+        k += len(ts)
+    return grid
+
+
+def cache_key(checked, per_clip, phr):
+    h = hashlib.sha1(f"{VERSION}|{CLAUDE_MODEL}".encode())
+    for (clip, _, _, skip), ts in zip(checked, per_clip):
+        h.update(f"{Path(clip).stat().st_size}|{skip:.2f}|{ts}".encode())   # size, not name: remakes keep the key
+    h.update("|".join(p["text"].lower() for p in phr).encode())
+    return h.hexdigest()
+
+
+def ask_claude(frames, per_clip, phr):
+    client = ai.client(timeout=90.0)
+    content = []
+    for k, (paths, ts) in enumerate(zip(frames, per_clip), 1):
+        for j, (p, t) in enumerate(zip(paths, ts), 1):
+            content.append({"type": "text", "text": f"Shot {k}, frame {j} ({t:.1f}s in):"})
+            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                            "data": base64.standard_b64encode(Path(p).read_bytes()).decode("ascii")}})
+    listing = "\n".join(f"{i + 1}. {p['text']}" for i, p in enumerate(phr))
+    content.append({"type": "text", "text": PROMPT.format(n=len(frames), phrases=listing, m=len(phr))})
+    msg = client.messages.create(
+        model=CLAUDE_MODEL, max_tokens=16000, messages=[{"role": "user", "content": content}],
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}})
+    if msg.stop_reason in ("refusal", "max_tokens"):
+        raise RuntimeError(f"Claude stopped early ({msg.stop_reason})")
+    data = json.loads(next(b.text for b in msg.content if b.type == "text"))
+    scores = [[None] * len(ts) for ts in per_clip]
+    for r in data["rows"]:
+        k, j = r["shot"] - 1, r["frame"] - 1
+        if 0 <= k < len(scores) and 0 <= j < len(scores[k]) and len(r["scores"]) == len(phr):
+            scores[k][j] = [min(10, max(0, int(x))) for x in r["scores"]]
+    if any(x is None for row in scores for x in row):
+        raise ValueError("Claude's scores came back incomplete")
+    usage = {"input_tokens": msg.usage.input_tokens, "output_tokens": msg.usage.output_tokens,
+             "cost_usd": ai.cost(CLAUDE_MODEL, msg.usage)}
+    return scores, usage
+
+
+# ---------- choosing the cuts ----------
+
+def cut_points(words, phr, total):
+    """Where a cut may land and what it costs: free between sentences, dearer mid-phrase."""
+    cands = {round(w["start"], 2): CUT_COST["word"] for w in words[1:]}
+    for i, p in enumerate(phr):
+        for t in p["last_words"]:
+            cands[round(t, 2)] = NEAR_SENTENCE_END if p["sentence_end"] else CUT_COST["word"]
+    for i, p in enumerate(phr[1:], 1):
+        cands[round(p["start"], 2)] = CUT_COST["sentence" if phr[i - 1]["sentence_end"] else "comma"]
+    cands[0.0] = cands[round(total, 2)] = 0.0
+    return sorted(cands.items())
+
+
+def span_score(S_i, ts, a, b, grid, phrase_of):
+    """Relevance over voice [a, b) for a clip that starts playing at a: nearest sampled frame per step."""
+    lo, hi = int(round(a / DT)), int(round(b / DT))
+    fidx = np.abs((grid[lo:hi] - a)[:, None] - np.array(ts)[None, :]).argmin(axis=1)
+    return S_i[fidx, phrase_of[lo:hi]]
+
+
+def solve(S, per_clip, limits, words, phr, total, grid, phrase_of):
+    """Best cut times with clips in her order. limits[i] = longest slot clip i may get."""
+    cands = cut_points(words, phr, total)
+    times, cost = [t for t, _ in cands], [c for _, c in cands]
+    n, C, NEG = len(S), len(cands), -1e18
+    best, back = np.full((n, C), NEG), np.zeros((n, C), dtype=int)
+    for i in range(n):
+        for c in range(1, C):
+            if i == n - 1 and c != C - 1:
+                continue
+            for a in ([0] if i == 0 else range(1, c)):
+                length = times[c] - times[a]
+                if length < MIN_SLOT - 1e-6 or length > limits[i] + 1e-6:
+                    continue
+                prev = 0.0 if i == 0 else best[i - 1][a]
+                if prev <= NEG / 2:
+                    continue
+                v = prev + float(span_score(S[i], per_clip[i], times[a], times[c], grid, phrase_of).sum() * DT) \
+                    - (cost[c] if c != C - 1 else 0.0)
+                if v > best[i][c]:
+                    best[i][c], back[i][c] = v, a
+    if best[n - 1][C - 1] <= NEG / 2:
+        return None
+    edges, c = [C - 1], C - 1
+    for i in range(n - 1, 0, -1):
+        c = back[i][c]
+        edges.append(c)
+    edges = [0.0] + [times[e] for e in reversed(edges)]
+    return [edges[i + 1] - edges[i] for i in range(n)]
+
+
+def grade(slots, S, per_clip, grid, phrase_of):
+    """(total relevance, seconds well matched, mean relevance per clip) for a plan."""
+    a, tot, good, means = 0.0, 0.0, 0.0, []
+    for i, length in enumerate(slots):
+        per = span_score(S[i], per_clip[i], a, a + length, grid, phrase_of)
+        tot += float(per.sum() * DT)
+        good += float((per >= 7).sum() * DT)
+        means.append(float(per.mean()) if len(per) else 5.0)
+        a += length
+    return tot, good, means
+
+
+def wrong_spot(slots, means, S, phr, names):
+    """Warn (at most twice) when a clip clearly shows something she says at a different moment."""
+    out, a = [], 0.0
+    starts = [sum(slots[:i]) for i in range(len(slots))]
+    for i, length in enumerate(slots):
+        a = starts[i]
+        best_per_phrase = S[i].max(axis=0)
+        j = int(best_per_phrase.argmax())
+        near_lo, near_hi = starts[max(i - 1, 0)], starts[min(i + 1, len(slots) - 1)] + slots[min(i + 1, len(slots) - 1)]
+        if best_per_phrase[j] >= 8 and means[i] < 6 and not near_lo <= phr[j]["start"] < near_hi:
+            said = phr[j]["text"].rstrip(".,!?")
+            out.append({"clip": names[i], "kind": "match",
+                        "message": f"{names[i]} looks like the part where you say \"{said}\", but in your order it "
+                                   f"plays at {int(a // 60)}:{int(a % 60):02d}. If that's a mistake, move it in the "
+                                   "list and make the video again."})
+    return out[:2]
+
+
+def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
+    """Returns (slots or None, info for report.json, warnings). Never raises."""
+    t0 = time.time()
+    info = {"used": False, "model": CLAUDE_MODEL}
+    try:
+        if not ai.has_key():
+            return None, {**info, "reason": "no API key"}, []
+        usable = [d for _, d, _, _ in checked]
+        phr = phrases(words, target_len)
+        per_clip = [frame_times(u) for u in usable]
+        while sum(len(t) for t in per_clip) > MAX_FRAMES and max(len(t) for t in per_clip) > 2:
+            per_clip = [t[:-1] if len(t) > 2 else t for t in per_clip]   # drop the latest frames first
+        mdir = Path(job_dir) / "match"
+        mdir.mkdir(exist_ok=True)
+        key = cache_key(checked, per_clip, phr)
+
+        cached = None
+        for src in ([Path(reuse) / "match" / "scores.json"] if reuse else []):
+            try:
+                data = json.loads(src.read_text(encoding="utf-8"))
+                cached = data["scores"] if data.get("key") == key else None
+            except (OSError, ValueError, KeyError):
+                cached = None
+        if cached:
+            scores, usage = cached, {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
+            info["cached"] = True
+        else:
+            frames = extract_frames(checked, per_clip, mdir / "frames")
+            scores, usage = ask_claude(frames, per_clip, phr)
+        (mdir / "scores.json").write_text(json.dumps({"key": key, "phrases": [p["text"] for p in phr],
+                                                      "frame_times": per_clip, "scores": scores}), encoding="utf-8")
+        info.update(usage)
+
+        S = [np.array(s, dtype=float) for s in scores]
+        grid = np.arange(0, target_len, DT)
+        phrase_of = np.searchsorted([p["end"] for p in phr], grid, side="right").clip(0, len(phr) - 1)
+        # No clip hogs the screen: cap each slot, but relax the cap if the footage can't cover the voice with it
+        cap = max(8.0, 1.6 * target_len / len(usable))
+        slots = solve(S, per_clip, [min(u, cap) for u in usable], words, phr, target_len, grid, phrase_of) \
+            or solve(S, per_clip, usable, words, phr, target_len, grid, phrase_of)
+        if not slots:
+            return None, {**info, "reason": "no plan fits the clip lengths"}, []
+
+        names = names or [f"Clip {i + 1}" for i in range(len(usable))]
+        m_tot, m_good, m_means = grade(slots, S, per_clip, grid, phrase_of)
+        info.update(score_matched=round(m_tot, 1), matched_seconds=round(m_good, 1))
+        if even:
+            e_tot, e_good, e_means = grade(even, S, per_clip, grid, phrase_of)
+            info.update(score_even=round(e_tot, 1), even_matched_seconds=round(e_good, 1))
+            if m_tot < e_tot * GATE_GAIN or m_good < e_good + GATE_SECONDS:
+                info.update(reason="even split was already about as good", seconds=round(time.time() - t0, 1))
+                return None, info, wrong_spot(even, e_means, S, phr, names)
+        info.update(used=True, seconds=round(time.time() - t0, 1))
+        return [round(s, 3) for s in slots], info, wrong_spot(slots, m_means, S, phr, names)
+    except Exception as e:  # API errors, timeouts, refusals, bad JSON, ffmpeg: the even plan still makes the video
+        return None, {**info, "reason": f"{type(e).__name__}: {str(e)[:200]}", "seconds": round(time.time() - t0, 1)}, []

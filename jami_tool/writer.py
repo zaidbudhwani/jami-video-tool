@@ -16,7 +16,7 @@ HYPE = ["amazing", "stunning", "breathtaking", "incredible", "gorgeous", "specta
         "must see", "dream home", "won't last", "don't miss", "unbelievable", "jaw-dropping",
         "game changer", "game-changer", "ultimate", "insane", "epic", "mind-blowing", "luxurious"]
 FAIR_HOUSING = ["family-friendly", "family friendly", "safe area", "safe neighborhood", "safe community",
-                "perfect for families", "great for kids", "ideal for families", "good schools",
+                "perfect for families", "great for kids", "ideal for families", "school",
                 "exclusive", "empty nester", "young professionals", "retirees", "bachelor",
                 "master bedroom", "walking distance to church", "christian", "integrated", "senior"]
 EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️]")
@@ -49,9 +49,8 @@ def has_key():
 
 def load_prompts():
     disc = (PROMPTS_DIR / "disclosure.txt").read_text(encoding="utf-8").strip()
-    if "REPLACE THIS FILE" in disc or not disc:
-        raise JamiError("Brokerage disclosure hasn't been filled in. Get the exact wording from Jami.",
-                        PROMPTS_DIR / "disclosure.txt")
+    if "REPLACE THIS FILE" in disc:
+        disc = ""  # optional: Jami says her posts don't need one (it's mostly for print material)
     examples = (PROMPTS_DIR / "examples.md").read_text(encoding="utf-8")
     if "(paste her real" in examples:
         print("  WARNING: prompts/examples.md still has empty sections. Voice matching will be weaker.")
@@ -131,7 +130,8 @@ def write_copy(transcript, job_dir):
     if notes:
         raise JamiError("AI copy still broke the rules after a retry:\n  - " + "\n  - ".join(notes))
 
-    copy["description"] = copy["description"].rstrip() + "\n\n" + disclosure
+    if disclosure:
+        copy["description"] = copy["description"].rstrip() + "\n\n" + disclosure
     copy["disclosure"] = disclosure
     path = Path(job_dir) / "copy.json"
     path.write_text(json.dumps(copy, indent=2, ensure_ascii=False), encoding="utf-8")

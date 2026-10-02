@@ -95,7 +95,7 @@ def main(argv=None):
             raise JamiError(f"Voice-over is {length:.1f}s even after trimming pauses. Short-form videos must be "
                             f"under 60s. Re-record about {length - MAX_SECONDS + 1:.0f}s shorter.", voice)
         print("3/6 Normalizing and joining clips...")
-        video, fit = assemble.assemble(clips, length, job, words)
+        video, fit = assemble.assemble(clips, length, job, words, a.reuse)
         parts, voice_in = [(0.0, length)], voice_wav.name
     else:
         print("   Normalizing and joining clips...")
@@ -117,6 +117,7 @@ def main(argv=None):
             voice_in, denoised = cleaned.name, True
         else:
             warnings.append({"clip": None, "kind": "denoise", "message": problem})
+    warnings += fit.pop("match_warnings", None) or []
     for w in warnings:
         print(f"  HEADS UP: {w['message']}")
 

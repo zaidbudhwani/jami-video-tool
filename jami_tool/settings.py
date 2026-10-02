@@ -24,6 +24,7 @@ DEFAULTS = {
     "pause_gap": 0.7,            # pauses longer than this are cut
     "remove_fillers": True,      # cut "um", "uh"... using Whisper word timings
     "skip_dead_start": True,     # voice-over mode: skip a shaky/black start before each clip settles
+    "match_clips": True,         # voice-over mode: Claude looks at frames and times each clip to her words
     "framing": "auto",           # auto (face-centred crop, else bars) | fill (centre crop) | fit (bars)
     "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
     "music_on": True,

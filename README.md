@@ -229,3 +229,16 @@ the code changed). Without an API key a basic keyword reader handles the common 
 **Always-on.** The `Dockerfile` packages the site for any small cloud server (about 4 GB RAM, 2 CPUs, a disk
 mounted at `/data`). Set environment variables `ADMIN_USER`, `ADMIN_PASSWORD`, `ANTHROPIC_API_KEY` (and
 `ANTHROPIC_WORKSPACE_ID` if needed). The host gives a permanent https address; a domain is optional.
+
+## Clip matching (Claude vision)
+
+Voice-over mode, on by default (`match_clips`). Claude looks at a few still frames from the start of
+each clip and at the phrases of her voice-over, and the tool times each cut so the footage matches what
+she is saying. Her clip order never changes. About 5 cents and 30 seconds for an 11-clip tour; remakes
+reuse the scores for free. It only replaces the even split when clearly better, and with no API key or
+any error the even split is used. It also warns when a clip looks out of order.
+NOTE: this sends still frames of her footage to Anthropic (the original brief said transcript only).
+Zaid decided on 2 Oct 2026 to have it on by default. Filenames are never sent.
+
+Disclosure: optional since Jami's 2 Oct 2026 email ("mostly on print material"). Fill in
+`prompts/disclosure.txt` to have a line added to every description.

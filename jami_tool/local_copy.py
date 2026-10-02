@@ -86,9 +86,6 @@ def make_copy(transcript):
 
     notes = []
     disc = disclosure()
-    if not disc:
-        disc = "[ADD PINNACLE REALTY DISCLOSURE HERE]"
-        notes.append("prompts/disclosure.txt is not filled in yet. Add the disclosure before posting.")
     text = " ".join([*titles, hook, desc]).lower()
     notes += [f"Hype word in her transcript: {w!r}. Consider rewording." for w in HYPE if w in text]
     if is_property:
@@ -102,9 +99,9 @@ def make_copy(transcript):
         "topic": "property_or_location" if is_property else "general",
         "titles": titles,
         "hook": hook,
-        "description": desc + "\n\n" + disc,
+        "description": desc + ("\n\n" + disc if disc else ""),
         "cta": CTA_PROPERTY if is_property else CTA_GENERAL,
-        "disclosure": disc,
+        "disclosure": disc or "",
         "review_notes": notes,
     }
 

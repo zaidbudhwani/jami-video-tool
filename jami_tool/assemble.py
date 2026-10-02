@@ -7,7 +7,7 @@ Dead footage at the start of a clip (camera still swinging up, black frames) is 
 import json
 from pathlib import Path
 
-from . import deadstart, ff, settings
+from . import deadstart, ff, match, settings
 from .config import FPS, HDR_TRANSFERS, HEIGHT, MAX_OVERRUN_RATIO, MAX_SHORTFALL_RATIO, TONEMAP, WIDTH
 from .errors import JamiError
 
@@ -74,7 +74,16 @@ def plan_slots(durations, target_len, words):
     return slots
 
 
-def assemble(clips, target_len, job_dir, words=None):
+def clip_names(clips):
+    """What Jami calls each clip: its place in her list, plus the name of the file she uploaded."""
+    try:  # the web page saves uploads as 01, 02...; her own names are kept beside them
+        orig = json.loads((Path(clips[0]).parent / "original_names.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        orig = [c.name for c in clips]
+    return [f"Clip {i + 1} ({orig[i]})" if i < len(orig) else f"Clip {i + 1}" for i in range(len(clips))]
+
+
+def assemble(clips, target_len, job_dir, words=None, reuse=None):
     job_dir = Path(job_dir)
     norm_dir = job_dir / "normalized"
     norm_dir.mkdir(exist_ok=True)
@@ -102,9 +111,17 @@ def assemble(clips, target_len, job_dir, words=None):
                         f"Most of the footage would be cut. Check the right voice file is in the folder.",
                         clips[-1].parent)
 
-    slots = None
+    slots, clip_match, match_warnings = None, None, []
     if words and total > target_len and len(checked) > 1:
         slots = plan_slots([d for _, d, _, _ in checked], target_len, words)
+        if settings.get("match_clips"):
+            print("  matching clips to what you say...")
+            matched, clip_match, match_warnings = match.plan(checked, words, target_len, slots, job_dir, reuse,
+                                                             clip_names(clips))
+            if matched:
+                slots = matched
+            else:
+                print(f"  kept the even split ({clip_match.get('reason', '')})")
 
     normed, used, timeline = [], 0.0, []
     for i, (clip, dur, hdr, skip) in enumerate(checked, 1):
@@ -144,5 +161,6 @@ def assemble(clips, target_len, job_dir, words=None):
     return fitted, {"clips_total": round(total, 2), "voice": round(target_len, 2),
                     "cut_from_end": round(max(0.0, total - target_len), 2),
                     "timeline": timeline,
+                    "clip_match": clip_match, "match_warnings": match_warnings,
                     "skipped_start": {c.name: s for c, _, _, s in checked if s},
                     "short_by": round(shortfall, 2)}
