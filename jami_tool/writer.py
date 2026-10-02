@@ -113,7 +113,9 @@ def write_copy(transcript, job_dir):
         raise JamiError("Transcript is empty, nothing to write copy from.")
     disclosure, examples = load_prompts()
 
-    client = Anthropic()
+    # Keys that aren't tied to one workspace need the workspace named on every request
+    workspace = os.getenv("ANTHROPIC_WORKSPACE_ID", "").strip()
+    client = Anthropic(default_headers={"anthropic-workspace-id": workspace} if workspace else None)
     notes = None
     for attempt in (1, 2):
         msg = client.messages.create(

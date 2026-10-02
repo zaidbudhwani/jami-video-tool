@@ -5,7 +5,9 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = ROOT / "out"
+# JAMI_DATA_DIR lets a hosted copy keep videos and accounts on a persistent disk
+DATA_DIR = Path(os.getenv("JAMI_DATA_DIR") or ROOT)
+OUT_DIR = DATA_DIR / "out"
 MUSIC_DIR = ROOT / "assets" / "music"
 PROMPTS_DIR = ROOT / "prompts"
 
@@ -52,3 +54,22 @@ def _find(tool: str) -> str:
 
 FFMPEG = _find("ffmpeg")
 FFPROBE = _find("ffprobe")
+
+
+def _find_optional(tool: str):
+    """Optional helper programs live in assets/tools/ (or on PATH). None when not installed.
+
+    Only a runnable file counts (.exe on Windows, executable elsewhere), so a half-finished
+    download or a notes file next to it is never picked. The plain name wins over longer ones.
+    """
+    def runnable(p):
+        return p.is_file() and (p.suffix.lower() == ".exe" if os.name == "nt"
+                                else p.suffix != ".exe" and os.access(p, os.X_OK))
+    hits = sorted((p for p in (ROOT / "assets" / "tools").glob(tool + "*") if runnable(p)),
+                  key=lambda p: (p.stem != tool, p.name))
+    return str(hits[0]) if hits else shutil.which(tool)
+
+
+# DeepFilterNet's standalone noise remover (see README). Videos are still made without it.
+DEEP_FILTER = _find_optional("deep-filter")
+DENOISE_LIMIT_DB = 24         # most the background is turned down; more starts to sound processed

@@ -4,10 +4,17 @@ prefs.json (project root) holds what she chose to remember for all videos.
 A remake can add one-off overrides on top. Everything else in config.py stays fixed.
 """
 import json
+import os
+from pathlib import Path
 
 from .config import ROOT
 
-PREFS_FILE = ROOT / "prefs.json"
+PREFS_FILE = ROOT / "prefs.json"   # the single-user (local) copy
+
+
+def prefs_path(path=None):
+    """Whose prefs: an explicit path, else JAMI_PREFS_FILE (set per user by the website), else the local file."""
+    return Path(path or os.getenv("JAMI_PREFS_FILE") or PREFS_FILE)
 
 DEFAULTS = {
     "captions_on": True,
@@ -18,6 +25,7 @@ DEFAULTS = {
     "remove_fillers": True,      # cut "um", "uh"... using Whisper word timings
     "skip_dead_start": True,     # voice-over mode: skip a shaky/black start before each clip settles
     "framing": "auto",           # auto (face-centred crop, else bars) | fill (centre crop) | fit (bars)
+    "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
     "music_on": True,
     "music_db": -22.0,
 }
@@ -37,14 +45,15 @@ def clamp(s):
     for k, (lo, hi) in LIMITS.items():
         s[k] = min(hi, max(lo, float(s[k])))
     s["caption_size"] = int(s["caption_size"])
+    s["denoise"] = s["denoise"] is True   # only a real yes: the text "false" must not turn it on
     if s["framing"] not in ("auto", "fill", "fit"):
         s["framing"] = "auto"
     return s
 
 
-def load_prefs():
+def load_prefs(path=None):
     try:
-        return json.loads(PREFS_FILE.read_text(encoding="utf-8"))
+        return json.loads(prefs_path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -62,10 +71,12 @@ def get(key):
     return _current[key]
 
 
-def remember(changes):
+def remember(changes, path=None):
     """Save changes so future videos use them."""
-    prefs = load_prefs()
+    prefs = load_prefs(path)
     fixes = {**prefs.get("caption_fixes", {}), **changes.get("caption_fixes", {})}
     prefs.update({k: v for k, v in changes.items() if k in DEFAULTS and k != "caption_fixes"})
     prefs["caption_fixes"] = fixes
-    PREFS_FILE.write_text(json.dumps(clamp({**DEFAULTS, **prefs}), indent=2), encoding="utf-8")
+    target = prefs_path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(clamp({**DEFAULTS, **prefs}), indent=2), encoding="utf-8")

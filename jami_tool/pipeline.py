@@ -12,21 +12,24 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import assemble, captions, ff, local_copy, music, own_audio, quality, settings, silence, transcribe, writer
+from . import (assemble, captions, denoise, ff, local_copy, music, own_audio, quality, settings, silence,
+               transcribe, writer)
 from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, VOICE_LUFS, WIDTH
 from .errors import JamiError
 from .inputs import find_inputs
 
 
 def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=None):
-    """Burn captions, level the voice, mix optional music, encode for TikTok/Reels/Shorts."""
-    args = []
-    if ss is not None:
-        args += ["-ss", f"{ss:.3f}", "-t", f"{dur:.3f}"]
-    args += ["-i", video]
+    """Burn captions, level the voice, mix optional music, encode for TikTok/Reels/Shorts.
+
+    ss/dur pick one part of a long video. They go on the picture AND the separate
+    sound (when there is one), so both start at the same moment and stay in sync.
+    """
+    window = ["-ss", f"{ss:.3f}", "-t", f"{dur:.3f}"] if ss is not None else []
+    args = [*window, "-i", video]
     src = "[0:a]"
     if voice:
-        args += ["-i", voice]
+        args += [*window, "-i", voice]
         src = "[1:a]"
     level = f"{src}loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,aresample={AUDIO_RATE},aformat=channel_layouts=stereo"
     if music_wav:
@@ -105,6 +108,15 @@ def main(argv=None):
     names = [clips[int(f.stem) - 1].name for f in normed]
     warnings = quality.analyze(job, normed, names, voice or job / "joined.mp4",
                                voice.name if voice else "your clips")
+    denoised = False
+    if opts["denoise"]:
+        print("   Removing background noise...")
+        cleaned, problem = (denoise.clean(job / voice_in, job, "voice_clean.wav") if voice
+                            else denoise.clean_clips(video, job))
+        if cleaned:
+            voice_in, denoised = cleaned.name, True
+        else:
+            warnings.append({"clip": None, "kind": "denoise", "message": problem})
     for w in warnings:
         print(f"  HEADS UP: {w['message']}")
 
@@ -146,7 +158,7 @@ def main(argv=None):
 
     report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
               "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),
-              "music": track.name if track else None, "copy": copy_status,
+              "music": track.name if track else None, "denoised": denoised, "copy": copy_status,
               "seconds_to_build": round(time.time() - t0), "settings": opts, "warnings": warnings, **fit}
     (job / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 

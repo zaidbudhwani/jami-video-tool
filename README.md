@@ -188,6 +188,24 @@ Square or landscape clips are shown whole with black above and below so her face
 Anything over 60 seconds is split into Part 1, Part 2... at natural pauses. Every file is
 vertical 1080x1920 and under 60s, so the same file posts to TikTok, Instagram Reels and YouTube Shorts.
 
+## Removing background noise (optional, off by default)
+
+Tick "Remove background noise (wind, fans, traffic)" before **Make my video**, or use the
+"Remove background noise" button under a finished video (setting `denoise`). It works for
+voice-overs and for talking-to-camera clips. Her voice is kept natural: the background is turned
+down by at most 24 dB, never gated to dead silence. Timing is untouched, so captions stay lined up.
+
+It uses DeepFilterNet's standalone program, which is not in git (27 MB). Download it once:
+
+https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-pc-windows-msvc.exe
+
+and put it in `assets/tools/` (any name starting with `deep-filter` works; on Windows it must end in `.exe`). Mac and Linux
+builds are on the same release page (https://github.com/Rikorose/DeepFilterNet/releases/tag/v0.5.6);
+on those run `chmod +x` on the file. Do NOT `pip install deepfilternet`: it downgrades numpy and
+breaks Whisper and MediaPipe. If the program is missing the video is still made with its original
+sound and a one-line heads-up. Files kept in `out/<job_id>/`: `voice_clean.wav` (voice-over mode) or
+`clip_sound.wav` + `clip_sound_clean.wav` (talking mode); `report.json` has `"denoised": true/false`.
+
 ## Feedback
 
 Under every finished video there's a "Not quite right?" panel: caption size and height,
@@ -195,3 +213,19 @@ captions off, word fixes (e.g. "Jamie" -> "Jami"), cut more / fewer pauses, fill
 music volume, and a comments box. "Remake video" re-renders with the changes (reuses the
 transcript, so it's quicker). "Use these settings for all my future videos" saves them to
 `prefs.json`. Every piece of feedback is logged to `out/feedback.jsonl` for the team.
+
+## Accounts, typed feedback, always-on hosting
+
+**Accounts.** On the shared link everyone signs in with their own username and password and gets their own
+videos and saved caption/pause/music choices. Add people: `venv\Scripts\python manage_users.py add jami`
+(add `--admin` for yourself), or from the **Admin** page. The old `APP_PASSWORD` becomes the login for user `jami`.
+Running on your own computer with Start Video Maker.bat still needs no login.
+
+**Typed feedback is applied.** Whatever someone types in "Anything else?" is read by Claude, turned into the matching
+settings (caption size/position, pauses, music, framing, word fixes...) and the video is remade. Anything no setting can
+do ("put clip 2 first") is kept as an open item on `/admin` (Copy open requests -> paste into a Claude session to have
+the code changed). Without an API key a basic keyword reader handles the common asks.
+
+**Always-on.** The `Dockerfile` packages the site for any small cloud server (about 4 GB RAM, 2 CPUs, a disk
+mounted at `/data`). Set environment variables `ADMIN_USER`, `ADMIN_PASSWORD`, `ANTHROPIC_API_KEY` (and
+`ANTHROPIC_WORKSPACE_ID` if needed). The host gives a permanent https address; a domain is optional.

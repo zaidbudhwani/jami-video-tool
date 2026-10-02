@@ -12,3 +12,9 @@ assets/music/
 .DS_Store
 prefs.json
 assets/models/
+assets/tools/
+
+users.json
+secret.key
+users/
+zaid-login.txt
