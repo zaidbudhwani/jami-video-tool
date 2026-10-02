@@ -21,6 +21,15 @@ FAIR_HOUSING = ["family-friendly", "family friendly", "safe area", "safe neighbo
                 "master bedroom", "walking distance to church", "christian", "integrated", "senior"]
 EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️]")
 
+# Jami (2 Oct 2026): YouTube is home base; the same vertical clip is reused on the other
+# platforms "with a different caption for each".
+PLATFORMS = {
+    "youtube_shorts": "YouTube Shorts",
+    "tiktok": "TikTok",
+    "instagram_reels": "Instagram Reels",
+    "facebook_reels": "Facebook Reels",
+}
+
 TOOL = {
     "name": "video_copy",
     "description": "Return the YouTube Short copy.",
@@ -34,8 +43,14 @@ TOOL = {
             "hook": {"type": "string", "description": "8 words or fewer"},
             "description": {"type": "string"},
             "cta": {"type": "string"},
+            "captions": {
+                "type": "object",
+                "description": "The same video posted on each platform, with a caption written for that platform.",
+                "properties": {p: {"type": "string"} for p in PLATFORMS},
+                "required": list(PLATFORMS),
+            },
         },
-        "required": ["topic", "titles", "hook", "description", "cta"],
+        "required": ["topic", "titles", "hook", "description", "cta", "captions"],
     },
 }
 
@@ -73,6 +88,13 @@ Rules:
 - Hook: 8 words or fewer. It is spoken/shown in the first second, so make it concrete.
 - Description: 2-4 short sentences based only on what she says. Do not invent facts.
 - CTA: one short, low-pressure line.
+- Captions: one ready-to-paste caption per platform for the SAME video. Same facts, different shape:
+  - youtube_shorts: 1-2 sentences, searchable (place name + what it is), then 2-3 hashtags including #Shorts.
+  - tiktok: one short, casual line (under 150 characters) plus 3-5 hashtags.
+  - instagram_reels: 2-4 short lines with line breaks, a soft CTA, then a blank line and 5-8 hashtags.
+  - facebook_reels: 2-3 friendly sentences like she'd write to people who know her, CTA with how to reach
+    her if she gives it in the transcript, at most 2 hashtags.
+  Hashtags: specific and real (place, topic), lowercase or CamelCase, no hype tags. All rules above apply.
 - If the video is about a property, land, a town or an area, follow Fair Housing rules: describe the place,
   never the people it suits (no "family-friendly", "safe area", "perfect for retirees", schools as a people cue).
   For recipes, tips and personal life this rule does not apply; keep that copy relaxed and natural.
@@ -90,7 +112,8 @@ def check(copy, examples):
     problems = []
     if len(copy["hook"].split()) > 8:
         problems.append(f"Hook has {len(copy['hook'].split())} words, max is 8: {copy['hook']!r}")
-    text = " ".join([*copy["titles"], copy["hook"], copy["description"], copy["cta"]])
+    text = " ".join([*copy["titles"], copy["hook"], copy["description"], copy["cta"],
+                     *copy.get("captions", {}).values()])
     low = text.lower()
     problems += [f"Hype word used: {w!r}" for w in HYPE if w in low]
     if copy["topic"] == "property_or_location":
@@ -118,7 +141,7 @@ def write_copy(transcript, job_dir):
     notes = None
     for attempt in (1, 2):
         msg = client.messages.create(
-            model=CLAUDE_MODEL, max_tokens=1024, tools=[TOOL],
+            model=CLAUDE_MODEL, max_tokens=2048, tools=[TOOL],
             tool_choice={"type": "tool", "name": "video_copy"},
             messages=[{"role": "user", "content": build_prompt(transcript, examples, notes)}],
         )

@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from .config import PROMPTS_DIR
-from .writer import FAIR_HOUSING, HYPE, build_prompt
+from .writer import FAIR_HOUSING, HYPE, PLATFORMS, build_prompt
 
 PROPERTY_WORDS = ("home", "house", "bedroom", "bath", "kitchen", "acre", "acreage", "property", "lot",
                   "listing", "sq", "square feet", "basement", "garage", "yard", "neighborhood", "town")
@@ -61,6 +61,19 @@ def disclosure():
     return None if "REPLACE THIS FILE" in d or not d else d
 
 
+def platform_captions(title, hook, desc, cta, is_property):
+    """No-AI version: the same words reshaped to each platform's habits."""
+    tags = ["#IowaRealEstate", "#HomeTour", "#CedarRapidsIowa", "#IowaHomes", "#RealEstate"] if is_property \
+        else ["#IowaLife", "#AcreageLife", "#HomeLandLife", "#Iowa", "#CountryLiving"]
+    first = desc.split(". ")[0].rstrip(".") + "."
+    return {
+        "youtube_shorts": f"{first} {' '.join(tags[:2])} #Shorts",
+        "tiktok": f"{hook.rstrip('.')} {' '.join(tags[:4])}",
+        "instagram_reels": f"{hook}\n{first}\n{cta}\n\n{' '.join(tags)}",
+        "facebook_reels": f"{desc} {cta} {tags[0]}",
+    }
+
+
 def make_copy(transcript):
     sents = sentences(transcript) or [transcript.strip()]
     low = transcript.lower()
@@ -102,6 +115,7 @@ def make_copy(transcript):
         "description": desc + ("\n\n" + disc if disc else ""),
         "cta": CTA_PROPERTY if is_property else CTA_GENERAL,
         "disclosure": disc or "",
+        "captions": platform_captions(titles[0], hook, desc, CTA_PROPERTY if is_property else CTA_GENERAL, is_property),
         "review_notes": notes,
     }
 

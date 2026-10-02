@@ -245,6 +245,11 @@
         <button class="big" id="remake" disabled>Remake video</button>
       </div>
     </div>
+    <div class="card hidden" id="platformCard">
+      <h2>Captions for each platform</h2>
+      <p class="muted" style="margin-top:0">Same video, a caption written for each place you post it. Copy, paste, tweak.</p>
+      <div id="platforms"></div>
+    </div>
     <button class="big" onclick="location.reload()" style="background:var(--card);color:var(--ink);border:1px solid var(--line)">Make another video</button>
   </section>
 </main>
@@ -407,6 +412,11 @@ function finish(id, r) {
   $("notes").innerHTML = chips.join("");
 
   const c = r.copy;
+  const PLATFORMS = [["youtube_shorts", "YouTube Shorts"], ["tiktok", "TikTok"], ["instagram_reels", "Instagram Reels"], ["facebook_reels", "Facebook Reels"]];
+  const caps = (c && c.captions) || {};
+  $("platforms").innerHTML = "";
+  PLATFORMS.filter(([k]) => caps[k]).forEach(([k, name]) => $("platforms").appendChild(field(name, caps[k])));
+  $("platformCard").classList.toggle("hidden", !$("platforms").children.length);
   if (!c) { $("copyCard").classList.add("hidden"); return; }
   $("copySrc").textContent = c.source ? "Pulled from your own words. Pick one and tweak as you like." : "Written in your voice. Review before posting.";
   const box = $("copy");
