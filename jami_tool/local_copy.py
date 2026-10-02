@@ -69,7 +69,8 @@ def platform_captions(title, hook, desc, cta, is_property):
     return {
         "youtube_shorts": f"{first} {' '.join(tags[:2])} #Shorts",
         "tiktok": f"{hook.rstrip('.')} {' '.join(tags[:4])}",
-        "instagram_reels": f"{hook}\n{first}\n{cta}\n\n{' '.join(tags)}",
+        # dict.fromkeys drops the hook when it is the same sentence as the first line
+        "instagram_reels": "\n".join(dict.fromkeys([hook.rstrip(".") + ".", first, cta])) + "\n\n" + " ".join(tags),
         "facebook_reels": f"{desc} {cta} {tags[0]}",
     }
 
