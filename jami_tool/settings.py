@@ -16,6 +16,7 @@ DEFAULTS = {
     "caption_fixes": {},         # {"Jamie": "Jami"}: whole-word replacements
     "pause_gap": 0.7,            # pauses longer than this are cut
     "remove_fillers": True,      # cut "um", "uh"... using Whisper word timings
+    "skip_dead_start": True,     # voice-over mode: skip a shaky/black start before each clip settles
     "framing": "auto",           # auto (face-centred crop, else bars) | fill (centre crop) | fit (bars)
     "music_on": True,
     "music_db": -22.0,

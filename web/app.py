@@ -4,6 +4,7 @@ Each upload runs the normal command-line pipeline in a subprocess, so the web
 page and the CLI always behave the same. One video renders at a time.
 """
 import base64
+import importlib
 import json
 import os
 import re
@@ -139,6 +140,7 @@ async def feedback(job_id: str, request: Request):
     """
     _check_id(job_id)
     from jami_tool import settings as S
+    S = importlib.reload(S)  # re-read DEFAULTS so a newly added setting isn't dropped until a restart
 
     body = await request.json()
     changes = {k: v for k, v in (body.get("changes") or {}).items() if k in S.DEFAULTS}

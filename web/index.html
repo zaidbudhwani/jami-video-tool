@@ -210,6 +210,10 @@
         <button class="opt" data-k="fillers" data-v="1" id="fillerToggle">Keep the "um"s and "uh"s</button>
       </div></div>
 
+      <div class="fb-group" id="startGroup"><div class="label">Clip starts</div><div class="opts">
+        <button class="opt" data-k="starts" data-v="1" id="startToggle">Keep the start of each clip</button>
+      </div></div>
+
       <div class="fb-group" id="frameGroup"><div class="label">Framing</div><div class="opts">
         <button class="opt" data-k="frame" data-v="auto">Fill the screen, centered on me</button>
         <button class="opt" data-k="frame" data-v="fill">Fill the screen, centered crop</button>
@@ -381,6 +385,8 @@ function finish(id, r) {
   if (rep.mode === "own_audio") chips.push(`<span class="chip">Used the sound from your clips</span>`);
   if (rep.music) chips.push(`<span class="chip">Music added</span>`);
   if (rep.short_by) chips.push(`<span class="chip warn">Clips ${rep.short_by.toFixed(1)}s short, so the last frame is held. Add a clip to cover it.</span>`);
+  const skipped = Object.keys(rep.skipped_start || {}).length;
+  if (skipped) chips.push(`<span class="chip">Skipped a shaky start on ${skipped} clip${skipped > 1 ? "s" : ""}</span>`);
   if (rep.cut_from_end > 1) chips.push(`<span class="chip">${rep.cut_from_end.toFixed(0)}s of extra footage trimmed</span>`);
   (rep.warnings || []).forEach(w => chips.push(`<span class="chip warn">⚠ ${esc(w.message)}</span>`));
   $("notes").innerHTML = chips.join("");
@@ -418,6 +424,7 @@ const NAMES = {
   capoff: () => cur.captions_on === false ? "captions on" : "captions off",
   pause: v => v < 0 ? "cut more pauses" : "keep more pauses",
   fillers: () => cur.remove_fillers === false ? "cut ums" : "keep ums",
+  starts: () => cur.skip_dead_start === false ? "skip shaky starts" : "keep clip starts",
   frame: v => ({ auto: "center on me", fill: "centered crop", fit: "show whole frame" })[v],
   music: v => v === "off" ? "no music" : v > 0 ? "louder music" : "quieter music",
 };
@@ -452,6 +459,7 @@ function changes() {
   if (pick.pause) c.pause_gap = +(cur.pause_gap + STEP.pause * pick.pause).toFixed(2);
   if (pick.frame) c.framing = pick.frame;
   if (pick.fillers) c.remove_fillers = cur.remove_fillers === false;
+  if (pick.starts) c.skip_dead_start = cur.skip_dead_start === false;
   if (pick.music === "off") c.music_on = false;
   else if (pick.music) c.music_db = cur.music_db + STEP.music * pick.music;
   const f = fixes();
@@ -466,10 +474,14 @@ function updateSummary() {
   $("remake").disabled = !all.length;
 }
 function resetFeedback(report) {
-  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.3, pause_gap: 0.7, remove_fillers: true, music_db: -22, framing: "auto" }, report.settings);
+  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.3, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, music_db: -22, framing: "auto" }, report.settings);
   pick = {};
   document.querySelectorAll(".opt").forEach(x => x.classList.remove("on"));
   $("fillerToggle").textContent = cur.remove_fillers === false ? 'Cut the "um"s and "uh"s' : 'Keep the "um"s and "uh"s';
+  $("startToggle").textContent = cur.skip_dead_start === false ? "Skip shaky starts" : "Keep the start of each clip";
+  // voice-over mode only, and only when a start was skipped (or she already turned skipping off)
+  const skippedAny = Object.keys(report.skipped_start || {}).length > 0;
+  $("startGroup").classList.toggle("hidden", report.mode === "own_audio" || (!skippedAny && cur.skip_dead_start !== false));
   $("capToggle").textContent = cur.captions_on === false ? "Turn captions on" : "Turn captions off";
   $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio");
   $("musicGroup").classList.toggle("hidden", !report.music);

@@ -7,8 +7,8 @@ import math
 from pathlib import Path
 
 from . import facecrop, ff, settings, silence, transcribe
-from .assemble import ENCODE, FRAME, TONEMAP, check_clip
-from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, WIDTH
+from .assemble import ENCODE, FRAME, check_clip
+from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, TONEMAP, WIDTH
 
 MIN_PART = 15.0  # never make a part shorter than this unless the whole video is
 

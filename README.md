@@ -29,6 +29,7 @@ Without these three, stop. Do not start building.
 python3.11 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
+pip install --no-deps -r requirements-nodeps.txt   # scenedetect: its opencv-python would break mediapipe's cv2
 ```
 
 You also need ffmpeg installed on your machine.
@@ -129,6 +130,7 @@ winget install Gyan.FFmpeg
 winget install Python.Python.3.11
 py -3.11 -m venv venv
 venv\Scripts\pip install -r requirements.txt
+venv\Scripts\pip install --no-deps -r requirements-nodeps.txt
 ```
 
 Make a video (folder = `01.mp4`, `02.mp4`... + one voice file):
@@ -143,6 +145,14 @@ and every intermediate file (`words.json`, `voice_trimmed.wav`, `normalized/`, `
 Flags: `--no-music`, `--no-writer`. Music is used automatically if a track is in `assets/music/`.
 
 Code lives in `jami_tool/`: transcribe, silence, assemble, captions, music, writer, pipeline.
+
+Voice-over mode skips dead footage at the start of a clip (camera still swinging up from the
+floor, black frames) using camera-motion and brightness checks plus PySceneDetect (`deadstart.py`).
+It is conservative: at most 3s or a quarter of a clip, nothing when unsure. Each skip is printed, and
+recorded as `skipped_start` in `timeline.json` and `report.json`. Without PySceneDetect installed
+(`requirements-nodeps.txt`) videos are still made, the clip starts just aren't checked. Turn it off with the
+"Keep the start of each clip" button (setting `skip_dead_start`). Check one clip:
+`venv\Scripts\python -m jami_tool.deadstart samples\03.mp4`.
 
 ## Upload page
 

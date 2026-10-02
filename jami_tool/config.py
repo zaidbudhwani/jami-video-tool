@@ -29,6 +29,11 @@ MAX_OVERRUN_RATIO = 6.0       # clips more than 6x the voice -> fail
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5")
 
+# Phone HDR (HLG/PQ) -> normal SDR so colors don't look washed out on YouTube
+HDR_TRANSFERS = {"arib-std-b67", "smpte2084"}
+TONEMAP = ("zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,"
+           "tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,")
+
 VIDEO_EXT = {".mp4", ".mov", ".m4v"}
 AUDIO_EXT = {".m4a", ".mp3", ".wav", ".aac"}
 
