@@ -136,8 +136,8 @@ def main(argv=None):
             try:
                 writer.write_copy(transcript, job)
                 copy_status = "ok"
-            except JamiError as e:
-                print(f"  AI writer failed, using auto copy instead: {e}")
+            except Exception as e:  # bad key, no credit, network: the video is done, never lose it
+                print(f"  AI writer failed, using auto copy instead: {str(e)[:300]}")
         if copy_status != "ok":
             if not writer.has_key():
                 print("6/6 Writing titles, hook, description (auto, from her own words)...")
