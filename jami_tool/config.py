@@ -36,8 +36,9 @@ HDR_TRANSFERS = {"arib-std-b67", "smpte2084"}
 TONEMAP = ("zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,"
            "tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,")
 
-VIDEO_EXT = {".mp4", ".mov", ".m4v"}
-AUDIO_EXT = {".m4a", ".mp3", ".wav", ".aac"}
+VIDEO_EXT = {".mp4", ".mov", ".m4v", ".3gp", ".webm", ".mkv", ".avi"}
+# Voice Memos on iPhone (.m4a, newer ones .qta), WhatsApp/Android voice notes (.opus, .ogg, .amr), .caf from Apple apps
+AUDIO_EXT = {".m4a", ".mp3", ".wav", ".aac", ".caf", ".qta", ".opus", ".ogg", ".oga", ".amr", ".3ga", ".flac", ".aiff", ".aif", ".wma"}
 
 
 def _find(tool: str) -> str:

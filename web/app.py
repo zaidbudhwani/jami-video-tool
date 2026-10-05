@@ -27,8 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = DATA_DIR / "out"
 OUT.mkdir(parents=True, exist_ok=True)
 UPLOADS = OUT / "_uploads"
-VIDEO_EXT = {".mp4", ".mov", ".m4v"}
-AUDIO_EXT = {".m4a", ".mp3", ".wav", ".aac"}
+from jami_tool.config import AUDIO_EXT, VIDEO_EXT
 JOB_RE = re.compile(r"^[a-z0-9-]+$")
 SERVE = {"copy.json": "application/json", "ai_prompt.txt": "text/plain"}
 VIDEO_OUT = re.compile(r"^final(_part\d{1,2})?\.mp4$")
@@ -275,6 +274,148 @@ def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Opt
         json.dumps([c.filename for c in clips] + ([voice.filename] if voice else []), indent=1), encoding="utf-8")
 
     _start(job_id, folder, user, [] if denoise is None else _settings_arg(job_id, {"denoise": denoise}))
+    return {"job_id": job_id}
+
+
+# ---------- chunked, resumable upload ----------
+# The old single-request upload (above) still works for scripts. The web page uses these: every piece is a
+# separate small request (well under Cloudflare's 100 MB limit), a dropped connection only retries the
+# current piece, and the file types are checked before a single byte is sent.
+CHUNK_MAX = 32 * 1024 * 1024          # largest piece the server accepts in one request
+MAX_TOTAL = 6 * 1024 ** 3             # one video's files together
+MIN_FREE = 2 * 1024 ** 3              # keep this much of the disk free for the render itself
+VOICE_MAX_RAW = 20 * 60               # a voice-over longer than this can't be a Short in any trimming
+
+
+def _pending(job_id):
+    p = UPLOADS / job_id / "pending.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise HTTPException(404, "This upload isn't on the server any more. Please pick your files again.")
+
+
+def _save_pending(job_id, pend):
+    (UPLOADS / job_id / "pending.json").write_text(json.dumps(pend), encoding="utf-8")
+
+
+def _my_upload(request, job_id):
+    _check_id(job_id)
+    if _read(OUT / f"{job_id}.owner") != request.state.user:
+        raise HTTPException(404, "This upload isn't on the server any more. Please pick your files again.")
+    return _pending(job_id)
+
+
+def _got(slot_path):
+    try:
+        return slot_path.stat().st_size
+    except OSError:
+        return 0
+
+
+@app.post("/api/uploads")
+async def upload_start(request: Request):
+    """Body: {"clips": [{"name", "size"}...], "voice": {"name", "size"} | null, "denoise": bool | null}."""
+    body = await request.json()
+    clips, voice = body.get("clips") or [], body.get("voice")
+    if not clips:
+        raise HTTPException(400, "Add at least one video clip.")
+    bad = [c.get("name", "?") for c in clips if Path(str(c.get("name", ""))).suffix.lower() not in VIDEO_EXT]
+    if bad:
+        raise HTTPException(400, "These aren't video files I can use: " + ", ".join(bad))
+    if voice and Path(str(voice.get("name", ""))).suffix.lower() not in AUDIO_EXT:
+        raise HTTPException(400, f"I can't use {voice.get('name')} as a voice-over. Use a voice recording (.m4a, .mp3, .wav).")
+    sizes = [int(c.get("size") or 0) for c in clips] + ([int(voice.get("size") or 0)] if voice else [])
+    if any(s <= 0 for s in sizes):
+        raise HTTPException(400, "One of the files is empty (0 bytes). Check it opens on your phone, then pick it again.")
+    if sum(sizes) > MAX_TOTAL:
+        raise HTTPException(400, f"That's {sum(sizes) / 1024 ** 3:.1f} GB in total, more than one video can use. "
+                                 "Try fewer or shorter clips.")
+    free = shutil.disk_usage(UPLOADS.parent).free
+    if free - sum(sizes) < MIN_FREE:
+        raise HTTPException(507, "The computer running the Video Maker is almost out of space, so I can't take these files "
+                                 "right now. Please let us know.")
+    user = request.state.user
+    job_id = f"web-{datetime.now():%Y%m%d-%H%M%S-%f}"[:25]
+    folder = UPLOADS / job_id
+    folder.mkdir(parents=True)
+    slots = [{"slot": f"{i:02d}{Path(c['name']).suffix.lower()}", "name": c["name"], "size": int(c["size"])}
+             for i, c in enumerate(clips, 1)]
+    if voice:
+        slots.append({"slot": f"voice{Path(voice['name']).suffix.lower()}", "name": voice["name"], "size": int(voice["size"])})
+    (OUT / f"{job_id}.owner").write_text(user, encoding="utf-8")
+    (folder / "original_names.json").write_text(json.dumps([s["name"] for s in slots], indent=1), encoding="utf-8")
+    _save_pending(job_id, {"slots": slots, "denoise": body.get("denoise"), "started": False})
+    return {"job_id": job_id, "slots": [{"slot": s["slot"], "received": 0, "size": s["size"]} for s in slots],
+            "chunk": 8 * 1024 * 1024}
+
+
+@app.get("/api/uploads/{job_id}")
+def upload_progress(job_id: str, request: Request):
+    """How much of each file has arrived, so a dropped upload can carry on from there."""
+    pend = _my_upload(request, job_id)
+    return {"job_id": job_id, "started": pend.get("started", False),
+            "slots": [{"slot": s["slot"], "received": _got(UPLOADS / job_id / s["slot"]), "size": s["size"]} for s in pend["slots"]]}
+
+
+@app.put("/api/uploads/{job_id}/{slot}")
+async def upload_chunk(job_id: str, slot: str, offset: int, request: Request):
+    """Append one piece. If the offset isn't where the file ends, say where it does: the page re-syncs and carries on."""
+    pend = _my_upload(request, job_id)
+    spec = next((s for s in pend["slots"] if s["slot"] == slot), None)
+    if not spec:
+        raise HTTPException(404, "Unknown file in this upload.")
+    path = UPLOADS / job_id / slot
+    have = _got(path)
+    if offset != have:
+        return JSONResponse({"detail": "out of step", "received": have}, status_code=409)
+    data = await request.body()
+    if len(data) > CHUNK_MAX:
+        raise HTTPException(413, "That piece is too big.")
+    if have + len(data) > spec["size"]:
+        raise HTTPException(400, "More data arrived than the file's size. Please pick your files again.")
+    with open(path, "ab") as fh:
+        fh.write(data)
+    return {"received": have + len(data), "size": spec["size"]}
+
+
+def _estimate_trimmed(voice_path):
+    """Roughly how long the voice-over is once long pauses are cut, from a fast silence scan (a few seconds)."""
+    from jami_tool import ff, settings
+    from jami_tool.config import FFMPEG, SILENCE_KEEP
+    info = ff.probe(voice_path)
+    raw = info["duration"]
+    if not ff.has_stream(info, "audio"):
+        raise HTTPException(400, "Your voice-over file has no sound in it. Check it plays on your phone, then pick it again.")
+    gap = settings.DEFAULTS["pause_gap"]
+    p = subprocess.run([FFMPEG, "-hide_banner", "-i", str(voice_path), "-af", f"silencedetect=noise=-35dB:d={gap}", "-f", "null", "-"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    cut = sum(max(0.0, float(m) - 2 * SILENCE_KEEP) for m in re.findall(r"silence_duration: ([\d.]+)", p.stderr))
+    return raw, max(1.0, raw - cut)
+
+
+@app.post("/api/uploads/{job_id}/finish")
+def upload_finish(job_id: str, request: Request):
+    """All pieces are in: check they are whole, check the voice-over length early, then start making the video."""
+    from jami_tool.config import MAX_SECONDS
+    pend = _my_upload(request, job_id)
+    folder = UPLOADS / job_id
+    if pend.get("started"):
+        return {"job_id": job_id}   # the reply was lost on the way back and she tapped again: don't make it twice
+    short = [s["name"] for s in pend["slots"] if _got(folder / s["slot"]) != s["size"]]
+    if short:
+        raise HTTPException(409, "Some of your files didn't finish uploading: " + ", ".join(short))
+    voice = next((s for s in pend["slots"] if s["slot"].startswith("voice")), None)
+    if voice:
+        raw, est = _estimate_trimmed(folder / voice["slot"])
+        if raw > VOICE_MAX_RAW or est > MAX_SECONDS + 3:
+            raise HTTPException(400, f"Your voice-over is {int(raw // 60)}:{int(raw % 60):02d} long, about {int(est)} seconds once the "
+                                     f"long pauses are cut. Videos can be at most about {int(MAX_SECONDS)} seconds, so it needs to be "
+                                     f"around {int(est - MAX_SECONDS) + 1} seconds shorter (or split it into two recordings).")
+    pend["started"] = True
+    _save_pending(job_id, pend)
+    denoise = pend.get("denoise")
+    _start(job_id, folder, request.state.user, [] if denoise is None else _settings_arg(job_id, {"denoise": bool(denoise)}))
     return {"job_id": job_id}
 
 
