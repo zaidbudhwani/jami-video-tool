@@ -11,12 +11,15 @@ import shutil
 import subprocess
 import sys
 import threading
+import types
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from jami_tool.config import DATA_DIR
@@ -28,7 +31,7 @@ OUT = DATA_DIR / "out"
 OUT.mkdir(parents=True, exist_ok=True)
 UPLOADS = OUT / "_uploads"
 from jami_tool.config import AUDIO_EXT, VIDEO_EXT
-JOB_RE = re.compile(r"^[a-z0-9-]+$")
+JOB_RE = re.compile(r"^[a-z0-9-]+\Z")   # \Z, not $: a trailing newline must not slip through
 SERVE = {"copy.json": "application/json", "ai_prompt.txt": "text/plain"}
 VIDEO_OUT = re.compile(r"^final(_part\d{1,2})?\.mp4$")
 PUBLIC = {"/login", "/api/login", "/api/local-reset", "/healthz"}
@@ -62,9 +65,20 @@ def _hosted(request):
 
 def _wants_login(request):
     from dotenv import dotenv_values
+    if _hosted(request):
+        return True    # reached over the internet: always sign in, whatever .env says
     if (dotenv_values(ROOT / ".env").get("PASSWORD_OFF") or "").strip().lower() == "true":
-        return False   # testing only
-    return _hosted(request) or bool(auth.load_users())
+        return False   # testing only, on this computer
+    return bool(auth.load_users())
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")          # nobody can put the site inside another page
+    resp.headers.setdefault("Referrer-Policy", "same-origin")
+    return resp
 
 
 @app.middleware("http")
@@ -149,6 +163,9 @@ async def local_reset(request: Request):
     """Pick a new password for an account, then sign straight in. This computer only."""
     if not _on_this_computer(request):
         raise HTTPException(403, "Passwords can only be reset on the computer running the Video Maker.")
+    origin = request.headers.get("origin")
+    if origin and origin.split("://", 1)[-1] != request.headers.get("host"):
+        raise HTTPException(403, "That request came from another web page, so it was refused.")
     body = await request.json()
     try:
         name = auth.set_user(str(body.get("username", "")), str(body.get("password", "")))
@@ -231,14 +248,42 @@ def _log_failure(job_id, user, shown, text):
                              "shown": shown, "detail": text[-3000:]}, ensure_ascii=False) + "\n")
 
 
+RENDER_TIMEOUT = 30 * 60   # a render that takes longer than this is stuck
+
+
+def _eta_minutes(folder):
+    """A rough 'usually about N minutes', from how much footage there is. Talking videos take longer."""
+    mb = sum(f.stat().st_size for f in Path(folder).glob("*") if f.is_file()) / 1048576
+    has_voice = any(f.stem == "voice" for f in Path(folder).glob("voice.*"))
+    return max(2, round(1.0 + mb / 70)) if has_voice else max(3, round(2.0 + mb / 28))
+
+
 def _run(job_id, folder, user, extra=()):
+    try:
+        _run_inner(job_id, folder, user, extra)
+    except Exception as e:   # anything unexpected here must not leave her page spinning forever
+        jobs[job_id].update(status="failed", can_retry=True,
+                            error="Something went wrong on our side while making this video. Your files are fine. "
+                                  "Please try again, and if it happens twice let us know.")
+        try:
+            _log_failure(job_id, user, jobs[job_id]["error"], f"{type(e).__name__}: {e}")
+        except OSError:
+            pass
+
+
+def _run_inner(job_id, folder, user, extra=()):
     log = OUT / f"{job_id}.log"
     # The pipeline reads this person's saved settings, nobody else's
     env = {**os.environ, "JAMI_PREFS_FILE": str(_prefs_file(user))}
     with render_lock, open(log, "w", encoding="utf-8") as fh:
         jobs[job_id]["status"] = "running"
-        p = subprocess.run([sys.executable, "-u", "-W", "ignore", "-m", "jami_tool.pipeline", str(folder),
-                            "--job-id", job_id, *extra], cwd=ROOT, env=env, stdout=fh, stderr=subprocess.STDOUT)
+        try:
+            p = subprocess.run([sys.executable, "-u", "-W", "ignore", "-m", "jami_tool.pipeline", str(folder),
+                                "--job-id", job_id, *extra], cwd=ROOT, env=env, stdout=fh, stderr=subprocess.STDOUT,
+                               timeout=RENDER_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            fh.write("\nTimed out after %d minutes\n" % (RENDER_TIMEOUT // 60))
+            p = types.SimpleNamespace(returncode=1)
     text = log.read_text(encoding="utf-8", errors="replace")
     if p.returncode == 0 and (OUT / job_id / "report.json").exists():
         jobs[job_id]["status"] = "done"
@@ -470,7 +515,7 @@ def _settings_arg(job_id, overrides):
 
 
 def _start(job_id, folder, user, extra=()):
-    jobs[job_id] = {"status": "queued"}
+    jobs[job_id] = {"status": "queued", "queued_at": time.time(), "eta_minutes": _eta_minutes(folder)}
     (OUT / f"{job_id}.owner").write_text(user, encoding="utf-8")
     (OUT / f"{job_id}.source").write_text(str(folder), encoding="utf-8")  # remakes survive a restart
     threading.Thread(target=_run, args=(job_id, folder, user, extra), daemon=True).start()
@@ -518,18 +563,31 @@ async def feedback(job_id: str, request: Request):
     from jami_tool import settings as S
     S = importlib.reload(S)  # re-read DEFAULTS so a newly added setting isn't dropped until a restart
 
-    body = await request.json()
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except ValueError:
+        raise HTTPException(400, "That request wasn't understood. Please try again.")
     changes = {k: v for k, v in (body.get("changes") or {}).items() if k in S.DEFAULTS}
     if "caption_fixes" in changes:
-        changes["caption_fixes"] = {str(k).strip(): str(v).strip() for k, v in changes["caption_fixes"].items()
+        changes["caption_fixes"] = {str(k).strip(): str(v).strip() for k, v in (changes["caption_fixes"] or {}).items()
                                     if str(k).strip() and str(v).strip()}
+        # What she types here goes onto the picture and into the copy, so it gets the same word checks as the AI's text
+        from jami_tool.writer import FAIR_HOUSING, HYPE
+        said = " ".join(changes["caption_fixes"].values()).lower()
+        hit = next((w for w in [*FAIR_HOUSING, *HYPE] if re.search(rf"\b{re.escape(w)}", said)), None)
+        if hit:
+            raise HTTPException(400, f"I can't put \"{hit}\" into the captions: it breaks the Fair Housing / no-hype rules for your posts.")
+    by_hand = body.get("by_hand_minutes")
+    by_hand = int(by_hand) if isinstance(by_hand, (int, float)) and 1 <= by_hand <= 1440 else None
     remember = bool(body.get("remember"))
     comment = str(body.get("comment") or "")[:2000]
     remake = bool(body.get("remake"))
 
     typed, unsupported, how = {}, [], "none"
     if comment.strip() and remake:
-        typed, unsupported, how = interpret(comment, _job_settings(job_id))
+        typed, unsupported, how = await run_in_threadpool(interpret, comment, _job_settings(job_id))
     elif comment.strip():
         unsupported = [comment.strip()]   # "Just send feedback": a note for the team, nothing to apply
     # Buttons win over words when both touch the same setting; caption fixes combine
@@ -541,7 +599,7 @@ async def feedback(job_id: str, request: Request):
     status = "open" if unsupported else ("applied" if merged else "noted")
     _log_feedback({"job": job_id, "user": user, "comment": comment, "button_changes": changes,
                    "typed_changes": typed, "applied": applied, "unsupported": unsupported, "how": how,
-                   "remember": remember, "remake": remake, "status": status})
+                   "remember": remember, "remake": remake, "status": status, "by_hand_minutes": by_hand})
     if remember and merged:
         S.remember(merged, _prefs_file(owner or user))
     if not remake or not merged:
@@ -576,7 +634,10 @@ def job_status(job_id: str, request: Request):
                                        "Your files are saved: tap Make it again and it will start over."}
     if not job:
         raise HTTPException(404, "Job not found (the server may have restarted).")
-    out = dict(job)
+    out = {k: v for k, v in job.items() if k != "queued_at"}
+    if job["status"] in ("queued", "running") and "queued_at" in job:
+        out["ahead"] = sum(1 for j, o in jobs.items() if j != job_id and o.get("status") in ("queued", "running")
+                           and o.get("queued_at", 0) < job["queued_at"])
     log = OUT / f"{job_id}.log"
     if log.exists():
         steps = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -681,11 +742,26 @@ def job_thumb(job_id: str, request: Request):
         if not src:
             raise HTTPException(404)
         from jami_tool.config import FFMPEG
-        subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", "1", "-i", str(src), "-frames:v", "1",
-                        "-vf", "scale=216:384", "-q:v", "5", str(thumb)], capture_output=True)
+        with THUMBS:
+            subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", "1", "-i", str(src), "-frames:v", "1",
+                            "-vf", "scale=216:384", "-q:v", "5", str(thumb)], capture_output=True)
         if not thumb.exists():
             raise HTTPException(404)
     return FileResponse(thumb, media_type="image/jpeg")
+
+
+def _download_name(job_id, name):
+    """'Affordable-Home-in-Solon-Iowa-Home-Tour-part2.mp4' instead of 'web-20261004-221402-03955-final_part2.mp4'."""
+    try:
+        title = json.loads((OUT / job_id / "copy.json").read_text(encoding="utf-8"))["titles"][0]
+    except (OSError, ValueError, KeyError, IndexError):
+        title = ""
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-")[:70] or job_id
+    part = re.search(r"_part(\d+)", name)
+    return f"{slug}{'-part' + part.group(1) if part else ''}.mp4"
+
+
+THUMBS = threading.Semaphore(2)   # opening My videos for the first time must not start 100 ffmpegs at once
 
 
 @app.get("/api/jobs/{job_id}/{name}")
@@ -695,7 +771,7 @@ def job_file(job_id: str, name: str, request: Request):
     if not (is_video or name in SERVE) or not (OUT / job_id / name).exists():
         raise HTTPException(404)
     return FileResponse(OUT / job_id / name, media_type="video/mp4" if is_video else SERVE[name],
-                        filename=f"{job_id}-{name}" if is_video else None)
+                        filename=_download_name(job_id, name) if is_video else None)
 
 
 # ---------- admin: unresolved feedback + accounts ----------

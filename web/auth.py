@@ -40,11 +40,15 @@ def load_users():
 
 def _save(users):
     USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    USERS_FILE.write_text(json.dumps(users, indent=1), encoding="utf-8")
+    tmp = USERS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(users, indent=1), encoding="utf-8")
+    os.replace(tmp, USERS_FILE)   # all-or-nothing: the old file stays until the new one is complete
 
 
 def clean_name(name):
     name = (name or "").strip().lower()
+    if name == LOCAL_USER:
+        raise ValueError(f"'{LOCAL_USER}' is a reserved name. Pick another username.")
     if not USER_RE.match(name):
         raise ValueError("Username: 2-32 letters, numbers, dot, dash or underscore.")
     return name
@@ -76,7 +80,8 @@ def check_login(ip, name, password):
     key = (ip, (name or "").strip().lower())
     now = time.time()
     count, until = _fails.get(key, [0, 0])
-    if until > now:
+    anywhere = _fails.get(("*", key[1]), [0, 0])   # misses for this name from ANY address
+    if until > now or anywhere[1] > now:
         return None
     u = load_users().get(key[1])
     # Always hash, even for unknown names, so timing doesn't reveal which names exist
@@ -84,7 +89,12 @@ def check_login(ip, name, password):
     ok = hmac.compare_digest(_hash(password or "", salt).hex(), u["hash"] if u else "x" * 64) and bool(u)
     if ok:
         _fails.pop(key, None)
+        _fails.pop(("*", key[1]), None)
         return key[1]
+    wide = _fails.setdefault(("*", key[1]), [0, 0])
+    wide[0] += 1
+    if wide[0] >= 20:
+        wide[0], wide[1] = 0, now + 60
     count += 1
     _fails[key] = [count, now + 60 if count >= 5 else 0]
     if count >= 5:
@@ -101,7 +111,8 @@ def _secret():
 
 def make_cookie(name):
     exp = str(int(time.time()) + SESSION_DAYS * 86400)
-    payload = base64.urlsafe_b64encode(f"{name}|{exp}".encode()).decode()
+    tag = (load_users().get(name) or {}).get("hash", "")[:12]
+    payload = base64.urlsafe_b64encode(f"{name}|{exp}|{tag}".encode()).decode()
     sig = hmac.new(_secret(), payload.encode(), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
@@ -113,9 +124,10 @@ def read_cookie(value):
         good = hmac.new(_secret(), payload.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(sig, good):
             return None
-        name, exp = base64.urlsafe_b64decode(payload.encode()).decode().split("|")
-        if int(exp) < time.time() or name not in load_users():
-            return None
+        name, exp, tag = base64.urlsafe_b64decode(payload.encode()).decode().split("|")
+        user = load_users().get(name)
+        if int(exp) < time.time() or not user or not hmac.compare_digest(tag, user["hash"][:12]):
+            return None   # expired, deleted account, or the password was changed since this cookie was made
         return name
     except (ValueError, TypeError):
         return None
