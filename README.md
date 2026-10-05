@@ -276,3 +276,8 @@ Add `--full` to also make her 11-clip house tour and her 150s talking-to-camera 
 It starts its own copy of the site on port 8011 with a throwaway data folder and test account, so
 real accounts and videos are never touched, and it blanks the API key so it costs nothing.
 Add `--show` to watch the browser. Run it after any change to `web/`.
+
+## More guides
+- **[JAMI-QUICKSTART.md](JAMI-QUICKSTART.md):** the one-page "how to make a video" for Jami.
+- **[HANDOVER.md](HANDOVER.md):** start/stop, accounts, keys, backups, what to do when it breaks, open decisions.
+- `venv\Scripts\python check_setup.py` checks that a computer is ready; `maintain.py` handles disk space and backups; `tunnel.py` shows the new link.

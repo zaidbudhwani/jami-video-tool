@@ -58,6 +58,23 @@ def _keep_awake():
 _keep_awake()
 
 
+def _auto_slim():
+    """Once at start: drop the working files of videos older than 14 days. Finished videos, titles, captions and
+    everything a remake needs stay. Set JAMI_AUTO_SLIM=0 to turn it off."""
+    if os.getenv("JAMI_AUTO_SLIM", "1") == "0":
+        return
+    try:
+        import maintain
+        freed = sum(maintain.slim_job(d, True) for d, _ in maintain.old_jobs(14) if (d / "report.json").exists())
+        if freed:
+            print(f"Tidied up {maintain.human(freed)} of old working files (finished videos untouched).", flush=True)
+    except Exception as e:   # housekeeping must never stop the site
+        print(f"Tidy-up skipped: {e}", flush=True)
+
+
+threading.Thread(target=_auto_slim, daemon=True, name="auto-slim").start()
+
+
 def _hosted(request):
     """Reached over the internet (tunnel/host), or running as a hosted service."""
     return bool(os.getenv("JAMI_HOSTED")) or "cf-connecting-ip" in request.headers         or "x-forwarded-for" in request.headers
