@@ -219,6 +219,8 @@
 
       <div class="fb-group" id="matchGroup"><div class="label">Clip timing</div><div class="opts">
         <button class="opt" data-k="clips" data-v="1" id="matchToggle">Share time by clip length</button>
+        <button class="opt" data-k="order" data-v="1" id="orderToggle">Keep my clip order</button>
+        <button class="opt" data-k="steady" data-v="1" id="steadyToggle">Use each clip from its start</button>
       </div></div>
 
       <div class="fb-group" id="startGroup"><div class="label">Clip starts</div><div class="opts">
@@ -419,6 +421,8 @@ function finish(id, r) {
   if (rep.cut_from_end > 1) chips.push(`<span class="chip">Trimmed ${rep.cut_from_end.toFixed(0)}s of extra footage</span>`);
   pendingNote.forEach(t => chips.push(`<span class="chip warn">Not changed yet, sent to the team: ${esc(t)}</span>`));
   pendingNote = [];
+  (rep.moved || []).forEach(t => chips.push(`<span class="chip">✓ ${esc(t)}</span>`));
+  if ((rep.steadied || []).length) chips.push(`<span class="chip">✓ Used a steadier part of ${rep.steadied.length === 1 ? "a shaky clip" : rep.steadied.length + " shaky clips"}</span>`);
   (rep.warnings || []).forEach(w => chips.push(`<span class="chip warn">⚠ ${esc(w.message)}</span>`));
   $("notes").innerHTML = chips.join("");
 
@@ -460,6 +464,8 @@ const NAMES = {
   capoff: () => cur.captions_on === false ? "captions on" : "captions off",
   pause: v => v < 0 ? "cut more pauses" : "keep more pauses",
   fillers: () => cur.remove_fillers === false ? "cut ums" : "keep ums",
+  order: () => cur.auto_order === false ? "fix clip order for me" : "keep my clip order",
+  steady: () => cur.stabilize === false ? "pick the steadiest part of shaky clips" : "use each clip from its start",
   clips: () => cur.match_clips === false ? "match clips to my words" : "share time by clip length",
   starts: () => cur.skip_dead_start === false ? "skip shaky starts" : "keep clip starts",
   noise: () => cur.denoise ? "keep original sound" : "remove background noise",
@@ -498,6 +504,8 @@ function changes() {
   if (pick.frame) c.framing = pick.frame;
   if (pick.fillers) c.remove_fillers = cur.remove_fillers === false;
   if (pick.clips) c.match_clips = cur.match_clips === false;
+  if (pick.order) c.auto_order = cur.auto_order === false;
+  if (pick.steady) c.stabilize = cur.stabilize === false;
   if (pick.starts) c.skip_dead_start = cur.skip_dead_start === false;
   if (pick.noise) c.denoise = !cur.denoise;
   if (pick.music === "off") c.music_on = false;
@@ -514,14 +522,18 @@ function updateSummary() {
   $("remake").disabled = !all.length && !$("comment").value.trim();
 }
 function resetFeedback(report) {
-  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.3, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, denoise: false, music_db: -22, framing: "auto" }, report.settings);
+  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.3, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, stabilize: true, denoise: false, music_db: -22, framing: "auto" }, report.settings);
   // asked for but it didn't happen (program missing or failed): the video has its original sound
   if (report.denoised === false) cur.denoise = false;
   pick = {};
   document.querySelectorAll(".opt").forEach(x => x.classList.remove("on"));
   $("fillerToggle").textContent = cur.remove_fillers === false ? 'Cut the "um"s and "uh"s' : 'Keep the "um"s and "uh"s';
   $("matchToggle").textContent = cur.match_clips === false ? "Match clips to what I say" : "Share time by clip length";
-  $("matchGroup").classList.toggle("hidden", !report.clip_match);
+  $("matchGroup").classList.toggle("hidden", report.mode === "own_audio");
+  $("matchToggle").classList.toggle("hidden", !report.clip_match);
+  $("orderToggle").classList.toggle("hidden", !report.clip_match);
+  $("orderToggle").textContent = cur.auto_order === false ? "Fix my clip order for me" : "Keep my clip order";
+  $("steadyToggle").textContent = cur.stabilize === false ? "Pick the steadiest part of shaky clips" : "Use each clip from its start";
   $("startToggle").textContent = cur.skip_dead_start === false ? "Skip shaky starts" : "Keep the start of each clip";
   // voice-over mode only, and only when a start was skipped (or she already turned skipping off)
   const skippedAny = Object.keys(report.skipped_start || {}).length > 0;

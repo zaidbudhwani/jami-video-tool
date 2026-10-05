@@ -107,7 +107,8 @@ def main(argv=None):
 
     print("   Checking clip quality (shake, blur, light, audio)...")
     normed = sorted((job / "normalized").glob("*.mp4"))
-    names = [clips[int(f.stem) - 1].name for f in normed]
+    names = [t["clip"] for t in fit["timeline"]] if len(fit.get("timeline", [])) == len(normed) \
+        else [clips[int(f.stem) - 1].name for f in normed]
     warnings = quality.analyze(job, normed, names, voice or job / "joined.mp4",
                                voice.name if voice else "your clips")
     denoised = False

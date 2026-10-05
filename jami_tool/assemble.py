@@ -7,7 +7,7 @@ Dead footage at the start of a clip (camera still swinging up, black frames) is 
 import json
 from pathlib import Path
 
-from . import deadstart, ff, match, settings
+from . import deadstart, ff, match, quality, settings
 from .config import FPS, HDR_TRANSFERS, HEIGHT, MAX_OVERRUN_RATIO, MAX_SHORTFALL_RATIO, TONEMAP, WIDTH
 from .errors import JamiError
 
@@ -35,6 +35,39 @@ def normalize(clip, out, hdr, length=None, start=0.0):
     trim = ["-t", f"{length:.3f}"] if length else []
     ff.run(["-xerror", *seek, "-i", clip, *trim, "-vf", vf, "-an", *ENCODE, out], file=clip,
            what="Normalizing clip (the file may be corrupt)")
+
+
+MAX_SHIFT = 4.0   # how far into a clip the steadier start may be; Claude judged the first few seconds
+
+
+def use_steadier_part(clip, out, hdr, skip, usable, slot, shake_now):
+    """Swap `out` for a later, steadier stretch of the same clip. Returns (seconds in, new shake) or (0, old).
+
+    A stabilizer was tried first and barely helped (her "shake" is mostly fast walking moves) while
+    cropping the picture. Starting on a calmer stretch of the same clip fixes it with no effects.
+    Each candidate is built and measured for real: a quick estimate on the raw clip was off by
+    +-0.5, which is the whole margin on a borderline clip.
+    """
+    spare = min(usable - slot, MAX_SHIFT)
+    if spare < 0.5:
+        return 0.0, shake_now
+    n = min(4, int(spare / 0.5))
+    best, best_off, trial = shake_now, 0.0, out.with_name(out.stem + "_try.mp4")
+    keep = out.with_name(out.stem + "_best.mp4")
+    try:
+        for off in (spare * k / n for k in range(1, n + 1)):
+            normalize(clip, trial, hdr, slot, skip + off)
+            score = quality.shake_score(quality.frames(trial))
+            if score < best:
+                best, best_off = score, off
+                trial.replace(keep)
+        if best < shake_now * 0.95:   # worth it only if clearly steadier
+            keep.replace(out)
+            return round(best_off, 2), best
+        return 0.0, shake_now
+    finally:
+        trial.unlink(missing_ok=True)
+        keep.unlink(missing_ok=True)
 
 
 SNAP_WINDOW = 3.0   # move a cut up to this far to land between sentences
@@ -120,10 +153,15 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
                                                              clip_names(clips))
             if matched:
                 slots = matched
+                order = clip_match.get("order")
+                if order:   # Claude found clips that belong at a different moment: play them there
+                    checked = [checked[i] for i in order]
+                    for line in clip_match.get("moved", []):
+                        print(f"  {line}")
             else:
                 print(f"  kept the even split ({clip_match.get('reason', '')})")
 
-    normed, used, timeline = [], 0.0, []
+    normed, used, timeline, steadied = [], 0.0, [], []
     for i, (clip, dur, hdr, skip) in enumerate(checked, 1):
         out = norm_dir / f"{i:02d}.mp4"
         after = f" after the skipped {skip:.1f}s" if skip else ""
@@ -144,6 +182,14 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
             timeline.append({"clip": clip.name, "start": round(used, 2), "end": round(min(used + dur, target_len), 2),
                              "skipped_start": skip})
             used += dur
+        if slots and settings.get("stabilize"):
+            shake = quality.shake_score(quality.frames(out))
+            if shake > quality.SHAKE_PX:
+                off, now = use_steadier_part(clip, out, hdr, skip, dur, slots[i - 1], shake)
+                if off:
+                    print(f"    {clip.name} was shaky at the start, using a steadier part {off:.1f}s in "
+                          f"(shake {shake:.1f} -> {now:.1f})")
+                    steadied.append(clip.name)
         normed.append(out)
     (job_dir / "timeline.json").write_text(json.dumps(timeline, indent=1), encoding="utf-8")
 
@@ -162,5 +208,6 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
                     "cut_from_end": round(max(0.0, total - target_len), 2),
                     "timeline": timeline,
                     "clip_match": clip_match, "match_warnings": match_warnings,
+                    "steadied": steadied, "moved": (clip_match or {}).get("moved", []),
                     "skipped_start": {c.name: s for c, _, _, s in checked if s},
                     "short_by": round(shortfall, 2)}

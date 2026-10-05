@@ -21,8 +21,11 @@ DARK_LUMA = 55.0     # average brightness (0-255) below this = dark
 CLIP_SAMPLES = 20    # this many samples at 0 dBFS = clipped audio
 
 
-def frames(path, vf=f"fps={RATE},scale={W}:{H}", w=W, h=H):
-    cmd = [FFMPEG, "-v", "error", "-i", str(path), "-vf", vf + ",format=gray", "-f", "rawvideo", "-"]
+def frames(path, vf=f"fps={RATE},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}", w=W, h=H,
+           start=None, length=None):
+    """Small grey frames for analysis. start/length look at one stretch of a longer clip."""
+    window = (["-ss", f"{start:.2f}"] if start else []) + (["-t", f"{length:.2f}"] if length else [])
+    cmd = [FFMPEG, "-v", "error", *window, "-i", str(path), "-vf", vf + ",format=gray", "-f", "rawvideo", "-"]
     raw = subprocess.run(cmd, capture_output=True).stdout
     n = len(raw) // (w * h)
     return np.frombuffer(raw[: n * w * h], np.uint8).reshape(n, h, w).astype(np.float32)

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import ai, ff
+from . import ai, ff, settings
 from .config import CLAUDE_MODEL, TONEMAP
 
 VERSION = 1                  # bump when the prompt or frame plan changes (invalidates cached scores)
@@ -32,6 +32,8 @@ CUT_COST = {"sentence": 0.0, "comma": 1.0, "word": 4.0}   # in relevance-seconds
 NEAR_SENTENCE_END = 8.0      # cutting one or two words before a sentence ends looks like a mistake
 MAX_FRAMES = 80              # keeps one request around 10 cents at most
 GATE_GAIN, GATE_SECONDS = 1.10, 2.0   # use the matched plan only if clearly better than the even one
+ANCHOR = 8                   # a clip "belongs" to a phrase when a frame scores at least this
+REORDER_GAIN = 1.05          # move clips only if the new order beats hers by this much
 
 PROMPT = """Above are frames from {n} short phone video shots, in the order they will be played, and below are the
 numbered phrases of the voice-over that will play over them.
@@ -231,6 +233,20 @@ def wrong_spot(slots, means, S, phr, names):
     return out[:2]
 
 
+def better_order(S, phr, total):
+    """Her order, with clips that clearly show something she says moved to that moment.
+
+    A clip with a strong match is anchored to the start of its best phrase; a clip with no
+    strong match keeps its place in line. Sorting by those times gives the new order.
+    """
+    n, keys = len(S), []
+    for i, s in enumerate(S):
+        best = s.max(axis=0)
+        j = int(best.argmax())
+        keys.append(phr[j]["start"] if best[j] >= ANCHOR else (i + 0.5) / n * total)
+    return sorted(range(n), key=lambda i: (keys[i], i))
+
+
 def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
     """Returns (slots or None, info for report.json, warnings). Never raises."""
     t0 = time.time()
@@ -277,6 +293,23 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
         names = names or [f"Clip {i + 1}" for i in range(len(usable))]
         m_tot, m_good, m_means = grade(slots, S, per_clip, grid, phrase_of)
         info.update(score_matched=round(m_tot, 1), matched_seconds=round(m_good, 1))
+
+        # Fix her order when a clip plainly belongs elsewhere (the "wrong spot" case), if it grades better
+        order = better_order(S, phr, target_len) if settings.get("auto_order") else list(range(len(S)))
+        if order != list(range(len(S))):
+            S2, pc2, us2 = [S[i] for i in order], [per_clip[i] for i in order], [usable[i] for i in order]
+            slots2 = solve(S2, pc2, [min(u, cap) for u in us2], words, phr, target_len, grid, phrase_of) \
+                or solve(S2, pc2, us2, words, phr, target_len, grid, phrase_of)
+            if slots2:
+                r_tot, r_good, r_means = grade(slots2, S2, pc2, grid, phrase_of)
+                info["score_reordered"] = round(r_tot, 1)
+                if r_tot >= m_tot * REORDER_GAIN:
+                    moved = [f"Moved {names[i]} to where you talk about it" for pos, i in enumerate(order) if i != pos
+                             and S[i].max() >= ANCHOR and pos < i]   # moving one clip earlier shifts the rest back
+                    info.update(used=True, order=order, moved=moved or ["Reordered clips to match what you say"],
+                                matched_seconds=round(r_good, 1), seconds=round(time.time() - t0, 1))
+                    return [round(s, 3) for s in slots2], info, wrong_spot(slots2, r_means, S2, phr,
+                                                                             [names[i] for i in order])
         if even:
             e_tot, e_good, e_means = grade(even, S, per_clip, grid, phrase_of)
             info.update(score_even=round(e_tot, 1), even_matched_seconds=round(e_good, 1))

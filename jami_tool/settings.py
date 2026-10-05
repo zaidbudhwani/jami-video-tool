@@ -25,6 +25,8 @@ DEFAULTS = {
     "remove_fillers": True,      # cut "um", "uh"... using Whisper word timings
     "skip_dead_start": True,     # voice-over mode: skip a shaky/black start before each clip settles
     "match_clips": True,         # voice-over mode: Claude looks at frames and times each clip to her words
+    "auto_order": True,          # move a clip to where she talks about it when Claude is confident
+    "stabilize": True,           # shaky clip: use a steadier part of the same clip
     "framing": "auto",           # auto (face-centred crop, else bars) | fill (centre crop) | fit (bars)
     "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
     "music_on": True,
