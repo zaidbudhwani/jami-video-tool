@@ -559,9 +559,9 @@ fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
 let noiseTouched = false;
 $("denoise").onchange = () => { noiseTouched = true; };
 fetch("/api/prefs").then(r => r.ok ? r.json() : {}).then(p => { if (!noiseTouched) $("denoise").checked = !!p.denoise; }).catch(() => {});
-// Came back after closing the tab? Pick the last job up again.
+// A shared link (?job=ID) or coming back after closing the tab: pick that video up again.
 try {
-  const last = localStorage.getItem("lastJob");
+  const last = new URLSearchParams(location.search).get("job") || localStorage.getItem("lastJob");
   if (last) fetch(`/api/jobs/${last}`).then(r => r.ok ? r.json() : null).then(r => {
     if (!r) return localStorage.removeItem("lastJob");
     show(r.status === "done" ? "done" : "working"); poll(last);
