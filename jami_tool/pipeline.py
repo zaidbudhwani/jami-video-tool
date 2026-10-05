@@ -169,7 +169,7 @@ def main(argv=None):
     copy_status = "skipped"
     transcript = " ".join(w["word"] for w in words)  # includes her word fixes
     (job / "transcript.txt").write_text(transcript, encoding="utf-8")
-    kept = False
+    kept, ai_note = False, None
     if not a.no_writer and a.reuse:
         # A remake (bigger captions, different pauses) shouldn't rewrite the titles and captions she may already like:
         # keep them when the words are exactly the same
@@ -193,6 +193,8 @@ def main(argv=None):
                 copy_status = "ok"
             except Exception as e:  # bad key, no credit, network: the video is done, never lose it
                 print(f"  AI writer failed, using auto copy instead: {str(e)[:300]}")
+                ai_note = ("The AI title writer wasn't available this time, so these titles and captions are simpler ones "
+                           "built from your own words. They're fine to use, or tap Remake video to try the AI again.")
         if copy_status != "ok":
             if not writer.has_key():
                 print("6/6 Writing titles, hook, description (auto, from her own words)...")
@@ -200,7 +202,7 @@ def main(argv=None):
             copy_status = "ok (auto)"
 
     if (job / "copy.json").exists():
-        local_copy.attach_review_notes(job, transcript)
+        local_copy.attach_review_notes(job, transcript, [ai_note] if ai_note else ())
 
     report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
               "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),

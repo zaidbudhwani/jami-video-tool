@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from .config import PROMPTS_DIR
-from .writer import FAIR_HOUSING, HYPE, PLATFORMS, build_prompt
+from .writer import FAIR_HOUSING, HYPE, PLATFORMS, build_prompt, known_places
 
 PROPERTY_WORDS = ("home", "house", "bedroom", "bath", "kitchen", "acre", "acreage", "property", "lot",
                   "listing", "sq", "square feet", "basement", "garage", "yard", "neighborhood", "town")
@@ -61,10 +61,14 @@ def disclosure():
     return None if "REPLACE THIS FILE" in d or not d else d
 
 
-def platform_captions(title, hook, desc, cta, is_property):
-    """No-AI version: the same words reshaped to each platform's habits."""
-    tags = ["#IowaRealEstate", "#HomeTour", "#CedarRapidsIowa", "#IowaHomes", "#RealEstate"] if is_property \
-        else ["#IowaLife", "#AcreageLife", "#HomeLandLife", "#Iowa", "#CountryLiving"]
+def platform_captions(title, hook, desc, cta, is_property, transcript=""):
+    """No-AI version: the same words reshaped to each platform's habits. Hashtags only name places she said."""
+    place = next((p.replace(" ", "") for p in known_places() if re.search(rf"\b{re.escape(p.lower())}\b", transcript.lower())), None)
+    tags = ["#IowaRealEstate", "#HomeTour"] if is_property else ["#IowaLife"]
+    if place:
+        tags.insert(1, "#" + place)
+    if "acreage" in transcript.lower():
+        tags.append("#AcreageLife")
     first = desc.split(". ")[0].rstrip(".") + "."
     return {
         "youtube_shorts": f"{first} {' '.join(tags[:2])} #Shorts",
@@ -116,7 +120,7 @@ def make_copy(transcript):
         "description": desc + ("\n\n" + disc if disc else ""),
         "cta": CTA_PROPERTY if is_property else CTA_GENERAL,
         "disclosure": disc or "",
-        "captions": platform_captions(titles[0], hook, desc, CTA_PROPERTY if is_property else CTA_GENERAL, is_property),
+        "captions": platform_captions(titles[0], hook, desc, CTA_PROPERTY if is_property else CTA_GENERAL, is_property, transcript),
         "review_notes": notes,
     }
 
@@ -145,12 +149,12 @@ def transcript_notes(transcript, topic):
     return notes
 
 
-def attach_review_notes(job_dir, transcript):
+def attach_review_notes(job_dir, transcript, extra=()):
     """Add the things-to-check list to copy.json, whether the AI or the fallback wrote it."""
     path = Path(job_dir) / "copy.json"
     copy = json.loads(path.read_text(encoding="utf-8"))
     have = copy.get("review_notes") or []
-    copy["review_notes"] = have + [n for n in transcript_notes(transcript, copy.get("topic")) if n not in have]
+    copy["review_notes"] = have + [n for n in [*extra, *transcript_notes(transcript, copy.get("topic"))] if n not in have]
     path.write_text(json.dumps(copy, indent=2, ensure_ascii=False), encoding="utf-8")
     return copy["review_notes"]
 

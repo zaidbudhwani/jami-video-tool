@@ -18,7 +18,11 @@ HYPE = ["amazing", "stunning", "breathtaking", "incredible", "gorgeous", "specta
 FAIR_HOUSING = ["family-friendly", "family friendly", "safe area", "safe neighborhood", "safe community",
                 "perfect for families", "great for kids", "ideal for families", "school",
                 "exclusive", "empty nester", "young professionals", "retirees", "bachelor",
-                "master bedroom", "walking distance to church", "christian", "integrated", "senior"]
+                "master bedroom", "walking distance to church", "christian", "integrated", "senior",
+                "family neighborhood", "kid-friendly", "kid friendly", "good for kids", "growing family", "empty nest",
+                "mother-in-law", "mother in law", "man cave", "adult community", "no children", "no kids", "handicap",
+                "walk to church", "near church", "safe for", "safest", "prestigious", "desirable neighborhood",
+                "exclusive neighborhood", "low crime", "bad neighborhood", "good neighborhood"]
 EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️]")
 
 # Jami (2 Oct 2026): YouTube is home base; the same vertical clip is reused on the other
@@ -72,6 +76,38 @@ def load_prompts():
     return disc, examples
 
 
+PROPERTY_HINTS = ("bedroom", "bathroom", "acre", "listing", "house", "home", "property", "garage", "basement", "yard", "deck")
+
+
+def looks_like_property(transcript):
+    """The Fair Housing check must not depend on the AI labelling the video correctly."""
+    low = transcript.lower()
+    return sum(w in low for w in PROPERTY_HINTS) >= 3
+
+
+def known_places():
+    """Town and county names from prompts/vocabulary.txt (capitalised entries other than her own name)."""
+    try:
+        lines = (PROMPTS_DIR / "vocabulary.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [l.strip() for l in lines if l.strip() and l.strip()[0].isupper() and not l.startswith("#")
+            and l.strip() not in ("Jami", "Pinnacle Realty")]
+
+
+def _words_of(text):
+    """Plain text plus hashtags split into words ('#CedarRapidsHomes' -> 'Cedar Rapids Homes')."""
+    tags = " ".join(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", t) for t in re.findall(r"#(\w+)", text))
+    return (text + " " + tags).lower()
+
+
+def invented_places(copy_text, transcript):
+    """Towns the copy names that she never said (a Solon tour hashtagged #CedarRapids)."""
+    said, mine = transcript.lower(), _words_of(copy_text)
+    return [p for p in known_places() if re.search(rf"\b{re.escape(p.lower())}\b", mine)
+            and not re.search(rf"\b{re.escape(p.lower())}\b", said)]
+
+
 def build_prompt(transcript, examples, fix_notes=None):
     p = f"""You write the YouTube Shorts copy for Jami Gordon, a real estate Broker Associate.
 She reviews everything before posting. Write routine copy only: titles, hook, description, CTA.
@@ -94,10 +130,11 @@ Rules:
 - Captions: one ready-to-paste caption per platform for the SAME video. Same facts, different shape:
   - youtube_shorts: 1-2 sentences, searchable (place name + what it is), then 2-3 hashtags including #Shorts.
   - tiktok: one short, casual line (under 150 characters) plus 3-5 hashtags.
-  - instagram_reels: 2-4 short lines with line breaks, a soft CTA, then a blank line and 5-8 hashtags.
+  - instagram_reels: 2-4 short lines with line breaks, a soft CTA, then a blank line and 3-5 hashtags (no more than 5).
   - facebook_reels: 2-3 friendly sentences like she'd write to people who know her, CTA with how to reach
     her if she gives it in the transcript, at most 2 hashtags.
-  Hashtags: specific and real (place, topic), lowercase or CamelCase, no hype tags. All rules above apply.
+  Hashtags: specific and real (place, topic), lowercase or CamelCase, no hype tags. Only name towns or counties she
+  names in the transcript: never add a nearby town she did not say. All rules above apply.
 - If the video is about a property, land, a town or an area, follow Fair Housing rules: describe the place,
   never the people it suits (no "family-friendly", "safe area", "perfect for retirees", schools as a people cue).
   Never mention schools or school districts anywhere (titles, captions, hashtags), even if she says them.
@@ -140,13 +177,21 @@ def check(copy, examples, transcript=""):
                      *copy.get("captions", {}).values()])
     low = text.lower()
     problems += [f"Hype word used: {w!r}" for w in HYPE if w in low]
-    if copy["topic"] == "property_or_location":
+    if copy["topic"] == "property_or_location" or looks_like_property(transcript):
         problems += [f"Fair Housing risk: {w!r}" for w in FAIR_HOUSING if w in low]
+    # Platform limits: a title past 100 characters is cut by YouTube; Instagram and Facebook want a few focused tags
+    problems += [f"Title is {len(t)} characters, keep it under 95: {t!r}" for t in copy["titles"] if len(t) > 95]
+    caps = copy.get("captions", {})
+    for key, most in (("instagram_reels", 5), ("facebook_reels", 2), ("tiktok", 5)):
+        n = len(re.findall(r"#\w+", caps.get(key, "")))
+        if n > most:
+            problems.append(f"{key} has {n} hashtags, use at most {most}.")
     if EMOJI.search(text) and not EMOJI.search(examples):
         problems.append("Emojis used, but her examples don't use them.")
     if transcript:
         problems += [f"Says {w!r} but she never said that in the video. Only use facts from her words."
                      for w in unsaid_claims(text, transcript)]
+        problems += [f"Names {p!r}, but she never said that place. Only use places she names." for p in invented_places(text, transcript)]
     return problems
 
 
