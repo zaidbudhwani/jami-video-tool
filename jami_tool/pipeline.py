@@ -78,6 +78,8 @@ def main(argv=None):
     job_id = a.job_id or f"{Path(a.folder).resolve().name}-{datetime.now():%Y%m%d-%H%M%S}"
     job = OUT_DIR / job_id
     job.mkdir(parents=True)
+    # Where the clips came from, so a feedback remake on the website can find them again
+    (OUT_DIR / f"{job_id}.source").write_text(str(Path(a.folder).resolve()), encoding="utf-8")
     mode = "voice-over" if voice else "talking to camera (clips' own sound)"
     print(f"Job {job_id}: {len(clips)} clip(s), {mode}")
     for c in clips:  # fail fast on a bad clip before the slow steps
@@ -180,6 +182,9 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # Windows consoles and log files default to a code page with no emoji (her copy can use them)
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     try:
         sys.exit(main())
     except JamiError as e:

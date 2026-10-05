@@ -97,6 +97,7 @@ Rules:
   Hashtags: specific and real (place, topic), lowercase or CamelCase, no hype tags. All rules above apply.
 - If the video is about a property, land, a town or an area, follow Fair Housing rules: describe the place,
   never the people it suits (no "family-friendly", "safe area", "perfect for retirees", schools as a people cue).
+  Never mention schools or school districts anywhere (titles, captions, hashtags), even if she says them.
   For recipes, tips and personal life this rule does not apply; keep that copy relaxed and natural.
 
 Transcript of her voice-over:
@@ -109,6 +110,11 @@ Transcript of her voice-over:
 
 
 def check(copy, examples):
+    # The model sometimes leaves a field out; ask again rather than crash on it
+    missing = [k for k in TOOL["input_schema"]["required"] if not copy.get(k)]
+    missing += [f"captions.{p}" for p in PLATFORMS if not (copy.get("captions") or {}).get(p)]
+    if missing:
+        return ["These parts were missing, include every one: " + ", ".join(missing)]
     problems = []
     if len(copy["hook"].split()) > 8:
         problems.append(f"Hook has {len(copy['hook'].split())} words, max is 8: {copy['hook']!r}")
@@ -139,7 +145,7 @@ def write_copy(transcript, job_dir):
     workspace = os.getenv("ANTHROPIC_WORKSPACE_ID", "").strip()
     client = Anthropic(default_headers={"anthropic-workspace-id": workspace} if workspace else None)
     notes = None
-    for attempt in (1, 2):
+    for attempt in (1, 2, 3):
         msg = client.messages.create(
             model=CLAUDE_MODEL, max_tokens=2048, tools=[TOOL],
             tool_choice={"type": "tool", "name": "video_copy"},
@@ -162,6 +168,9 @@ def write_copy(transcript, job_dir):
 
 
 if __name__ == "__main__":
+    # Windows consoles and log files default to a code page with no emoji (her copy can use them)
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     job = Path(sys.argv[1])
     p, c = write_copy((job / "transcript.txt").read_text(encoding="utf-8"), job)
     print(json.dumps(c, indent=2, ensure_ascii=False))
