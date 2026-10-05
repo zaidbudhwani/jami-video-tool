@@ -250,3 +250,19 @@ she uploaded them ("Clip 2 (Kitchen.mov)"). The technical detail goes to `out/fa
 for the team. After a failed upload her clips, their order and the voice-over stay in the list.
 Set `HELP_CONTACT=` in `.env` (for example `Text Zaid at ...`) to show "Need help? ..." under errors.
 "Use these settings for all my future videos" starts unticked, so a one-off tweak stays one-off.
+
+## Keeping it healthy (for the team)
+
+- **Disk space.** Every video keeps about 330 MB, 80% of it working files nobody needs afterwards.
+  `venv\Scripts\python maintain.py usage` shows where the space went. `maintain.py slim --yes` drops the
+  working files of videos older than 7 days (finished videos, titles and remake data stay). `maintain.py clean --days 90 --yes`
+  deletes whole old videos and their uploads. Without `--yes` they only show what they would do.
+- **Backups.** `venv\Scripts\python maintain.py backup` zips the accounts, saved settings, titles and history
+  to `Documents\jami-backups` (newest 8 kept). It leaves out `.env` and the session key; add `--with-videos` for the finished videos.
+- **Same versions everywhere.** `requirements.lock.txt` is exactly what is installed and tested now. To rebuild on another computer:
+  `pip install -r requirements.lock.txt` then `pip install --no-deps -r requirements-nodeps.txt`.
+- **Uploads** go up in small pieces (8 MB), so they stay under Cloudflare's 100 MB request limit, survive a dropped connection and
+  resume where they stopped. The server also checks file types and the voice-over length before any video work starts.
+  iPhone Voice Memos (.m4a, .qta), WhatsApp/Android voice notes (.opus, .ogg, .amr) and .3gp/.webm/.mkv/.avi clips are accepted.
+- **Sleep.** While the site is running, the computer is asked not to go to sleep (closing the lid still does).
+- **If the site restarts during a video,** Jami sees "The Video Maker was restarted" with a Make it again button that reuses her saved files.

@@ -37,6 +37,24 @@ app = FastAPI(title="Jami Video Tool")
 auth.bootstrap()
 
 
+def _keep_awake():
+    """Windows: ask the computer not to go to sleep while the site is running, so Jami's link doesn't die when the
+    laptop is left alone. Closing the lid or pressing the power button still works; stopping the site lets it sleep again."""
+    if os.name != "nt":
+        return
+    import ctypes
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+
+    def hold():
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+        threading.Event().wait()   # the request lasts exactly as long as this thread lives
+
+    threading.Thread(target=hold, daemon=True, name="keep-awake").start()
+
+
+_keep_awake()
+
+
 def _hosted(request):
     """Reached over the internet (tunnel/host), or running as a hosted service."""
     return bool(os.getenv("JAMI_HOSTED")) or "cf-connecting-ip" in request.headers         or "x-forwarded-for" in request.headers
