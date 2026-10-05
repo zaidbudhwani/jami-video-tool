@@ -109,8 +109,10 @@ def main(argv=None):
     normed = sorted((job / "normalized").glob("*.mp4"))
     names = [t["clip"] for t in fit["timeline"]] if len(fit.get("timeline", [])) == len(normed) \
         else [clips[int(f.stem) - 1].name for f in normed]
+    hers = dict(zip([c.name for c in clips], assemble.clip_names(clips)))   # "04.mp4" -> "Clip 4 (her file name)"
+    names = [hers.get(n, n) for n in names]
     warnings = quality.analyze(job, normed, names, voice or job / "joined.mp4",
-                               voice.name if voice else "your clips")
+                               "your voice-over" if voice else "your clips")
     denoised = False
     if opts["denoise"]:
         print("   Removing background noise...")

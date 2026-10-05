@@ -158,13 +158,60 @@ def healthz():
 @app.get("/api/me")
 def me(request: Request):
     u = request.state.user
-    return {"user": u, "admin": auth.is_admin(u), "local": u == auth.LOCAL_USER}
+    from dotenv import dotenv_values
+    help_line = (dotenv_values(ROOT / ".env").get("HELP_CONTACT") or "").strip()
+    return {"user": u, "admin": auth.is_admin(u), "local": u == auth.LOCAL_USER, "help": help_line}
 
 
 jobs = {}                      # job_id -> {"status": ..., "error": ..., "source": upload folder}
 render_lock = threading.Lock()  # one render at a time: it uses the whole CPU
 FEEDBACK_LOG = OUT / "feedback.jsonl"
 feedback_lock = threading.Lock()
+
+
+# A Windows path (C:\Users\...) or a long Unix one: shown to her as just the file name
+WIN_PATH = re.compile(r"[A-Za-z]:[\\/][^\n\"']+|(?:/[\w.-]+){3,}")
+
+
+def _her_name_for(path, folder):
+    """'Clip 3 (IMG_4521.MOV)' or 'your voice-over (Tour audio.m4a)' instead of a path she never saw."""
+    name = Path(str(path).strip()).name
+    try:
+        orig = json.loads((Path(folder) / "original_names.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        orig = []
+    stem = Path(name).stem
+    if stem.isdigit():
+        i = int(stem)
+        return f"Clip {i} ({orig[i - 1]})" if 0 < i <= len(orig) else f"Clip {i}"
+    if stem == "voice":
+        return f"your voice-over ({orig[-1]})" if orig else "your voice-over"
+    return None if Path(name).suffix == "" else name   # a folder isn't worth naming
+
+
+def _friendly_error(text, folder):
+    """What went wrong, in her words: no folder paths, files called what she called them."""
+    stopped = text.split("STOPPED:", 1)
+    if len(stopped) < 2:   # a crash, not a problem with her files: don't show a traceback
+        return ("Something went wrong on our side while making this video. Your files are fine. "
+                "Please try again, and if it happens twice let us know.")
+    lines, which = [], None
+    for line in stopped[1].strip().splitlines():
+        if line.strip().startswith("File:"):
+            which = _her_name_for(line.split("File:", 1)[1], folder)
+        elif line.strip().startswith("[") or re.search(r"\.\w{2,4}: \w", line):
+            continue   # raw ffmpeg output ("moov atom not found"): detail for the team, not for her
+        else:
+            lines.append(WIN_PATH.sub(lambda m: Path(m.group(0)).name, line))
+    msg = "\n".join(lines).strip()
+    return msg + (f"\nWhich file: {which}" if which else "")
+
+
+def _log_failure(job_id, user, shown, text):
+    """Keep the technical detail for the team (out/failures.jsonl); she only sees the plain message."""
+    with open(OUT / "failures.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"time": datetime.now().isoformat(timespec="seconds"), "job": job_id, "user": user,
+                             "shown": shown, "detail": text[-3000:]}, ensure_ascii=False) + "\n")
 
 
 def _run(job_id, folder, user, extra=()):
@@ -180,8 +227,8 @@ def _run(job_id, folder, user, extra=()):
         jobs[job_id]["status"] = "done"
     else:
         jobs[job_id]["status"] = "failed"
-        stopped = text.split("STOPPED:", 1)
-        jobs[job_id]["error"] = stopped[1].strip() if len(stopped) > 1 else text[-1500:]
+        jobs[job_id]["error"] = _friendly_error(text, folder)
+        _log_failure(job_id, user, jobs[job_id]["error"], text)
 
 
 def _check_id(job_id):

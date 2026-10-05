@@ -173,9 +173,11 @@
 
   <section id="failed" class="card hidden fade">
     <h2>Something needs fixing</h2>
-    <p class="muted">Nothing was made. Here's what went wrong:</p>
+    <p class="muted" id="failLead">No video was made this time. Here's what happened:</p>
     <p id="failMsg" class="err-box"></p>
-    <button class="big" onclick="location.reload()">Try again</button>
+    <p class="muted" id="failKept" style="margin-top:12px"></p>
+    <button class="big" id="retry">Try again</button>
+    <p class="muted hidden" id="helpLine" style="text-align:center;margin:14px 0 0"></p>
   </section>
 
   <section id="done" class="hidden fade">
@@ -246,7 +248,7 @@
         <textarea id="comment" placeholder="e.g. The captions are too small and cut the pauses tighter"></textarea>
       </div>
 
-      <label class="check"><input type="checkbox" id="remember" checked> Use these settings for all my future videos</label>
+      <label class="check"><input type="checkbox" id="remember"> Use these settings for all my future videos</label>
       <div class="summary" id="summary"></div>
       <div class="row2">
         <button class="big secondary" id="sendOnly">Just send feedback</button>
@@ -376,7 +378,14 @@ async function poll(id) {
 
 function fail(msg) {
   try { localStorage.removeItem("lastJob"); } catch (_) {}
-  $("failMsg").textContent = msg; show("failed");
+  $("failMsg").textContent = msg || "Something went wrong. Please try again.";
+  // Nothing she picked is thrown away: her clips, their order and her voice-over are still in the list
+  const kept = clips.length > 0, hadVideo = !kept && !!jobId;
+  $("failKept").textContent = kept ? `Your ${clips.length} clip${clips.length > 1 ? "s" : ""}${voice ? " and voice-over" : ""} are still here, in the order you set.`
+    : hadVideo ? "Your last video is still here." : "";
+  $("retry").textContent = kept ? "Back to my clips" : hadVideo ? "Back to my video" : "Try again";
+  $("retry").onclick = () => kept ? show("pick") : hadVideo ? show("done") : location.reload();
+  show("failed");
 }
 
 function field(label, text, cls = "") {
@@ -571,6 +580,7 @@ $("sendOnly").onclick = () => { if ($("comment").value.trim()) sendFeedback(fals
 render();
 fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
   if (!m) return;
+  if (m.help) { $("helpLine").textContent = "Need help? " + m.help; $("helpLine").classList.remove("hidden"); }
   const bar = document.createElement("div");
   bar.style.cssText = "text-align:right;font-size:13px;color:var(--muted);padding:8px 16px 0";
   bar.innerHTML = `<a href="/videos" style="color:inherit;font-weight:600">My videos</a>`

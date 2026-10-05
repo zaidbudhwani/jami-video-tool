@@ -242,3 +242,11 @@ Zaid decided on 2 Oct 2026 to have it on by default. Filenames are never sent.
 
 Disclosure: optional since Jami's 2 Oct 2026 email ("mostly on print material"). Fill in
 `prompts/disclosure.txt` to have a line added to every description.
+
+## Errors and help
+
+Error messages on the website are plain English: no folder paths, and files are named the way
+she uploaded them ("Clip 2 (Kitchen.mov)"). The technical detail goes to `out/failures.jsonl`
+for the team. After a failed upload her clips, their order and the voice-over stay in the list.
+Set `HELP_CONTACT=` in `.env` (for example `Text Zaid at ...`) to show "Need help? ..." under errors.
+"Use these settings for all my future videos" starts unticked, so a one-off tweak stays one-off.
