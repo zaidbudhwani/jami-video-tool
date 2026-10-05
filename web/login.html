@@ -17,8 +17,11 @@
   input:focus, select:focus { outline:none; border-color:var(--accent); }
   select option { color:#1f2a24; }
   .pw { position:relative; }
-  .pw input { padding-right:64px; }
-  .show { position:absolute; right:6px; top:6px; width:auto; margin:0; padding:7px 10px; font-size:13px; background:transparent; color:var(--muted); border:1px solid var(--line); }
+  .pw input { padding-right:52px; }
+  .peek { position:absolute; right:6px; top:50%; transform:translateY(-50%); width:38px; height:34px; margin:0; padding:0;
+          display:grid; place-items:center; background:transparent; color:var(--muted); border:0; border-radius:8px;
+          cursor:pointer; touch-action:none; user-select:none; -webkit-user-select:none; }
+  .peek:hover, .peek.held { color:var(--ink); background:rgba(127,127,127,.15); }
   button { width:100%; margin-top:20px; padding:13px; font:inherit; font-weight:600; border:0; border-radius:10px; background:var(--accent); color:var(--accent-ink); cursor:pointer; }
   button:disabled { opacity:.6; }
   .link { width:auto; margin:16px auto 0; display:block; padding:4px; background:none; color:var(--muted); text-decoration:underline; font-weight:400; font-size:14px; }
@@ -34,7 +37,7 @@
   <label for="u">Username</label>
   <input id="u" autocomplete="username" autocapitalize="none" autofocus required>
   <label for="p">Password</label>
-  <div class="pw"><input id="p" type="password" autocomplete="current-password" required><button type="button" class="show" data-for="p">Show</button></div>
+  <div class="pw"><input id="p" type="password" autocomplete="current-password" required><button type="button" class="peek" data-for="p" title="Hold to see the password" aria-label="Hold to see the password"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
   <button id="b">Sign in</button>
   <div class="err" id="e" role="alert"></div>
   <button type="button" class="link hidden" id="forgot">Forgot password?</button>
@@ -46,19 +49,25 @@
   <label for="ru">Account</label>
   <select id="ru"></select>
   <label for="rp">New password</label>
-  <div class="pw"><input id="rp" type="password" autocomplete="new-password" minlength="6" required><button type="button" class="show" data-for="rp">Show</button></div>
+  <div class="pw"><input id="rp" type="password" autocomplete="new-password" minlength="6" required><button type="button" class="peek" data-for="rp" title="Hold to see the password" aria-label="Hold to see the password"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
   <div class="hint">At least 6 characters.</div>
   <label for="rp2">Type it again</label>
-  <input id="rp2" type="password" autocomplete="new-password" required>
+  <div class="pw"><input id="rp2" type="password" autocomplete="new-password" required><button type="button" class="peek" data-for="rp2" title="Hold to see the password" aria-label="Hold to see the password"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
   <button id="rb">Save and sign in</button>
   <div class="err" id="re" role="alert"></div>
   <button type="button" class="link" id="back">Back to sign in</button>
 </form>
 <script>
 const $ = id => document.getElementById(id);
-document.querySelectorAll(".show").forEach(b => b.onclick = () => {
-  const i = $(b.dataset.for); i.type = i.type === "password" ? "text" : "password";
-  b.textContent = i.type === "password" ? "Show" : "Hide";
+document.querySelectorAll(".peek").forEach(b => {
+  const input = document.getElementById(b.dataset.for);
+  const on = e => { e.preventDefault(); input.type = "text"; b.classList.add("held"); };
+  const off = () => { input.type = "password"; b.classList.remove("held"); };
+  b.addEventListener("pointerdown", on);
+  ["pointerup", "pointerleave", "pointercancel", "blur"].forEach(ev => b.addEventListener(ev, off));
+  b.addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") on(e); });
+  b.addEventListener("keyup", off);
+  b.addEventListener("contextmenu", e => e.preventDefault());   // long-press on phones
 });
 
 $("f").onsubmit = async ev => {

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Videos · Video Maker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f6f1ea; --bg2: #efe6da; --card: #fffdf9; --ink: #1f2a24; --muted: #6d6a64; --line: #e5dccf;
+    --accent: #2f5d46; --accent-ink: #fff; --accent-soft: #e4eee7; --warn: #8a5300; --warn-soft: #fbf0dc;
+    --bad: #a3281f; --bad-soft: #fbe7e4; --shadow: 0 1px 2px rgba(40,30,20,.05), 0 8px 24px rgba(40,30,20,.06);
+    --serif: "Fraunces", Georgia, serif; --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151a17; --bg2: #1b221e; --card: #1f2723; --ink: #eee9e1; --muted: #a39d93; --line: #3a463f;
+      --accent: #7fc19c; --accent-ink: #10231a; --accent-soft: #23342b; --warn: #e8b86a; --warn-soft: #362c1b;
+      --bad: #f08a80; --bad-soft: #3a2220; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; color: var(--ink); font: 15px/1.5 var(--sans); background: var(--bg); }
+  main { max-width: 960px; margin: 0 auto; padding: 16px 16px 64px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { font: 650 28px/1.2 var(--serif); margin: 0; }
+  .who { font-size: 13px; color: var(--muted); }
+  .who a { color: inherit; }
+  .btn { display: inline-block; text-decoration: none; font: 600 15px var(--sans); background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 12px; padding: 10px 16px; cursor: pointer; }
+  .btn.ghost { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .stat b { display: block; font: 650 26px/1.1 var(--serif); }
+  .stat span { font-size: 13px; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: var(--shadow); margin-bottom: 16px; }
+  .label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 10px; }
+  .weeks { display: flex; align-items: flex-end; gap: 6px; height: 90px; }
+  .wk { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; min-width: 0; }
+  .wk i { display: block; width: 100%; max-width: 44px; background: var(--accent); border-radius: 6px 6px 2px 2px; min-height: 2px; }
+  .wk i.goal { background: var(--accent); } .wk i.low { opacity: .45; }
+  .wk small { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .wk em { font-style: normal; font-size: 12px; font-weight: 600; }
+  .tools { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tools input, .tools select { font: inherit; color: var(--ink); background: var(--card); border: 1.5px solid var(--line); border-radius: 10px; padding: 9px 12px; }
+  .tools input { flex: 1; min-width: 180px; }
+  .list { display: grid; gap: 10px; }
+  .row { display: grid; grid-template-columns: 64px 1fr auto; gap: 14px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px; }
+  .thumb { width: 64px; height: 114px; border-radius: 8px; background: var(--bg2); object-fit: cover; display: block; }
+  .title { font-weight: 600; font-size: 16px; margin: 0 0 2px; overflow-wrap: anywhere; }
+  .meta { font-size: 13px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { font-size: 12px; border-radius: 99px; padding: 2px 9px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  .chip.warn { background: var(--warn-soft); color: var(--warn); } .chip.bad { background: var(--bad-soft); color: var(--bad); }
+  .acts { display: flex; flex-direction: column; gap: 6px; }
+  .acts .btn { padding: 8px 12px; font-size: 14px; text-align: center; }
+  .empty { text-align: center; padding: 40px 16px; color: var(--muted); }
+  @media (max-width: 560px) { .row { grid-template-columns: 56px 1fr; } .thumb { width: 56px; height: 100px; } .acts { grid-column: 1 / -1; flex-direction: row; } .acts .btn { flex: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div><h1>My videos</h1><div class="who" id="who"></div></div>
+    <a class="btn" href="/">+ Make a video</a>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b id="sTotal">–</b><span>videos made</span></div>
+    <div class="stat"><b id="sWeek">–</b><span>this week (goal 3–5)</span></div>
+    <div class="stat"><b id="sMinutes">–</b><span>minutes of video</span></div>
+    <div class="stat"><b id="sBuild">–</b><span>average build time</span></div>
+    <div class="stat"><b id="sRemakes">–</b><span>remakes from feedback</span></div>
+  </div>
+
+  <div class="card">
+    <div class="label">Videos per week, last 8 weeks</div>
+    <div class="weeks" id="weeks"></div>
+  </div>
+
+  <div class="tools">
+    <input id="q" type="search" placeholder="Search titles…" aria-label="Search titles">
+    <select id="owner" class="hidden" aria-label="Account"></select>
+    <select id="sort" aria-label="Sort">
+      <option value="new">Newest first</option><option value="old">Oldest first</option><option value="long">Longest first</option>
+    </select>
+  </div>
+  <div class="list" id="list"><div class="empty">Loading…</div></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let all = [], admin = false;
+
+const when = iso => {
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+    + " · " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+};
+const mmss = s => { if (s == null) return "–"; s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const monday = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+
+function stats(rows) {
+  const done = rows.filter(r => r.status === "done");
+  const thisWeek = monday(new Date());
+  $("sTotal").textContent = done.length;
+  $("sWeek").textContent = done.filter(r => r.made_at && new Date(r.made_at) >= thisWeek).length;
+  $("sMinutes").textContent = (done.reduce((a, r) => a + (r.length || 0) * (r.parts || 1), 0) / 60).toFixed(1);
+  const builds = done.map(r => r.build_seconds).filter(Boolean);
+  $("sBuild").textContent = builds.length ? mmss(builds.reduce((a, b) => a + b, 0) / builds.length) : "–";
+  $("sRemakes").textContent = done.filter(r => r.parent).length;
+
+  const weeks = [];
+  for (let i = 7; i >= 0; i--) { const m = monday(new Date()); m.setDate(m.getDate() - 7 * i); weeks.push(m); }
+  const counts = weeks.map((m, i) => done.filter(r => {
+    const t = new Date(r.made_at); return t >= m && (i === 7 || t < weeks[i + 1]);
+  }).length);
+  const top = Math.max(5, ...counts);
+  $("weeks").innerHTML = counts.map((c, i) => `<div class="wk" title="${c} video(s), week of ${weeks[i].toLocaleDateString()}">
+      <em>${c || ""}</em><i class="${c >= 3 ? "goal" : "low"}" style="height:${(c / top) * 70}%"></i>
+      <small>${weeks[i].toLocaleDateString(undefined, { month: "short", day: "numeric" })}</small></div>`).join("");
+}
+
+function render() {
+  const q = $("q").value.trim().toLowerCase(), who = $("owner").value, sort = $("sort").value;
+  let rows = all.filter(r => (!q || (r.title || "").toLowerCase().includes(q)) && (!admin || who === "*" ? (!admin || r.owner) : (r.owner || "(none)") === who));
+  if (sort === "old") rows = rows.slice().reverse();
+  if (sort === "long") rows = rows.slice().sort((a, b) => (b.length || 0) * (b.parts || 1) - (a.length || 0) * (a.parts || 1));
+  stats(rows);
+  if (!rows.length) {
+    $("list").innerHTML = `<div class="empty">${all.length ? "No videos match." : "No videos yet. <a href='/'>Make your first one</a>."}</div>`;
+    return;
+  }
+  $("list").innerHTML = rows.map(r => {
+    const chips = [
+      r.mode === "own_audio" ? "Talking to camera" : r.mode === "voice" ? "Voice-over" : null,
+      r.parts > 1 ? `${r.parts} parts` : null,
+      r.clips ? `${r.clips} clips` : null,
+      r.versions > 1 ? `Version ${versionNo(r)} of ${r.versions}` : null,
+      r.music ? "Music" : null, r.denoised ? "Noise removed" : null,
+    ].filter(Boolean).map(t => `<span class="chip">${esc(t)}</span>`);
+    if (r.warnings) chips.push(`<span class="chip warn">⚠ ${r.warnings} heads-up</span>`);
+    if (r.status === "failed") chips.push(`<span class="chip bad">Didn't finish</span>`);
+    if (r.status === "running" || r.status === "queued") chips.push(`<span class="chip warn">Still making…</span>`);
+    const done = r.status === "done";
+    return `<div class="row">
+      ${done ? `<img class="thumb" loading="lazy" alt="" src="/api/jobs/${r.job_id}/thumb.jpg" onerror="this.style.visibility='hidden'">` : `<div class="thumb"></div>`}
+      <div>
+        <p class="title">${esc(r.title || "Untitled video")}</p>
+        <div class="meta">${r.made_at ? when(r.made_at) : ""}${done ? " · " + mmss(r.length) + (r.parts > 1 ? " each" : "") : ""}${admin && r.owner ? " · " + esc(r.owner) : ""}</div>
+        <div class="chips">${chips.join("")}</div>
+      </div>
+      <div class="acts">
+        <a class="btn" href="/?job=${r.job_id}">Open</a>
+        ${done ? `<a class="btn ghost" href="/api/jobs/${r.job_id}/${r.files[0]}" download>Download${r.parts > 1 ? " part 1" : ""}</a>` : ""}
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function versionNo(r) {   // 1 = the first upload, counting up through its remakes in time order
+  const family = all.filter(x => x.first_version === r.first_version).sort((a, b) => (a.made_at || "").localeCompare(b.made_at || ""));
+  return family.indexOf(r) + 1;
+}
+
+fetch("/api/videos").then(r => r.ok ? r.json() : Promise.reject(r)).then(d => {
+  all = d.videos; admin = d.admin;
+  $("who").innerHTML = `${d.user === "local" ? "On this computer" : "Signed in as " + esc(d.user)}${d.admin ? ' · <a href="/admin">Admin</a>' : ""}`
+    + (d.user === "local" ? "" : ' · <a href="#" id="signout">Sign out</a>');
+  if ($("signout")) $("signout").onclick = async e => { e.preventDefault(); await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
+  if (admin) {
+    const owners = [...new Set(all.map(r => r.owner).filter(Boolean))].sort();
+    $("owner").innerHTML = owners.map(o => `<option value="${esc(o)}">${o === d.user ? "My videos" : esc(o) + "'s videos"}</option>`).join("")
+      + `<option value="*">Everyone's videos</option><option value="(none)">Test runs (no account)</option>`;
+    $("owner").value = owners.includes(d.user) ? d.user : (owners[0] || "*");
+    $("owner").classList.remove("hidden");
+  }
+  render();
+}).catch(() => { $("list").innerHTML = `<div class="empty">Couldn't load your videos. <a href="/login">Sign in again</a>.</div>`; });
+["q", "owner", "sort"].forEach(id => $(id).addEventListener("input", render));
+</script>
+<style>.hidden { display: none !important; }</style>
+</body>
+</html>

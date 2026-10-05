@@ -336,6 +336,7 @@ async def feedback(job_id: str, request: Request):
         overrides["caption_fixes"] = {**before.get("caption_fixes", {}), **merged.get("caption_fixes", {})}
     _start(new_id, Path(src.read_text(encoding="utf-8")), owner or user,
            [*_settings_arg(new_id, overrides), "--reuse", str(OUT / job_id)])
+    (OUT / f"{new_id}.parent").write_text(job_id, encoding="utf-8")  # the dashboard groups versions
     return {"job_id": new_id, "applied": applied, "unsupported": unsupported}
 
 
@@ -361,6 +362,102 @@ def job_status(job_id: str, request: Request):
         if (d / "ai_prompt.txt").exists():
             out["ai_prompt"] = (d / "ai_prompt.txt").read_text(encoding="utf-8")
     return out
+
+
+# ---------- dashboard: every video this account has made ----------
+def _read(path, default=None):
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return default
+
+
+def _first_words(d):
+    """A title for videos made without the writer: the start of what she says."""
+    words = (_read(d / "transcript.txt") or "").split()
+    if not words:
+        return None
+    text = " ".join(words[:9])
+    return text.rstrip(",.") + ("…" if len(words) > 9 else "")
+
+
+def _video_row(job_id):
+    """One dashboard row, built from the files the pipeline leaves in out/<job>/."""
+    d = OUT / job_id
+    try:
+        rep = json.loads((d / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rep = None
+    try:
+        copy = json.loads((d / "copy.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        copy = {}
+    made = (d / "report.json") if rep else (OUT / f"{job_id}.owner")
+    status = jobs.get(job_id, {}).get("status") or ("done" if rep else "failed")
+    parts = (rep or {}).get("parts") or []
+    root, seen = job_id, set()
+    while (p := _read(OUT / f"{root}.parent")) and p not in seen:   # walk back to the first version
+        seen.add(root)
+        root = p
+    return {
+        "job_id": job_id, "status": status, "owner": _read(OUT / f"{job_id}.owner"),
+        "made_at": datetime.fromtimestamp(made.stat().st_mtime).isoformat(timespec="seconds") if made.exists() else None,
+        "title": (copy.get("titles") or [None])[0] or _first_words(d),
+        "length": (rep or {}).get("length"), "parts": len(parts) or (1 if rep else 0),
+        "files": [p["file"] for p in parts] or (["final.mp4"] if rep else []),
+        "mode": (rep or {}).get("mode"), "clips": len((rep or {}).get("timeline") or []) or None,
+        "build_seconds": (rep or {}).get("seconds_to_build"),
+        "music": (rep or {}).get("music"), "denoised": (rep or {}).get("denoised"),
+        "warnings": len((rep or {}).get("warnings") or []),
+        "parent": _read(OUT / f"{job_id}.parent"), "first_version": root,
+    }
+
+
+@app.get("/api/videos")
+def my_videos(request: Request):
+    """Newest first. Admins see everyone's (including videos made before accounts existed)."""
+    me = request.state.user
+    admin = me == auth.LOCAL_USER or auth.is_admin(me)
+    rows = []
+    for d in OUT.iterdir():
+        if not d.is_dir() or d.name.startswith("_") or not JOB_RE.match(d.name):
+            continue
+        owner = _read(OUT / f"{d.name}.owner")
+        if owner != me and not admin:
+            continue
+        if not (d / "report.json").exists() and not owner:
+            continue  # half-made test folders from before accounts
+        rows.append(_video_row(d.name))
+    rows.sort(key=lambda r: r["made_at"] or "", reverse=True)
+    versions = {}
+    for r in rows:
+        versions[r["first_version"]] = versions.get(r["first_version"], 0) + 1
+    for r in rows:
+        r["versions"] = versions[r["first_version"]]
+    return {"user": me, "admin": admin, "videos": rows}
+
+
+@app.get("/videos", response_class=HTMLResponse)
+def videos_page():
+    return (Path(__file__).parent / "videos.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/jobs/{job_id}/thumb.jpg")
+def job_thumb(job_id: str, request: Request):
+    """A still from 1s into the video, made the first time the dashboard asks for it."""
+    _mine(request, job_id)
+    d = OUT / job_id
+    thumb = d / "thumb.jpg"
+    if not thumb.exists():
+        src = next((d / f for f in ("final.mp4", "final_part1.mp4") if (d / f).exists()), None)
+        if not src:
+            raise HTTPException(404)
+        from jami_tool.config import FFMPEG
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", "1", "-i", str(src), "-frames:v", "1",
+                        "-vf", "scale=216:384", "-q:v", "5", str(thumb)], capture_output=True)
+        if not thumb.exists():
+            raise HTTPException(404)
+    return FileResponse(thumb, media_type="image/jpeg")
 
 
 @app.get("/api/jobs/{job_id}/{name}")

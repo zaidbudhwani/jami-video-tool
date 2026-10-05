@@ -547,12 +547,13 @@ $("sendOnly").onclick = () => { if ($("comment").value.trim()) sendFeedback(fals
 
 render();
 fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
-  if (!m || m.local) return;
+  if (!m) return;
   const bar = document.createElement("div");
   bar.style.cssText = "text-align:right;font-size:13px;color:var(--muted);padding:8px 16px 0";
-  bar.innerHTML = `${esc(m.user)}${m.admin ? ' · <a href="/admin" style="color:inherit">Admin</a>' : ""} · <a href="#" id="signout" style="color:inherit">Sign out</a>`;
+  bar.innerHTML = `<a href="/videos" style="color:inherit;font-weight:600">My videos</a>`
+    + (m.local ? "" : ` · ${esc(m.user)}${m.admin ? ' · <a href="/admin" style="color:inherit">Admin</a>' : ""} · <a href="#" id="signout" style="color:inherit">Sign out</a>`);
   document.body.prepend(bar);
-  $("signout").onclick = async e => { e.preventDefault(); await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
+  if ($("signout")) $("signout").onclick = async e => { e.preventDefault(); await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
 }).catch(() => {});
 // Start the noise checkbox from her saved choice (off unless she saved it on)
 // ...unless she already ticked it herself before the answer arrived
