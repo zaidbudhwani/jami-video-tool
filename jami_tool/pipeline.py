@@ -7,6 +7,7 @@ Result = out/<job_id>/final.mp4 (or final_part1.mp4, final_part2.mp4...) + copy.
 """
 import argparse
 import json
+import shutil
 import sys
 import time
 from datetime import datetime
@@ -148,7 +149,23 @@ def main(argv=None):
     copy_status = "skipped"
     transcript = " ".join(w["word"] for w in words)  # includes her word fixes
     (job / "transcript.txt").write_text(transcript, encoding="utf-8")
-    if not a.no_writer:
+    kept = False
+    if not a.no_writer and a.reuse:
+        # A remake (bigger captions, different pauses) shouldn't rewrite the titles and captions she may already like:
+        # keep them when the words are exactly the same
+        old = Path(a.reuse)
+        try:
+            same = (old / "transcript.txt").read_text(encoding="utf-8").strip() == transcript.strip()
+            old_copy = json.loads((old / "copy.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            same, old_copy = False, {}
+        if same and old_copy.get("captions"):
+            for name in ("copy.json", "ai_prompt.txt"):
+                if (old / name).exists():
+                    shutil.copy(old / name, job / name)
+            copy_status, kept = "ok (kept)", True
+            print("6/6 Keeping the titles and captions you already have (the words didn't change)")
+    if not a.no_writer and not kept:
         if writer.has_key():
             print("6/6 Writing titles, hook, description (AI)...")
             try:
@@ -161,6 +178,9 @@ def main(argv=None):
                 print("6/6 Writing titles, hook, description (auto, from her own words)...")
             local_copy.write_local_copy(transcript, job)
             copy_status = "ok (auto)"
+
+    if (job / "copy.json").exists():
+        local_copy.attach_review_notes(job, transcript)
 
     report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
               "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),

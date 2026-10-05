@@ -87,6 +87,9 @@ Rules:
 - Emojis only if her examples use them.
 - Hook: 8 words or fewer. It is spoken/shown in the first second, so make it concrete.
 - Description: 2-4 short sentences based only on what she says. Do not invent facts.
+- Never say or imply the home is for sale, sold, just listed, under contract, price-reduced or having an open house,
+  and never give a price, square footage or room counts, unless she says it in the transcript. A tour video is not
+  necessarily a listing.
 - CTA: one short, low-pressure line.
 - Captions: one ready-to-paste caption per platform for the SAME video. Same facts, different shape:
   - youtube_shorts: 1-2 sentences, searchable (place name + what it is), then 2-3 hashtags including #Shorts.
@@ -109,7 +112,22 @@ Transcript of her voice-over:
     return p
 
 
-def check(copy, examples):
+# Claims a listing video could make that she may never have said. Only allowed if they are in her words.
+UNSAID_CLAIMS = [r"for sale", r"just listed", r"new listing", r"\bsold\b", r"price reduc\w*", r"open house", r"under contract",
+                 r"\bpending\b", r"sq\.? ?ft", r"square f\w+", r"\$\s?\d"]
+
+
+def unsaid_claims(copy_text, transcript):
+    """Status/price claims in the copy that her own words don't contain."""
+    said, found = transcript.lower(), []
+    for pat in UNSAID_CLAIMS:
+        for m in re.finditer(pat, copy_text.lower()):
+            if not re.search(pat, said):
+                found.append(m.group(0).strip())
+    return sorted(set(found))
+
+
+def check(copy, examples, transcript=""):
     # The model sometimes leaves a field out; ask again rather than crash on it
     missing = [k for k in TOOL["input_schema"]["required"] if not copy.get(k)]
     missing += [f"captions.{p}" for p in PLATFORMS if not (copy.get("captions") or {}).get(p)]
@@ -126,6 +144,9 @@ def check(copy, examples):
         problems += [f"Fair Housing risk: {w!r}" for w in FAIR_HOUSING if w in low]
     if EMOJI.search(text) and not EMOJI.search(examples):
         problems.append("Emojis used, but her examples don't use them.")
+    if transcript:
+        problems += [f"Says {w!r} but she never said that in the video. Only use facts from her words."
+                     for w in unsaid_claims(text, transcript)]
     return problems
 
 
@@ -152,7 +173,7 @@ def write_copy(transcript, job_dir):
             messages=[{"role": "user", "content": build_prompt(transcript, examples, notes)}],
         )
         copy = next(b.input for b in msg.content if b.type == "tool_use")
-        notes = check(copy, examples)
+        notes = check(copy, examples, transcript)
         if not notes:
             break
         print(f"  writer attempt {attempt} broke rules: {notes}")

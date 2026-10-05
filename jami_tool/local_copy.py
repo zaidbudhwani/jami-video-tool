@@ -121,6 +121,40 @@ def make_copy(transcript):
     }
 
 
+PHONE = re.compile(r"\b\(?\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}\b")
+PRICE = re.compile(r"\$\s?\d[\d,.]*|\b\d[\d,]*\s?(?:dollars|thousand|million)\b", re.I)
+ADDRESS = re.compile(r"\b\d{2,5}\s+(?:[NSEW]\.?\s+)?[A-Z][\w.]*(?:\s+[A-Z][\w.]*)*\s+(?:St|Street|Ave|Avenue|Rd|Road|Dr|Drive|Ln|Lane|Ct|Court|Blvd|Way|Pl|Circle|Cir)\b")
+
+
+def transcript_notes(transcript, topic):
+    """Things in HER OWN WORDS (which are burned into the video as captions) she should look at before posting."""
+    low, notes = transcript.lower(), []
+    if topic == "property_or_location":
+        for w in FAIR_HOUSING:
+            m = re.search(rf"[^.?!,]*\b{re.escape(w)}[^.?!,]*", transcript, re.I)   # her actual words around it
+            if m:
+                notes.append(f"You say \"{m.group(0).strip()[:70]}\" in the video, so it's in the captions too. Fair Housing guidance "
+                             "is to describe the place, not who it suits. Consider re-recording that line.")
+    for w in HYPE:
+        m = re.search(rf"[^.?!,]*\b{re.escape(w)}\b[^.?!,]*", transcript, re.I)
+        if m:
+            notes.append(f"You say \"{m.group(0).strip()[:70]}\" in the video. It's in the captions too, and it isn't in your usual style.")
+    numbers = sorted({m.group(0) for rx in (PHONE, PRICE, ADDRESS) for m in rx.finditer(transcript)})
+    if numbers:
+        notes.append("Check these in the captions, because speech-to-text can mishear digits: " + ", ".join(numbers[:6]) + ".")
+    return notes
+
+
+def attach_review_notes(job_dir, transcript):
+    """Add the things-to-check list to copy.json, whether the AI or the fallback wrote it."""
+    path = Path(job_dir) / "copy.json"
+    copy = json.loads(path.read_text(encoding="utf-8"))
+    have = copy.get("review_notes") or []
+    copy["review_notes"] = have + [n for n in transcript_notes(transcript, copy.get("topic")) if n not in have]
+    path.write_text(json.dumps(copy, indent=2, ensure_ascii=False), encoding="utf-8")
+    return copy["review_notes"]
+
+
 def write_local_copy(transcript, job_dir):
     job_dir = Path(job_dir)
     copy = make_copy(transcript)
