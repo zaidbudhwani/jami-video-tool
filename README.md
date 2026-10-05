@@ -281,3 +281,11 @@ Add `--show` to watch the browser. Run it after any change to `web/`.
 - **[JAMI-QUICKSTART.md](JAMI-QUICKSTART.md):** the one-page "how to make a video" for Jami.
 - **[HANDOVER.md](HANDOVER.md):** start/stop, accounts, keys, backups, what to do when it breaks, open decisions.
 - `venv\Scripts\python check_setup.py` checks that a computer is ready; `maintain.py` handles disk space and backups; `tunnel.py` shows the new link.
+
+## YouTube report (class metrics)
+
+`venv\Scripts\python -m jami_tool.yt_report --demo` writes `out\youtube_report\demo.html` with made-up
+numbers to show the layout: Shorts vs long-form totals, before vs with the tool, videos per week against
+her goal, every video, and how many of the tool's titles she posted unchanged. Real data is read-only and
+needs one-time Google setup plus Jami's approval: see `SETUP_YOUTUBE.md`. Not yet run against Google;
+`tests\test_yt_report.py` checks the parsing and maths offline.
