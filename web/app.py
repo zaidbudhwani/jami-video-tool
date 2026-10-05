@@ -227,6 +227,7 @@ def _run(job_id, folder, user, extra=()):
     else:
         jobs[job_id]["status"] = "failed"
         jobs[job_id]["error"] = _friendly_error(text, folder)
+        jobs[job_id]["can_retry"] = "STOPPED:" not in text   # our crash, not her files: running it again can work
         _log_failure(job_id, user, jobs[job_id]["error"], text)
 
 
@@ -419,6 +420,22 @@ def upload_finish(job_id: str, request: Request):
     return {"job_id": job_id}
 
 
+@app.post("/api/jobs/{job_id}/retry")
+def retry_job(job_id: str, request: Request):
+    """Make a video that didn't finish again from the files already on the server (no new upload)."""
+    owner = _mine(request, job_id)
+    if jobs.get(job_id, {}).get("status") in ("queued", "running"):
+        raise HTTPException(409, "This video is still being made.")
+    src = _read(OUT / f"{job_id}.source")
+    folder = Path(src) if src else None
+    if not folder or not folder.is_dir():
+        raise HTTPException(404, "The files for this video aren't on the server any more. Please add your clips again.")
+    new_id = f"web-{datetime.now():%Y%m%d-%H%M%S-%f}"[:25]
+    own = _own_settings(job_id)
+    _start(new_id, folder, owner or request.state.user, _settings_arg(new_id, own) if own else [])
+    return {"job_id": new_id}
+
+
 def _own_settings(job_id):
     """The one-off settings a job was made with (not her saved prefs)."""
     try:
@@ -534,6 +551,11 @@ def job_status(job_id: str, request: Request):
     job = jobs.get(job_id)
     if not job and (OUT / job_id / "report.json").exists():
         job = jobs[job_id] = {"status": "done"}  # finished before a server restart
+    if not job and (OUT / f"{job_id}.owner").exists():
+        # Known job, no result, not running: the site was restarted (or the computer slept) while it was being made
+        job = jobs[job_id] = {"status": "failed", "can_retry": (OUT / f"{job_id}.source").exists(),
+                              "error": "The Video Maker was restarted while your video was being made, so it didn't finish. "
+                                       "Your files are saved: tap Make it again and it will start over."}
     if not job:
         raise HTTPException(404, "Job not found (the server may have restarted).")
     out = dict(job)

@@ -178,6 +178,7 @@
     <p class="muted" id="failLead">No video was made this time. Here's what happened:</p>
     <p id="failMsg" class="err-box"></p>
     <p class="muted" id="failKept" style="margin-top:12px"></p>
+    <button class="big hidden" id="again">Make it again</button>
     <button class="big" id="retry">Try again</button>
     <p class="muted hidden" id="helpLine" style="text-align:center;margin:14px 0 0"></p>
   </section>
@@ -462,7 +463,7 @@ $("go").onclick = async () => {
 async function poll(id) {
   let r;
   try { r = await (await fetch(`/api/jobs/${id}`)).json(); } catch (_) { return setTimeout(() => poll(id), 3000); }
-  if (r.status === "failed") return fail(r.error);
+  if (r.status === "failed") return fail(r.error, r.can_retry ? id : null);
   if (r.status !== "done") {
     const idx = STEPS.findIndex(([k]) => (r.step || "").includes(k));
     setStep(idx > 0 ? idx : 1, idx > 0 ? null : r.status === "queued" ? "Waiting for the last video to finish" : null);
@@ -472,7 +473,7 @@ async function poll(id) {
   finish(id, r);
 }
 
-function fail(msg) {
+function fail(msg, again) {
   try { localStorage.removeItem("lastJob"); } catch (_) {}
   $("failMsg").textContent = msg || "Something went wrong. Please try again.";
   // Nothing she picked is thrown away: her clips, their order and her voice-over are still in the list
@@ -481,6 +482,18 @@ function fail(msg) {
     : hadVideo ? "Your last video is still here." : "";
   $("retry").textContent = kept ? "Back to my clips" : hadVideo ? "Back to my video" : "Try again";
   $("retry").onclick = () => kept ? show("pick") : hadVideo ? show("done") : location.reload();
+  // The site restarted, or it crashed on our side: the files are still saved, so offer to start over without uploading again
+  $("again").classList.toggle("hidden", !again);
+  $("again").onclick = async () => {
+    $("again").disabled = true;
+    try {
+      const r = await fetch(`/api/jobs/${again}/retry`, { method: "POST" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { $("failMsg").textContent = j.detail || "I couldn't start it again. Please add your clips again."; $("again").disabled = false; return; }
+      try { localStorage.setItem("lastJob", j.job_id); } catch (_) {}
+      show("working"); setStep(1); poll(j.job_id);
+    } catch (_) { $("again").disabled = false; }
+  };
   show("failed");
 }
 
