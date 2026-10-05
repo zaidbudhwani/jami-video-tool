@@ -290,3 +290,10 @@ numbers to show the layout: Shorts vs long-form totals, before vs with the tool,
 her goal, every video, and how many of the tool's titles she posted unchanged. Real data is read-only and
 needs one-time Google setup plus Jami's approval: see `SETUP_YOUTUBE.md`. Not yet run against Google;
 `tests\test_yt_report.py` checks the parsing and maths offline.
+
+## Installing on another computer
+
+Double-click **Install Video Maker.bat** on a Windows 10/11 computer: it installs Python, ffmpeg, the
+packages at the tested versions and the model files, makes the settings file and a sign-in, then runs
+`check_setup.py`. Safe to run again. Step-by-step guide, requirements and what has and hasn't been
+tested: `INSTALL.md`.
