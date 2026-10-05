@@ -273,6 +273,7 @@ Set `HELP_CONTACT=` in `.env` (for example `Text Zaid at ...`) to show "Need hel
 Jami would: sign in, upload the recipe sample, wait for the video, remake it with bigger captions,
 open My videos, then upload a broken clip. About 3 minutes, 30 checks, screenshots in `tests/shots/`.
 Add `--full` to also make her 11-clip house tour and her 150s talking-to-camera video (about 10 more minutes).
+Add `--ai` to test the Claude features instead (clip matching, reordering, AI titles): uses the real key, about 5 cents.
 It starts its own copy of the site on port 8011 with a throwaway data folder and test account, so
 real accounts and videos are never touched, and it blanks the API key so it costs nothing.
 Add `--show` to watch the browser. Run it after any change to `web/`.

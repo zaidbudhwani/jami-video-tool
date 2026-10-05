@@ -80,10 +80,30 @@ def platform_captions(title, hook, desc, cta, is_property, transcript=""):
     }
 
 
+SCHOOL_IN_LIST = re.compile(r"\b(?:good |great |top |nearby |local )?schools?(?: districts?)?\s*,\s*", re.I)
+SCHOOL_AT_END = re.compile(r",?\s*(?:and|or)\s+(?:good |great |top |nearby |local )?schools?(?: districts?)?\b", re.I)
+
+
+def without_schools(sents):
+    """For a property video, keep schools out of the copy even when she says them (Fair Housing).
+
+    "close to schools, parks, and restaurants" -> "close to parks, and restaurants". A sentence that is
+    still about schools after that is dropped. Her spoken words and burned-in captions are untouched.
+    """
+    out = []
+    for s in sents:
+        s = SCHOOL_AT_END.sub("", SCHOOL_IN_LIST.sub("", s))
+        if "school" not in s.lower():
+            out.append(re.sub(r"\s{2,}", " ", s).strip())
+    return out or [s for s in sents if "school" not in s.lower()]
+
+
 def make_copy(transcript):
     sents = sentences(transcript) or [transcript.strip()]
     low = transcript.lower()
     is_property = sum(w in low for w in PROPERTY_WORDS) >= 2
+    if is_property:
+        sents = without_schools(sents) or sents
 
     questions = [s for s in sents if s.endswith("?")]
     # phone numbers and addresses make poor titles

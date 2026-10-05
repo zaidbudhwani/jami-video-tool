@@ -25,6 +25,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 PORT = 8011
 BASE = f"http://localhost:{PORT}"
+AI = "--ai" in sys.argv   # keep the real API key and test only the AI path (costs a few cents)
 SAMPLE = ROOT / "samples" / "recipe"
 SHOTS = ROOT / "tests" / "shots"
 MAKE_TIMEOUT = 12 * 60 * 1000   # a short video takes about a minute here, a long talking one 4-9
@@ -40,6 +41,8 @@ def check(name, ok, detail=""):
 def start_server(data):
     env = {**os.environ, "JAMI_DATA_DIR": str(data), "JAMI_HOSTED": "1",   # hosted = login required, like the public link
            "ADMIN_USER": "tester", "ADMIN_PASSWORD": PASSWORD, "ANTHROPIC_API_KEY": "", "APP_PASSWORD": ""}
+    if AI:   # the real key from .env: this run costs a few cents
+        env.pop("ANTHROPIC_API_KEY")
     log = open(data / "server.log", "w", encoding="utf-8")
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "web.app:app", "--port", str(PORT)],
                             cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -80,6 +83,9 @@ def run(page):
     page.click("#b")
     page.wait_for_url(BASE + "/")
     check("signed in and on the upload page", page.locator("#drop").is_visible())
+    if AI:
+        run_ai_tour(page)
+        return
 
     # ---- 2. upload real clips + voice-over ----
     print("2. Upload the recipe clips and voice-over", flush=True)
@@ -182,6 +188,54 @@ def run(page):
         run_talking(page)
 
 
+def run_ai_tour(page):
+    """The tour with the real API key: Claude times and reorders the clips and writes the copy."""
+    print("AI run: house tour with Claude (uses the real key)", flush=True)
+    tour = ROOT / "samples" / "tour"
+    clips = sorted(tour.glob("*.mp4"))
+    page.set_input_files("#files", [str(f) for f in clips] + [str(tour / "voice.m4a")])
+    expect(page.locator("#clips li.clip")).to_have_count(len(clips))
+    page.click("#go")
+    t0 = time.time()
+    made = wait_for_video(page)
+    check("tour video was made with AI on", made, "" if made else page.locator("#failMsg").inner_text().replace("\n", " | "))
+    if not made:
+        return
+    print(f"   (took {time.time() - t0:.0f}s)", flush=True)
+    status = page.evaluate("fetch(`/api/jobs/${jobId}`).then(r => r.json())")
+    report, copy = status["report"], status.get("copy") or {}
+    cm = report.get("clip_match") or {}
+    check("Claude scored the clips against her words", cm.get("score_matched") is not None, cm.get("reason") or f"cost ${cm.get('cost_usd')}")
+    check("clip matching was used", cm.get("used") is True, cm.get("reason", ""))
+    moved = report.get("moved") or []
+    flagged = [w.get("message", "")[:70] for w in report.get("warnings", []) if "looks like the part" in w.get("message", "")]
+    print(f"   scores: her order {cm.get('score_matched')}, reordered {cm.get('score_reordered')}, "
+          f"even split {cm.get('score_even')}; moved {len(moved)}, flagged {len(flagged)}", flush=True)
+    # Claude's scores vary a little from run to run, so a reorder isn't guaranteed. What must hold:
+    # a clip that looks out of place is either moved or flagged, never both and never silently ignored.
+    notes = page.locator("#notes").inner_text()
+    check("the page shows the moves it made", not moved or "Moved" in notes or "Reordered" in notes, f"{len(moved)} moved")
+    check("the page shows the clips it flagged", not flagged or "looks like the part" in notes, f"{len(flagged)} flagged")
+    used = [t["clip"] for t in report.get("timeline", [])]
+    check("every clip still appears exactly once", sorted(used) == [c.name for c in clips], used)
+    check("copy was written by Claude, not the fallback", not copy.get("source"), copy.get("source", "AI"))
+    if copy.get("source"):   # say why, from the job's own log (the data folder is deleted after the run)
+        job = page.evaluate("jobId")
+        log = (DATA / "out" / f"{job}.log").read_text(encoding="utf-8", errors="replace")
+        for line in log.splitlines():
+            if any(k in line for k in ("writer", "AI ", "broke", "Writing", "rules", " - ")):
+                print("   log:", line.strip()[:300], flush=True)
+    text = " ".join([*copy.get("titles", []), copy.get("hook", ""), copy.get("description", ""), *(copy.get("captions") or {}).values()])
+    check("3 titles and 4 platform captions", len(copy.get("titles", [])) == 3 and len(copy.get("captions") or {}) == 4)
+    check("hook is 8 words or fewer", 0 < len(copy.get("hook", "").split()) <= 8, copy.get("hook"))
+    check("no mention of schools (Fair Housing)", "school" not in text.lower())
+    check("YouTube caption ends up with #Shorts", "#shorts" in (copy.get("captions") or {}).get("youtube_shorts", "").lower())
+    facts = video_facts(page)
+    check("one vertical video under 60s", len(facts) == 1 and facts[0][0] < 60 and (facts[0][1], facts[0][2]) == (1080, 1920), facts)
+    print("   title 1:", copy.get("titles", ["?"])[0], flush=True)
+    page.screenshot(path=SHOTS / "ai-tour.png", full_page=True)
+
+
 def video_facts(page):
     """[(seconds, width, height)] for every player on the result page."""
     page.wait_for_function("[...document.querySelectorAll('#players video')].every(v => v.readyState >= 1)", timeout=60000)
@@ -254,6 +308,8 @@ def main():
     global PASSWORD
     PASSWORD = secrets.token_urlsafe(12)          # throwaway, only ever lives in this run
     data = Path(tempfile.mkdtemp(prefix="jami-e2e-"))
+    global DATA
+    DATA = data
     SHOTS.mkdir(parents=True, exist_ok=True)
     server = start_server(data)
     try:
@@ -282,4 +338,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # the page uses symbols a Windows console can't print
     sys.exit(main())
