@@ -126,6 +126,15 @@
   .ready-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 0 4px 14px; }
   .ready-link { font-weight: 600; text-decoration: none; white-space: nowrap; }
   .note-box { background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; }
+  .how { display: flex; gap: 10px; list-style: none; padding: 0; margin: 0 0 14px; counter-reset: s; }
+  .how li { flex: 1; counter-increment: s; font-size: 14px; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .how li::before { content: counter(s); display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 13px; }
+  @media (max-width: 560px) { .how { flex-direction: column; gap: 6px; } }
+  .cthumb { width: 36px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--bg2); flex: none; }
+  li.clip span.dur { flex: none; font-size: 13px; color: var(--muted); }
+  .reorder { padding: 0; margin: 0 0 8px; list-style: none; }
+  .reorder li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .reorder li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .hidden { display: none !important; }
   .fade { animation: fade .3s ease; }
   @keyframes fade { from { opacity: 0; transform: translateY(6px); } }
@@ -144,6 +153,11 @@
 
   <section id="pick" class="fade">
     <p id="pickNote" class="note-box hidden" role="status"></p>
+    <ol class="how" id="how">
+      <li>Add your clips. Add your voice-over too if you recorded one.</li>
+      <li>Tap <b>Make my video</b>. It takes a few minutes.</li>
+      <li>Watch it, copy the captions, save it to your phone.</li>
+    </ol>
     <label id="drop">
       <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg></div>
       <b>Drop your files here</b>
@@ -168,7 +182,7 @@
 
   <section id="working" class="card hidden fade">
     <h2 id="step">Uploading your files…</h2>
-    <p class="muted">This usually takes a few minutes. You can leave this page open and come back.</p>
+    <p class="muted" id="waitNote">This usually takes a few minutes. You can leave this page open and come back.</p>
     <div class="bar"><i id="barFill"></i></div>
     <ul class="steps" id="steps"></ul>
   </section>
@@ -201,7 +215,13 @@
         <button id="copyPrompt">Copy prompt</button>
       </div>
     </div>
-    <div class="card" id="fbCard">
+    <div class="card hidden" id="platformCard">
+      <h2>Captions for each platform</h2>
+      <p class="muted" style="margin-top:0">Same video, a caption written for each place you post it. Copy, paste, tweak.</p>
+      <div id="platforms"></div>
+    </div>
+    <button class="big secondary" id="fbOpen">Not quite right? Change something</button>
+    <div class="card hidden" id="fbCard">
       <h2>Not quite right?</h2>
       <p class="muted" style="margin-top:0">Tap what you'd change and we'll remake it. Your choices can be saved for every future video.</p>
 
@@ -251,17 +271,23 @@
         <textarea id="comment" placeholder="e.g. The captions are too small and cut the pauses tighter"></textarea>
       </div>
 
+      <div class="fb-group" id="orderGroup"><div class="label">Clip order</div>
+        <p class="muted" style="margin:0 0 8px">Out of order? Move a clip and make the video again.</p>
+        <ol class="reorder" id="reorderList"></ol>
+        <button class="opt" id="reorderGo" disabled>Make it in this order</button>
+      </div>
+
+      <div class="fb-group"><div class="label">Just for us <span style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></div>
+        <label class="muted" for="byHand" style="display:block;margin-bottom:6px">About how many minutes would this video have taken you to edit by hand?</label>
+        <input id="byHand" type="number" min="1" max="1440" inputmode="numeric" placeholder="minutes" style="width:140px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px">
+      </div>
+
       <label class="check"><input type="checkbox" id="remember"> Use these settings for all my future videos</label>
       <div class="summary" id="summary"></div>
       <div class="row2">
-        <button class="big secondary" id="sendOnly">Just send feedback</button>
+        <button class="big secondary" id="sendOnly" disabled>Send my note</button>
         <button class="big" id="remake" disabled>Remake video</button>
       </div>
-    </div>
-    <div class="card hidden" id="platformCard">
-      <h2>Captions for each platform</h2>
-      <p class="muted" style="margin-top:0">Same video, a caption written for each place you post it. Copy, paste, tweak.</p>
-      <div id="platforms"></div>
     </div>
     <button class="big" onclick="location.reload()" style="background:var(--card);color:var(--ink);border:1px solid var(--line)">Make another video</button>
   </section>
@@ -282,6 +308,30 @@ const ICON = {
 };
 let clips = [], voice = null, aiPrompt = "";
 
+const thumbCache = new WeakMap();
+function thumbFor(file) {
+  if (thumbCache.has(file)) return thumbCache.get(file);
+  const p = new Promise(resolve => {
+    const v = document.createElement("video"), url = URL.createObjectURL(file);
+    let settled = false;
+    const end = r => { if (settled) return; settled = true; URL.revokeObjectURL(url); v.removeAttribute("src"); v.load(); resolve(r); };
+    v.muted = true; v.playsInline = true; v.preload = "metadata";
+    v.onloadedmetadata = () => { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); };
+    v.onseeked = () => {
+      try {
+        const c = document.createElement("canvas"); c.width = 54; c.height = 96;
+        const s = Math.max(54 / v.videoWidth, 96 / v.videoHeight), w = v.videoWidth * s, h = v.videoHeight * s;
+        c.getContext("2d").drawImage(v, (54 - w) / 2, (96 - h) / 2, w, h);
+        end({ img: c.toDataURL("image/jpeg", 0.7), seconds: v.duration });
+      } catch (_) { end(null); }
+    };
+    v.onerror = () => end(null);
+    setTimeout(() => end(null), 6000);   // some phone formats (HEVC) don't play in every browser: just no picture then
+    v.src = url;
+  });
+  thumbCache.set(file, p);
+  return p;
+}
 let notes = [];
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
 function whyNot(f) {
@@ -316,17 +366,23 @@ function render() {
   $("pickNote").classList.toggle("hidden", !notes.length);
   $("list").classList.toggle("hidden", !any);
   $("tips").classList.toggle("hidden", !!any);
+  $("how").classList.toggle("hidden", !!any);
   $("drop").classList.toggle("compact", !!any);
   $("drop").querySelector("b").textContent = any ? "+ Add more files" : "Drop your files here";
   $("clips").innerHTML = "";
   clips.forEach((f, i) => {
     const li = document.createElement("li");
     li.className = "clip";
-    li.innerHTML = `<span>${esc(f.name)}</span>
+    li.innerHTML = `<img class="cthumb" alt="" hidden><span>${esc(f.name)}</span><span class="dur"></span>
       <button class="icon-btn" aria-label="Move up" ${i ? "" : "disabled"}>${ICON.up}</button>
       <button class="icon-btn" aria-label="Move down" ${i < clips.length - 1 ? "" : "disabled"}>${ICON.down}</button>
       <button class="icon-btn" aria-label="Remove">${ICON.x}</button>`;
     const [up, down, del] = li.querySelectorAll("button");
+    thumbFor(f).then(t => {   // what the clip looks like and how long it is: so she can tell clips apart. Quietly skipped if the browser can't read it
+      if (!t) return;
+      li.querySelector(".cthumb").src = t.img; li.querySelector(".cthumb").hidden = false;
+      li.querySelector(".dur").textContent = `${Math.floor(t.seconds / 60)}:${String(Math.round(t.seconds % 60)).padStart(2, "0")}`;
+    });
     up.onclick = () => { [clips[i - 1], clips[i]] = [clips[i], clips[i - 1]]; render(); };
     down.onclick = () => { [clips[i + 1], clips[i]] = [clips[i], clips[i + 1]]; render(); };
     del.onclick = () => { clips.splice(i, 1); render(); };
@@ -467,13 +523,19 @@ async function poll(id) {
   if (r.status !== "done") {
     const idx = STEPS.findIndex(([k]) => (r.step || "").includes(k));
     setStep(idx > 0 ? idx : 1, idx > 0 ? null : r.status === "queued" ? "Waiting for the last video to finish" : null);
+    document.title = "Making your video… · Jami's Video Maker";
+    $("waitNote").textContent = r.ahead > 0
+      ? `${r.ahead} other video${r.ahead > 1 ? "s are" : " is"} being made first. Yours starts as soon as ${r.ahead > 1 ? "they're" : "it's"} done. You can close this page: your video will be in My videos.`
+      : `Usually about ${r.eta_minutes || 3} minutes (a rough guess). You can close this page: your video will be waiting in My videos.`;
     return setTimeout(() => poll(id), 2000);
   }
   try { localStorage.removeItem("lastJob"); } catch (_) {}
+  document.title = "✓ Your video is ready · Jami's Video Maker";
   finish(id, r);
 }
 
 function fail(msg, again) {
+  document.title = "Jami's Video Maker";
   try { localStorage.removeItem("lastJob"); } catch (_) {}
   $("failMsg").textContent = msg || "Something went wrong. Please try again.";
   // Nothing she picked is thrown away: her clips, their order and her voice-over are still in the list
@@ -515,14 +577,30 @@ function finish(id, r) {
   show("done");
   jobId = id;
   resetFeedback(r.report);
-  $("sendOnly").textContent = "Just send feedback";
+  $("sendOnly").textContent = "Send my note";
   const rep = r.report, parts = rep.parts || [{ file: "final.mp4", length: rep.length }];
   $("players").innerHTML = parts.map((p, i) => `
     <div class="card" style="padding:14px">
       ${parts.length > 1 ? `<h2 style="margin:4px 4px 12px">Part ${i + 1} of ${parts.length}</h2>` : ""}
       <div class="player" style="margin-bottom:12px"><video controls playsinline preload="metadata" src="/api/jobs/${id}/${p.file}"></video></div>
       <a href="/api/jobs/${id}/${p.file}" download><button class="big" tabindex="-1" style="margin-top:0">Download${parts.length > 1 ? ` part ${i + 1}` : " video"} (${p.length.toFixed(0)}s)</button></a>
+      ${canSave ? `<button class="big secondary save" data-file="${p.file}" data-part="${parts.length > 1 ? i + 1 : 0}" style="margin-top:8px">Save to my phone</button>` : ""}
     </div>`).join("");
+  const slug = ((r.copy && r.copy.titles && r.copy.titles[0]) || "video").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "video";
+  document.querySelectorAll(".save").forEach(b => b.onclick = async () => {
+    const label = b.textContent; b.disabled = true; b.textContent = "Getting it ready…";
+    try {   // the phone's share sheet: Save Video puts it in Photos, where you post from
+      const blob = await (await fetch(`/api/jobs/${id}/${b.dataset.file}`)).blob();
+      const f = new File([blob], `${slug}${+b.dataset.part ? "-part" + b.dataset.part : ""}.mp4`, { type: "video/mp4" });
+      await navigator.share({ files: [f] });
+    } catch (e) {
+      if (e.name !== "AbortError") {   // the share sheet isn't available or failed: an ordinary download instead
+        const a = document.createElement("a"); a.href = `/api/jobs/${id}/${b.dataset.file}`; a.download = ""; a.click();
+      }
+    }
+    b.disabled = false; b.textContent = label;
+  });
+  fillReorder(id);
   fetch("/api/videos").then(x => x.ok ? x.json() : null).then(v => {
     const row = v && v.videos.find(x => x.job_id === id);
     if (row && row.made_at) $("madeAt").textContent = "Made " + new Date(row.made_at).toLocaleString(undefined,
@@ -639,7 +717,45 @@ function updateSummary() {
   $("summary").textContent = all.length ? "Changes: " + all.join(", ") : "";
   $("remake").disabled = !all.length && !$("comment").value.trim();
 }
+const canSave = !!(navigator.canShare && (() => { try { return navigator.canShare({ files: [new File(["x"], "x.mp4", { type: "video/mp4" })] }); } catch (_) { return false; } })());
+let order = [], clipNames = [];
+async function fillReorder(id) {
+  let list = [];
+  try { list = (await (await fetch(`/api/jobs/${id}/clips`)).json()).clips || []; } catch (_) {}
+  clipNames = list; order = list.map(c => c.n);
+  $("orderGroup").classList.toggle("hidden", list.length < 2);
+  drawReorder();
+}
+function drawReorder() {
+  const ol = $("reorderList"); ol.innerHTML = "";
+  order.forEach((n, i) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<b>${i + 1}</b><span>${esc(clipNames.find(c => c.n === n).name)}</span>
+      <button class="icon-btn" aria-label="Move up" ${i ? "" : "disabled"}>${ICON.up}</button>
+      <button class="icon-btn" aria-label="Move down" ${i < order.length - 1 ? "" : "disabled"}>${ICON.down}</button>`;
+    const [up, down] = li.querySelectorAll("button");
+    up.onclick = () => { [order[i - 1], order[i]] = [order[i], order[i - 1]]; drawReorder(); };
+    down.onclick = () => { [order[i + 1], order[i]] = [order[i], order[i + 1]]; drawReorder(); };
+    ol.appendChild(li);
+  });
+  $("reorderGo").disabled = order.every((n, i) => n === i + 1);
+}
+$("reorderGo").onclick = async () => {
+  $("reorderGo").disabled = true;
+  const res = await fetch(`/api/jobs/${jobId}/reorder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order }) });
+  const r = await res.json().catch(() => ({}));
+  if (!res.ok) { $("reorderGo").disabled = false; return fail(r.detail || "I couldn't change the order. Please try again."); }
+  version += 1;
+  show("working"); setStep(1, "Making it in the new order");
+  try { localStorage.setItem("lastJob", r.job_id); } catch (_) {}
+  poll(r.job_id);
+};
+$("fbOpen").onclick = () => { $("fbCard").classList.remove("hidden"); $("fbOpen").classList.add("hidden"); $("fbCard").scrollIntoView({ behavior: "smooth" }); };
+const syncSend = () => { $("sendOnly").disabled = !($("comment").value.trim() || $("byHand").value); };
+$("byHand").oninput = syncSend;
 function resetFeedback(report) {
+  $("fbCard").classList.add("hidden"); $("fbOpen").classList.remove("hidden");   // the posting kit comes first; changes are one tap away
+  $("byHand").value = "";
   cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.3, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, stabilize: true, denoise: false, music_db: -22, framing: "auto" }, report.settings);
   // asked for but it didn't happen (program missing or failed): the video has its original sound
   if (report.denoised === false) cur.denoise = false;
@@ -661,18 +777,19 @@ function resetFeedback(report) {
   $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio");
   $("musicGroup").classList.toggle("hidden", !report.music);
   $("fixes").innerHTML = ""; addFixRow();
-  $("comment").value = "";
+  $("comment").value = ""; syncSend();
   $("versionTag").innerHTML = version > 1 ? `<span class="version">Version ${version}</span>` : "";
   updateSummary();
 }
-$("comment").oninput = updateSummary;
+$("comment").oninput = () => { updateSummary(); syncSend(); };
 let pendingNote = [];
 async function sendFeedback(remake) {
-  const body = { changes: remake ? changes() : {}, remember: $("remember").checked, comment: $("comment").value, remake };
+  const body = { changes: remake ? changes() : {}, remember: $("remember").checked, comment: $("comment").value, remake,
+                 by_hand_minutes: +$("byHand").value || null };
   const res = await fetch(`/api/jobs/${jobId}/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const r = await res.json().catch(() => ({}));
   if (!res.ok) return fail(r.detail || "Couldn't send feedback.");
-  if (!remake) { $("sendOnly").textContent = "Thanks! Sent ✓"; $("comment").value = ""; return; }
+  if (!remake) { $("sendOnly").textContent = "Thanks! Sent ✓"; $("comment").value = ""; $("byHand").value = ""; syncSend(); return; }
   if (!r.job_id) {  // her note didn't map to anything the video can change
     $("summary").textContent = "We couldn't turn that into a change yet. We've sent it to the team: " + (r.unsupported || []).join("; ");
     return;
@@ -684,7 +801,7 @@ async function sendFeedback(remake) {
   poll(r.job_id);
 }
 $("remake").onclick = () => sendFeedback(true);
-$("sendOnly").onclick = () => { if ($("comment").value.trim()) sendFeedback(false); else $("comment").focus(); };
+$("sendOnly").onclick = () => sendFeedback(false);
 
 render();
 fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {

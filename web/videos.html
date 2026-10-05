@@ -71,6 +71,7 @@
     <div class="stat"><b id="sMinutes">–</b><span>minutes of video</span></div>
     <div class="stat"><b id="sBuild">–</b><span>average build time</span></div>
     <div class="stat"><b id="sRemakes">–</b><span>remakes from feedback</span></div>
+    <div class="stat hidden" id="saved"><b id="sSaved">–</b><span>hours of hand-editing you estimated</span></div>
   </div>
 
   <div class="card">
@@ -101,14 +102,18 @@ const mmss = s => { if (s == null) return "–"; s = Math.round(s); return `${Ma
 const monday = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 
 function stats(rows) {
-  const done = rows.filter(r => r.status === "done");
+  const all = rows.filter(r => r.status === "done");
+  const done = all.filter(r => !r.parent);   // remakes are the same video again, so they don't count as new videos
   const thisWeek = monday(new Date());
   $("sTotal").textContent = done.length;
   $("sWeek").textContent = done.filter(r => r.made_at && new Date(r.made_at) >= thisWeek).length;
   $("sMinutes").textContent = (done.reduce((a, r) => a + (r.length || 0) * (r.parts || 1), 0) / 60).toFixed(1);
   const builds = done.map(r => r.build_seconds).filter(Boolean);
   $("sBuild").textContent = builds.length ? mmss(builds.reduce((a, b) => a + b, 0) / builds.length) : "–";
-  $("sRemakes").textContent = done.filter(r => r.parent).length;
+  $("sRemakes").textContent = all.filter(r => r.parent).length;
+  const mins = done.reduce((a, r) => a + (r.by_hand_minutes || 0), 0);
+  $("saved").classList.toggle("hidden", !mins);
+  $("sSaved").textContent = (mins / 60).toFixed(1);
 
   const weeks = [];
   for (let i = 7; i >= 0; i--) { const m = monday(new Date()); m.setDate(m.getDate() - 7 * i); weeks.push(m); }

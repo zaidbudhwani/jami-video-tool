@@ -499,6 +499,80 @@ def retry_job(job_id: str, request: Request):
     return {"job_id": new_id}
 
 
+def _source_files(folder):
+    """The numbered clip files of an upload (in order) and its voice-over file, if any."""
+    files = sorted(f for f in Path(folder).iterdir() if f.is_file())
+    clips = sorted((f for f in files if f.stem.isdigit()), key=lambda f: int(f.stem))
+    voice = next((f for f in files if f.stem == "voice"), None)
+    return clips, voice
+
+
+def _clip_names(folder, clips):
+    try:
+        names = json.loads((Path(folder) / "original_names.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        names = []
+    return [names[i] if i < len(names) else f.name for i, f in enumerate(clips)]
+
+
+@app.get("/api/jobs/{job_id}/clips")
+def job_clips(job_id: str, request: Request):
+    """Her clips by the names she gave them, for the 'change the order' list on the results page."""
+    _mine(request, job_id)
+    src = _read(OUT / f"{job_id}.source")
+    if not src or not Path(src).is_dir():
+        return {"clips": []}
+    clips, _ = _source_files(src)
+    return {"clips": [{"n": i + 1, "name": n} for i, n in enumerate(_clip_names(src, clips))]}
+
+
+@app.post("/api/jobs/{job_id}/reorder")
+async def reorder_clips(job_id: str, request: Request):
+    """Make the video again with her clips in a new order, reusing the files already uploaded. Body: {"order": [3, 1, 2]}."""
+    owner = _mine(request, job_id)
+    try:
+        order = [int(x) for x in (await request.json()).get("order", [])]
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "That order wasn't understood.")
+    src = _read(OUT / f"{job_id}.source")
+    if not src or not Path(src).is_dir():
+        raise HTTPException(404, "The files for this video aren't on the server any more. Please add your clips again.")
+    clips, voice = _source_files(src)
+    if sorted(order) != list(range(1, len(clips) + 1)):
+        raise HTTPException(400, "The order has to list every clip exactly once.")
+    if order == list(range(1, len(clips) + 1)):
+        raise HTTPException(400, "That's the same order as before.")
+    if jobs.get(job_id, {}).get("status") in ("queued", "running"):
+        raise HTTPException(409, "This video is still being made.")
+    new_id = f"web-{datetime.now():%Y%m%d-%H%M%S-%f}"[:25]
+    folder = UPLOADS / new_id
+    folder.mkdir(parents=True)
+    names = _clip_names(src, clips)
+
+    def place(frm, to):
+        try:
+            os.link(frm, to)            # same file, no second copy of 200 MB
+        except OSError:
+            shutil.copy2(frm, to)
+
+    for k, idx in enumerate(order, 1):
+        place(clips[idx - 1], folder / f"{k:02d}{clips[idx - 1].suffix}")
+    if voice:
+        place(voice, folder / voice.name)
+    shown = [names[i - 1] for i in order]
+    try:
+        orig = json.loads((Path(src) / "original_names.json").read_text(encoding="utf-8"))
+        shown += orig[len(clips):]      # the voice-over's name stays last
+    except (OSError, ValueError):
+        pass
+    (folder / "original_names.json").write_text(json.dumps(shown, indent=1), encoding="utf-8")
+    own = _own_settings(job_id)
+    _start(new_id, folder, owner or request.state.user,
+           [*(_settings_arg(new_id, own) if own else []), "--reuse", str(OUT / job_id)])
+    (OUT / f"{new_id}.parent").write_text(job_id, encoding="utf-8")
+    return {"job_id": new_id}
+
+
 def _own_settings(job_id):
     """The one-off settings a job was made with (not her saved prefs)."""
     try:
@@ -661,6 +735,15 @@ def _read(path, default=None):
         return default
 
 
+def _by_hand():
+    """{video: minutes she said it would have taken by hand} from the feedback log (latest answer wins)."""
+    out = {}
+    for e in _read_feedback():
+        if e.get("by_hand_minutes") and e.get("job"):
+            out[e["job"]] = e["by_hand_minutes"]
+    return out
+
+
 def _first_words(d):
     """A title for videos made without the writer: the start of what she says."""
     words = (_read(d / "transcript.txt") or "").split()
@@ -699,6 +782,7 @@ def _video_row(job_id):
         "music": (rep or {}).get("music"), "denoised": (rep or {}).get("denoised"),
         "warnings": len((rep or {}).get("warnings") or []),
         "parent": _read(OUT / f"{job_id}.parent"), "first_version": root,
+        "by_hand_minutes": _by_hand().get(job_id) or _by_hand().get(root),
     }
 
 
