@@ -5,6 +5,7 @@ Also saves ai_prompt.txt: paste it into the free claude.ai chat for polished opt
 """
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -147,6 +148,35 @@ def transcript_notes(transcript, topic):
     if numbers:
         notes.append("Check these in the captions, because speech-to-text can mishear digits: " + ", ".join(numbers[:6]) + ".")
     return notes
+
+
+def add_part_copy(job_dir, outputs, use_ai):
+    """A long talking video is posted as Part 1, Part 2... and each part needs its own title and captions, written from
+    what is said in THAT part. Adds copy["parts"]; the top-level copy stays for the whole video."""
+    from . import writer
+    job_dir = Path(job_dir)
+    path = job_dir / "copy.json"
+    copy = json.loads(path.read_text(encoding="utf-8"))
+    parts, total = [], len(outputs)
+    for n, o in enumerate(outputs, 1):
+        sub = None
+        if use_ai and o.get("text"):
+            sub_dir = job_dir / f"_part{n}"
+            sub_dir.mkdir(exist_ok=True)
+            try:
+                _, sub = writer.write_copy(o["text"], sub_dir)
+            except Exception:   # the rules rejected it twice, or the AI is down: this part gets the plain version
+                sub = None
+            finally:
+                shutil.rmtree(sub_dir, ignore_errors=True)
+        if sub is None:
+            sub = make_copy(o.get("text") or "")
+        part = {k: sub[k] for k in ("titles", "hook", "description", "cta", "captions") if k in sub}
+        part["titles"] = [t if len(t) > 80 else f"{t} (Part {n} of {total})" for t in part["titles"]]
+        parts.append(part)
+    copy["parts"] = parts
+    path.write_text(json.dumps(copy, indent=2, ensure_ascii=False), encoding="utf-8")
+    return parts
 
 
 def attach_review_notes(job_dir, transcript, extra=()):

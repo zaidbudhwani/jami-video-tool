@@ -208,6 +208,7 @@
     <div class="card" id="copyCard">
       <h2>Titles &amp; description</h2>
       <p class="muted" id="copySrc" style="margin-top:0"></p>
+      <div class="opts hidden" id="partTabs" style="margin-bottom:12px"></div>
       <div id="copy"></div>
       <div id="aiBox" class="ai hidden">
         <h3>Want more polished titles?</h3>
@@ -624,24 +625,41 @@ function finish(id, r) {
 
   const c = r.copy;
   const PLATFORMS = [["youtube_shorts", "YouTube Shorts"], ["tiktok", "TikTok"], ["instagram_reels", "Instagram Reels"], ["facebook_reels", "Facebook Reels"]];
-  const caps = (c && c.captions) || {};
-  $("platforms").innerHTML = "";
-  PLATFORMS.filter(([k]) => caps[k]).forEach(([k, name]) => $("platforms").appendChild(field(name, caps[k])));
-  $("platformCard").classList.toggle("hidden", !$("platforms").children.length);
-  if (!c) { $("copyCard").classList.add("hidden"); return; }
+  if (!c) { $("copyCard").classList.add("hidden"); $("platformCard").classList.add("hidden"); return; }
   $("copySrc").textContent = c.source ? "Pulled from your own words. Pick one and tweak as you like." : "Written in your voice. Review before posting.";
-  const box = $("copy");
-  box.innerHTML = "";
-  (c.titles || []).forEach((t, i) => box.appendChild(field(`Title option ${i + 1}`, t, "title")));
-  box.appendChild(field("Hook", c.hook));
-  box.appendChild(field("Description", c.description));
-  box.appendChild(field("Call to action", c.cta));
-  if (c.review_notes && c.review_notes.length) {
-    const n = document.createElement("div");
-    n.className = "notes";
-    n.innerHTML = `<div class="label" style="color:inherit;margin:0 0 4px">Check before posting</div>`;
-    c.review_notes.forEach(t => { const p = document.createElement("p"); p.textContent = t; n.appendChild(p); });
-    box.appendChild(n);
+  const showCopy = (src, label) => {   // one set of titles, description and captions: the whole video, or one part of it
+    const box = $("copy");
+    box.innerHTML = "";
+    (src.titles || []).forEach((t, i) => box.appendChild(field(`Title option ${i + 1}`, t, "title")));
+    box.appendChild(field("Hook", src.hook));
+    box.appendChild(field("Description", src.description));
+    box.appendChild(field("Call to action", src.cta));
+    if (c.review_notes && c.review_notes.length) {
+      const n = document.createElement("div");
+      n.className = "notes";
+      n.innerHTML = `<div class="label" style="color:inherit;margin:0 0 4px">Check before posting</div>`;
+      c.review_notes.forEach(t => { const p = document.createElement("p"); p.textContent = t; n.appendChild(p); });
+      box.appendChild(n);
+    }
+    const pc = src.captions || {};
+    $("platforms").innerHTML = "";
+    PLATFORMS.filter(([k]) => pc[k]).forEach(([k, name]) => $("platforms").appendChild(field(label ? `${name} (${label})` : name, pc[k])));
+    $("platformCard").classList.toggle("hidden", !$("platforms").children.length);
+  };
+  const tabs = $("partTabs");
+  tabs.innerHTML = "";
+  if ((c.parts || []).length > 1) {   // a long video came out as parts: each has its own title and captions
+    tabs.classList.remove("hidden");
+    c.parts.forEach((p, i) => {
+      const b = document.createElement("button");
+      b.className = "opt" + (i === 0 ? " on" : ""); b.textContent = `Part ${i + 1} of ${c.parts.length}`;
+      b.onclick = () => { tabs.querySelectorAll(".opt").forEach(x => x.classList.remove("on")); b.classList.add("on"); showCopy(c.parts[i], `Part ${i + 1}`); };
+      tabs.appendChild(b);
+    });
+    showCopy(c.parts[0], "Part 1");
+  } else {
+    tabs.classList.add("hidden");
+    showCopy(c, "");
   }
   if (r.ai_prompt) {
     aiPrompt = r.ai_prompt;
