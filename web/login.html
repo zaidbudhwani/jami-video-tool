@@ -5,18 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · Video Maker</title>
 <style>
-  :root { --bg:#f6f1ea; --card:#fffdf9; --ink:#1f2a24; --muted:#6d6a64; --line:#e5dccf; --accent:#2f5d46; --accent-ink:#fff; --bad:#a3281f; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#151a17; --card:#1f2723; --ink:#eee9e1; --muted:#a39d93; --line:#313b35; --accent:#7fc19c; --accent-ink:#10231a; --bad:#f08a80; } }
+  :root { --bg:#f6f1ea; --card:#fffdf9; --ink:#1f2a24; --muted:#6d6a64; --line:#e5dccf; --accent:#2f5d46; --accent-ink:#fff; --bad:#a3281f; --good:#2f5d46; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151a17; --card:#1f2723; --ink:#eee9e1; --muted:#a39d93; --line:#56635b; --accent:#7fc19c; --accent-ink:#10231a; --bad:#f08a80; --good:#7fc19c; } }
   * { box-sizing: border-box; }
   body { margin:0; min-height:100vh; display:grid; place-items:center; padding:16px; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
   form { width:100%; max-width:360px; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px 24px; }
   h1 { margin:0 0 4px; font-size:22px; }
   p { margin:0 0 20px; color:var(--muted); }
   label { display:block; font-size:13px; font-weight:600; margin:14px 0 6px; }
-  input { width:100%; padding:12px; font:inherit; color:var(--ink); background:transparent; border:1px solid var(--line); border-radius:10px; }
+  input, select { width:100%; padding:12px; font:inherit; color:var(--ink); background:transparent; border:1.5px solid var(--line); border-radius:10px; }
+  input:focus, select:focus { outline:none; border-color:var(--accent); }
+  select option { color:#1f2a24; }
+  .pw { position:relative; }
+  .pw input { padding-right:64px; }
+  .show { position:absolute; right:6px; top:6px; width:auto; margin:0; padding:7px 10px; font-size:13px; background:transparent; color:var(--muted); border:1px solid var(--line); }
   button { width:100%; margin-top:20px; padding:13px; font:inherit; font-weight:600; border:0; border-radius:10px; background:var(--accent); color:var(--accent-ink); cursor:pointer; }
   button:disabled { opacity:.6; }
+  .link { width:auto; margin:16px auto 0; display:block; padding:4px; background:none; color:var(--muted); text-decoration:underline; font-weight:400; font-size:14px; }
   .err { min-height:1.4em; margin-top:12px; color:var(--bad); font-size:14px; }
+  .hint { font-size:13px; color:var(--muted); margin:6px 0 0; }
+  .hidden { display:none !important; }
 </style>
 </head>
 <body>
@@ -26,22 +34,67 @@
   <label for="u">Username</label>
   <input id="u" autocomplete="username" autocapitalize="none" autofocus required>
   <label for="p">Password</label>
-  <input id="p" type="password" autocomplete="current-password" required>
+  <div class="pw"><input id="p" type="password" autocomplete="current-password" required><button type="button" class="show" data-for="p">Show</button></div>
   <button id="b">Sign in</button>
   <div class="err" id="e" role="alert"></div>
+  <button type="button" class="link hidden" id="forgot">Forgot password?</button>
+</form>
+
+<form id="r" class="hidden">
+  <h1>Pick a new password</h1>
+  <p>This only works on the computer running the Video Maker, so nobody can do it from the shared link.</p>
+  <label for="ru">Account</label>
+  <select id="ru"></select>
+  <label for="rp">New password</label>
+  <div class="pw"><input id="rp" type="password" autocomplete="new-password" minlength="6" required><button type="button" class="show" data-for="rp">Show</button></div>
+  <div class="hint">At least 6 characters.</div>
+  <label for="rp2">Type it again</label>
+  <input id="rp2" type="password" autocomplete="new-password" required>
+  <button id="rb">Save and sign in</button>
+  <div class="err" id="re" role="alert"></div>
+  <button type="button" class="link" id="back">Back to sign in</button>
 </form>
 <script>
-document.getElementById("f").onsubmit = async ev => {
+const $ = id => document.getElementById(id);
+document.querySelectorAll(".show").forEach(b => b.onclick = () => {
+  const i = $(b.dataset.for); i.type = i.type === "password" ? "text" : "password";
+  b.textContent = i.type === "password" ? "Show" : "Hide";
+});
+
+$("f").onsubmit = async ev => {
   ev.preventDefault();
-  const b = document.getElementById("b"), e = document.getElementById("e");
+  const b = $("b"), e = $("e");
   b.disabled = true; e.textContent = "";
   try {
     const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: document.getElementById("u").value, password: document.getElementById("p").value }) });
-    if (r.ok) return location.href = "/";
+      body: JSON.stringify({ username: $("u").value.trim(), password: $("p").value }) });
+    if (r.ok) return location.href = "/" + location.search;
     e.textContent = (await r.json().catch(() => ({}))).detail || "Couldn't sign in.";
   } catch (_) { e.textContent = "Can't reach the server. Try again."; }
   b.disabled = false;
+};
+
+// "Forgot password?" appears only when the server says we're on its own computer
+fetch("/api/local-reset").then(r => r.json()).then(d => {
+  if (!d.available) return;
+  $("forgot").classList.remove("hidden");
+  $("ru").innerHTML = d.users.map(n => `<option value="${n}">${n}</option>`).join("");
+}).catch(() => {});
+$("forgot").onclick = () => { $("f").classList.add("hidden"); $("r").classList.remove("hidden"); $("rp").focus(); };
+$("back").onclick = () => { $("r").classList.add("hidden"); $("f").classList.remove("hidden"); };
+
+$("r").onsubmit = async ev => {
+  ev.preventDefault();
+  const e = $("re");
+  if ($("rp").value !== $("rp2").value) return e.textContent = "The two passwords don't match.";
+  $("rb").disabled = true; e.textContent = "";
+  try {
+    const r = await fetch("/api/local-reset", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("ru").value, password: $("rp").value }) });
+    if (r.ok) return location.href = "/" + location.search;
+    e.textContent = (await r.json().catch(() => ({}))).detail || "Couldn't save it.";
+  } catch (_) { e.textContent = "Can't reach the server. Try again."; }
+  $("rb").disabled = false;
 };
 </script>
 </body>

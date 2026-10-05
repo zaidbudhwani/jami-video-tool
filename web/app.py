@@ -32,7 +32,7 @@ AUDIO_EXT = {".m4a", ".mp3", ".wav", ".aac"}
 JOB_RE = re.compile(r"^[a-z0-9-]+$")
 SERVE = {"copy.json": "application/json", "ai_prompt.txt": "text/plain"}
 VIDEO_OUT = re.compile(r"^final(_part\d{1,2})?\.mp4$")
-PUBLIC = {"/login", "/api/login", "/healthz"}
+PUBLIC = {"/login", "/api/login", "/api/local-reset", "/healthz"}
 
 app = FastAPI(title="Jami Video Tool")
 auth.bootstrap()
@@ -110,6 +110,36 @@ async def login(request: Request):
     secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
     resp.set_cookie(auth.COOKIE, auth.make_cookie(name), max_age=auth.SESSION_DAYS * 86400,
                     httponly=True, samesite="lax", secure=secure)
+    return resp
+
+
+def _on_this_computer(request):
+    """Only someone sitting at the computer running the tool, never a visitor through the public link."""
+    host = request.client.host if request.client else ""
+    return not _hosted(request) and host in ("127.0.0.1", "::1", "localhost")
+
+
+@app.get("/api/local-reset")
+def local_reset_info(request: Request):
+    """Lets the login page offer "Forgot password?" on the owner's own computer only."""
+    if not _on_this_computer(request):
+        return {"available": False}
+    return {"available": True, "users": sorted(auth.load_users())}
+
+
+@app.post("/api/local-reset")
+async def local_reset(request: Request):
+    """Pick a new password for an account, then sign straight in. This computer only."""
+    if not _on_this_computer(request):
+        raise HTTPException(403, "Passwords can only be reset on the computer running the Video Maker.")
+    body = await request.json()
+    try:
+        name = auth.set_user(str(body.get("username", "")), str(body.get("password", "")))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    resp = JSONResponse({"ok": True, "user": name})
+    resp.set_cookie(auth.COOKIE, auth.make_cookie(name), max_age=auth.SESSION_DAYS * 86400,
+                    httponly=True, samesite="lax")
     return resp
 
 
