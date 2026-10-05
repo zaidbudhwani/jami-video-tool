@@ -266,3 +266,12 @@ Set `HELP_CONTACT=` in `.env` (for example `Text Zaid at ...`) to show "Need hel
   iPhone Voice Memos (.m4a, .qta), WhatsApp/Android voice notes (.opus, .ogg, .amr) and .3gp/.webm/.mkv/.avi clips are accepted.
 - **Sleep.** While the site is running, the computer is asked not to go to sleep (closing the lid still does).
 - **If the site restarts during a video,** Jami sees "The Video Maker was restarted" with a Make it again button that reuses her saved files.
+
+## Testing the website (Playwright)
+
+`venv\Scripts\python tests\e2e_site.py` drives a real browser through the whole site the way
+Jami would: sign in, upload the recipe sample, wait for the video, remake it with bigger captions,
+open My videos, then upload a broken clip. About 3 minutes, 29 checks, screenshots in `tests/shots/`.
+It starts its own copy of the site on port 8011 with a throwaway data folder and test account, so
+real accounts and videos are never touched, and it blanks the API key so it costs nothing.
+Add `--show` to watch the browser. Run it after any change to `web/`.
