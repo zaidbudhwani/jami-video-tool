@@ -27,7 +27,7 @@ PORT = 8011
 BASE = f"http://localhost:{PORT}"
 SAMPLE = ROOT / "samples" / "recipe"
 SHOTS = ROOT / "tests" / "shots"
-MAKE_TIMEOUT = 8 * 60 * 1000   # a video takes 1-4 minutes on this laptop
+MAKE_TIMEOUT = 12 * 60 * 1000   # a short video takes about a minute here, a long talking one 4-9
 
 results = []
 
@@ -86,7 +86,7 @@ def run(page):
     files = sorted(SAMPLE.glob("*.mp4")) + [SAMPLE / "voice.m4a"]
     page.set_input_files("#files", [str(f) for f in files])
     expect(page.locator("#clips li.clip")).to_have_count(3)
-    check("3 clips listed in order", page.locator("#clips li.clip span").all_inner_texts() == ["01.mp4", "02.mp4", "03.mp4"])
+    check("3 clips listed in order", page.locator("#clips li.clip span:not(.dur)").all_inner_texts() == ["01.mp4", "02.mp4", "03.mp4"])
     check("voice-over recognised", "voice.m4a" in page.locator("#voice").inner_text())
     check("'remember for all future videos' starts unticked", not page.is_checked("#remember"))
     page.screenshot(path=SHOTS / "2-files-chosen.png")
@@ -119,6 +119,9 @@ def run(page):
     print("4. Feedback: bigger captions, remake", flush=True)
     first_job = page.evaluate("jobId")
     size_before = page.evaluate("cur.caption_size")
+    check("the change buttons are tucked behind one button", page.locator("#fbOpen").is_visible()
+          and not page.locator("#fbCard").is_visible())
+    page.click("#fbOpen")
     page.click('.opt[data-k="size"][data-v="1"]')
     check("change is summarised before remaking", "bigger captions" in page.locator("#summary").inner_text())
     page.click("#remake")
@@ -137,7 +140,7 @@ def run(page):
     page.goto(BASE + "/videos")
     page.wait_for_selector(".row")
     check("dashboard lists both versions", page.locator(".row").count() == 2, page.locator(".row").count())
-    check("stats count 2 videos", page.locator("#sTotal").inner_text() == "2")
+    check("a remake isn't counted as a new video", page.locator("#sTotal").inner_text() == "1", page.locator("#sTotal").inner_text())
     check("version chips shown", "Version 2 of 2" in page.locator(".list").inner_text())
     page.wait_for_function("[...document.querySelectorAll('img.thumb')].every(i => i.complete && i.naturalWidth > 0)", timeout=30000)
     check("thumbnails load", True)
@@ -173,6 +176,78 @@ def run(page):
     r = anon.request.get(f"{BASE}/api/jobs/{first_job}")
     check("signed-out request for her video is refused", r.status == 401, r.status)
     anon.close()
+
+    if "--full" in sys.argv:
+        run_tour(page)
+        run_talking(page)
+
+
+def video_facts(page):
+    """[(seconds, width, height)] for every player on the result page."""
+    page.wait_for_function("[...document.querySelectorAll('#players video')].every(v => v.readyState >= 1)", timeout=60000)
+    return page.evaluate("[...document.querySelectorAll('#players video')].map(v => [v.duration, v.videoWidth, v.videoHeight])")
+
+
+def run_tour(page):
+    """Her 11-clip house tour with a voice-over: many clips, one under-60s video."""
+    print("8. House tour: 11 clips + voice-over", flush=True)
+    tour = ROOT / "samples" / "tour"
+    clips = sorted(tour.glob("*.mp4"))
+    page.goto(BASE)
+    page.set_input_files("#files", [str(f) for f in clips] + [str(tour / "voice.m4a")])
+    expect(page.locator("#clips li.clip")).to_have_count(len(clips))
+    check("all 11 tour clips listed in order", page.locator("#clips li.clip span:not(.dur)").all_inner_texts() == [c.name for c in clips])
+    page.click("#go")
+    t0 = time.time()
+    made = wait_for_video(page)
+    check("tour video was made", made, "" if made else page.locator("#failMsg").inner_text().replace("\n", " | "))
+    if not made:
+        return
+    print(f"   (took {time.time() - t0:.0f}s)", flush=True)
+    facts = video_facts(page)
+    check("tour is one video under 60 seconds", len(facts) == 1 and 20 < facts[0][0] < 60, [round(f[0], 1) for f in facts])
+    check("tour is vertical 1080x1920", all((w, h) == (1080, 1920) for _, w, h in facts))
+    notes = page.locator("#notes").inner_text()
+    check("says extra footage was trimmed", "Trimmed" in notes, notes.replace("\n", " | ")[:160])
+    check("tour has titles and 4 platform captions", page.locator("#copy .field.title").count() == 3
+          and page.locator("#platforms .field").count() == 4)
+    report = page.evaluate("fetch(`/api/jobs/${jobId}`).then(r => r.json()).then(j => j.report)")
+    used = [t["clip"] for t in report.get("timeline", [])]
+    check("every tour clip appears in the video", len(used) == len(clips), f"{len(used)} of {len(clips)} clips used")
+    ends = [t["end"] for t in report.get("timeline", [])]
+    check("clip times run in order and end with the voice", ends == sorted(ends) and abs(ends[-1] - report["length"]) < 0.5,
+          f"last clip ends {ends[-1] if ends else '?'}s, video {report['length']}s")
+    page.screenshot(path=SHOTS / "8-tour.png", full_page=True)
+
+
+def run_talking(page):
+    """Her 150s talking-to-camera video, no voice-over: uses the clip's own sound and splits into parts."""
+    print("9. Talking to camera: one long clip, no voice-over", flush=True)
+    clip = ROOT / "samples" / "tips" / "Home Value.mp4"
+    page.goto(BASE)
+    page.set_input_files("#files", [str(clip)])
+    expect(page.locator("#clips li.clip")).to_have_count(1)
+    check("page says it will use the clip's own sound", "sound from your clips" in page.locator("#voice").inner_text())
+    page.once("dialog", lambda d: d.accept())   # only shown when there are several clips; harmless otherwise
+    page.click("#go")
+    t0 = time.time()
+    made = wait_for_video(page)
+    check("talking video was made", made, "" if made else page.locator("#failMsg").inner_text().replace("\n", " | "))
+    if not made:
+        return
+    print(f"   (took {time.time() - t0:.0f}s)", flush=True)
+    facts = video_facts(page)
+    check("long video is split into several parts", len(facts) >= 2, f"{len(facts)} parts")
+    check("every part is under 60 seconds", all(5 < d < 60 for d, _, _ in facts), [round(d, 1) for d, _, _ in facts])
+    check("every part is vertical 1080x1920", all((w, h) == (1080, 1920) for _, w, h in facts))
+    check("parts add up to about the whole clip", 120 < sum(d for d, _, _ in facts) < 155, f"{sum(d for d, _, _ in facts):.0f}s of 150s")
+    notes = page.locator("#notes").inner_text()
+    check("says it was split and used the clip's sound", "split into" in notes and "sound from your clips" in notes,
+          notes.replace("\n", " | ")[:160])
+    check("each part has its own download button", page.locator("#players a[download]").count() == len(facts))
+    report = page.evaluate("fetch(`/api/jobs/${jobId}`).then(r => r.json()).then(j => j.report)")
+    check("report marks it as talking-to-camera", report.get("mode") == "own_audio", report.get("mode"))
+    page.screenshot(path=SHOTS / "9-talking.png", full_page=True)
 
 
 def main():
