@@ -7,6 +7,9 @@ Result = out/<job_id>/final.mp4 (or final_part1.mp4, final_part2.mp4...) + copy.
 """
 import argparse
 import json
+import subprocess
+import re
+import math
 import shutil
 import sys
 import time
@@ -15,9 +18,26 @@ from pathlib import Path
 
 from . import (assemble, captions, denoise, ff, local_copy, music, own_audio, quality, settings, silence,
                transcribe, writer)
-from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, VOICE_LUFS, WIDTH
+from .config import FFMPEG, AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, VOICE_LUFS, WIDTH
 from .errors import JamiError
 from .inputs import find_inputs
+
+
+def loudness_filter(job_dir, src, window):
+    """Two passes: measure the sound, then apply exactly what is needed. One pass lands 1-2 dB under the target."""
+    base = f"loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11"
+    try:
+        p = subprocess.run([FFMPEG, "-hide_banner", "-nostats", *window, "-i", src, "-vn", "-af", base + ":print_format=json",
+                            "-f", "null", "-"], cwd=job_dir, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=300)
+        m = json.loads(re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", p.stderr, re.S).group(0))
+        vals = {k: float(m[k]) for k in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")}
+        if not all(math.isfinite(v) for v in vals.values()):
+            return base   # silence or near-silence: nothing to measure
+        return (f"{base}:measured_I={vals['input_i']}:measured_TP={vals['input_tp']}:measured_LRA={vals['input_lra']}"
+                f":measured_thresh={vals['input_thresh']}:offset={vals['target_offset']}:linear=true")
+    except Exception:
+        return base   # if measuring fails the single pass still works
 
 
 def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=None):
@@ -32,7 +52,7 @@ def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=No
     if voice:
         args += [*window, "-i", voice]
         src = "[1:a]"
-    level = f"{src}loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,aresample={AUDIO_RATE},aformat=channel_layouts=stereo"
+    level = f"{src}{loudness_filter(job_dir, voice or video, window)},aresample={AUDIO_RATE},aformat=channel_layouts=stereo"
     if music_wav:
         args += ["-i", music_wav]
         audio = f"{level}[vo];[vo][{2 if voice else 1}:a]amix=inputs=2:duration=first:normalize=0[a]"
@@ -42,8 +62,8 @@ def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=No
     ff.run([*args, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", FPS,
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-            "-c:a", "aac", "-b:a", "192k", "-ar", AUDIO_RATE, "-shortest", "-movflags", "+faststart",
-            out], cwd=job_dir, what="Final render")
+            "-c:a", "aac", "-b:a", "192k", "-ar", AUDIO_RATE, "-shortest", "-map_metadata", "-1", "-map_chapters", "-1",
+            "-movflags", "+faststart", out], cwd=job_dir, what="Final render")
 
 
 def verify(final):

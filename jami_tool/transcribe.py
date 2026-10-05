@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from . import ff
-from .config import WHISPER_MODEL
+from .config import PROMPTS_DIR, WHISPER_MODEL
 from .errors import JamiError
 
 
@@ -16,6 +16,30 @@ def check_voice(voice):
     if vol.get("max_volume", -91) < -45:
         raise JamiError(f"Audio is silent (peak {vol.get('max_volume')} dB). Check the recording.", voice)
     return info["duration"]
+
+
+PROMPT = "Jami Gordon, Pinnacle Realty. Um, so, uh, I was like, hmm, let me think."   # shows Whisper that fillers are kept
+
+
+def hotwords():
+    """Towns and terms from prompts/vocabulary.txt, so 'Tiffin' isn't heard as 'Tifton'."""
+    try:
+        lines = (PROMPTS_DIR / "vocabulary.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    return ", ".join(l.strip() for l in lines if l.strip() and not l.startswith("#"))[:700] or None
+
+
+def speech_segments(segments):
+    """Drop what Whisper makes up over wind, silence or music: no real speech, and it isn't sure of itself either.
+    Also drops the case where it just repeats the hint text it was given."""
+    for seg in segments:
+        text = seg.text.strip()
+        if seg.no_speech_prob > 0.8 and seg.avg_logprob < -1.0:
+            continue
+        if len(text) > 8 and text.lower().rstrip(".") in PROMPT.lower():
+            continue
+        yield seg
 
 
 def transcribe(voice, job_dir, reuse=None):
@@ -32,10 +56,10 @@ def transcribe(voice, job_dir, reuse=None):
 
     model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
     segments, _ = model.transcribe(str(voice), language="en", word_timestamps=True, vad_filter=False,
-                                 initial_prompt="Jami Gordon, Pinnacle Realty. Um, so, uh, I was like, hmm, let me think.")
+                                   initial_prompt=PROMPT, hotwords=hotwords())
     words = [
         {"word": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
-        for seg in segments for w in (seg.words or []) if w.word.strip()
+        for seg in speech_segments(segments) for w in (seg.words or []) if w.word.strip()
     ]
     # Whisper splits "go-to" / phone numbers into "go" "-to"; glue them back
     glued = []

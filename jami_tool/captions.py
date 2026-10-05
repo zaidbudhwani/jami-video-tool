@@ -12,7 +12,7 @@ def style():
     size, margin = settings.get("caption_size"), int(HEIGHT * settings.get("caption_margin"))
     outline = max(4, round(size / 13))
     return (f"Style: Default,Arial,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
-            f"-1,0,0,0,100,100,0,0,1,{outline},0,2,80,80,{margin},1")
+            f"-1,0,0,0,100,100,0,0,1,{outline},0,2,150,150,{margin},1")
 
 
 def apply_fixes(words):
