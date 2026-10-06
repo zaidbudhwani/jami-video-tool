@@ -1,0 +1,69 @@
+# Video Maker: notes for Claude
+
+This repository is a tool that turns a real estate broker's phone clips into captioned vertical short videos.
+You may be running on the developer's laptop, or on the **client's own computer** helping her install or fix it.
+If the person you are helping is not a developer, use plain words and do the steps for them where you can.
+
+## Installing on a new Windows computer
+
+Everything is scripted. Do not install pieces by hand unless a script fails.
+
+1. If the project folder is not on this computer yet: have them double-click **`Get Video Maker.bat`**
+   (it installs Git and the GitHub tool, signs them in to GitHub in their browser, downloads the project to
+   `%USERPROFILE%\VideoMaker` and runs the installer). If you already have a shell in an empty folder and
+   they are signed in to GitHub: `gh repo clone zaidbudhwani/jami-video-tool VideoMaker`.
+2. In the project folder run the installer:
+   `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1`
+   Add `-Unattended` if you are running it yourself: it then asks no questions and opens no windows.
+   It is safe to run again and never overwrites `.env`, accounts or videos.
+3. Check the result: `venv\Scripts\python check_setup.py` (add `--api` to test the Claude key with one tiny call).
+   Every line says what is fine, what is missing, and the one command that fixes it. Fix the FAIL lines.
+4. Prove it works by making a real video, not just by the checker passing:
+   `venv\Scripts\python -m jami_tool.pipeline <a folder with one or two of her clips> --job-id install-proof`
+   then confirm `out\install-proof\final.mp4` exists.
+
+### What only the person can do (never do these for them)
+
+- **Sign in to GitHub** (their browser, their account).
+- **Put the Claude API key in `.env`.** Open the file in Notepad for them
+  (`notepad .env`) and tell them which line. Never ask them to paste a key into the chat, never read `.env`
+  back to them, never print its contents. To check a key is set without seeing it, use `check_setup.py --api`.
+- **Choose their website password.** Run `venv\Scripts\python manage_users.py add NAME --admin`; it asks for
+  the password with hidden typing. On this computer they can also use **Forgot password?** on the login page.
+
+A Claude or ChatGPT subscription does not include API access. The key comes from console.anthropic.com
+(API Keys > Create Key, with a workspace selected) and is billed per use, roughly 5 to 10 cents a video.
+Without a key the tool still makes videos, with plainer titles and no clip matching.
+
+## Starting it
+
+- `Start Video Maker.bat`: this computer only, opens the browser at http://localhost:8000.
+- `Start Website.bat`: also gives a public `.trycloudflare.com` link for her phone. The link changes on restart.
+- `Install Autostart.bat`: start the website when Windows starts (for a spare computer that stays on).
+- `Update Video Maker.bat`: `git pull` and re-run the installer. Settings, accounts and videos are kept.
+
+## When something is wrong
+
+1. `venv\Scripts\python check_setup.py` first.
+2. A video failed: the website shows a plain message; the technical detail is the last line of
+   `out\failures.jsonl`, and the full log is `out\<job id>.log`.
+3. Read `HANDOVER.md` (running it day to day) and `INSTALL.md` (install details and what is untested).
+
+Known sharp edges:
+- Install packages only with `pip install --no-deps -r requirements.lock.txt` then
+  `pip install --no-deps -r requirements-nodeps.txt`. Letting pip resolve dependencies pulls in
+  `opencv-python`, which breaks the `opencv-contrib-python` that mediapipe needs.
+- Do not `pip install deepfilternet`: it downgrades numpy. Noise removal uses `assets\tools\deep-filter.exe`.
+- ffmpeg from winget is not on PATH until a new window opens; `jami_tool/config.py` finds it anyway.
+- Windows only. The launchers and the noise remover are Windows builds.
+
+## If you change code
+
+- Test for real before saying it works: `venv\Scripts\python tests\e2e_site.py` (3 minutes, starts its own
+  copy of the site with throwaway data), `--full` for the tour and talking-video runs, `--ai` for the Claude
+  features (uses the real key, about 5 cents).
+- Her style is raw: no transitions, zooms or effects. Problems should be fixed where possible and otherwise
+  shown as a plain warning; a warning must never stop a video.
+- Never commit `.env`, `users.json`, `secret.key`, `yt/`, videos or anything in `out/`. The repository must
+  stay private: `prompts/examples.md` holds the client's real writing.
+- Every password field gets the hold-to-peek eye button (see `web/login.html`).
