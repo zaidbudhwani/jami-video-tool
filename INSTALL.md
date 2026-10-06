@@ -12,6 +12,27 @@ Plan on 30 to 60 minutes, mostly waiting for downloads. You need to be at the co
 
 An older computer works. It is just slower: a video that takes 2 minutes on a newer laptop may take 5 to 10.
 
+## The quick way: one file
+
+Send her **Get Video Maker.bat** (email it, or put it in the shared Drive). She saves it to her Desktop and
+double-clicks it. It does everything on this page:
+
+1. Installs Git and the GitHub tool.
+2. Signs her in to GitHub in her own browser.
+3. Downloads the project to a `VideoMaker` folder in her user folder.
+4. Runs the installer and puts **Video Maker** on her Desktop.
+
+Double-clicking it again later updates to the latest version.
+
+**Before she runs it,** her GitHub account has to be invited to the private repository (Zaid: the
+repository's Settings > Collaborators page, or ask Claude to send the invitation). She accepts the
+invitation email first. A free GitHub account is enough.
+
+She still does three things herself, because they are hers: sign in to GitHub, paste her Claude API key
+into the settings file when Notepad opens, and choose her website password.
+
+The rest of this page is what that file does, for doing it by hand or fixing a step.
+
 ## 1. Get the project onto the computer
 
 **From GitHub (private repository):**
@@ -84,12 +105,14 @@ Make one short video with two or three clips. If it works, she is set.
 
 ## Getting updates later
 
-If it came from GitHub: open PowerShell in the folder and run `git pull`, then double-click
-**Install Video Maker.bat** again in case packages changed. Her settings, accounts and videos are kept.
+Double-click **Update Video Maker.bat** in the folder, or **Get Video Maker.bat** again. It gets the latest
+version and re-checks the install. Her settings, accounts and videos are kept.
 
 ## What has and hasn't been tested
 
-Tested: the installer run in a fresh copy of the project on the laptop it was built on (new packages,
-models and settings from nothing). **Not tested:** a computer that has never had Python or ffmpeg, an
+Tested: **Get Video Maker.bat** run from nothing on the laptop it was built on. It downloaded the project
+from GitHub, installed packages, models and settings, and passed the checker; a second run updated cleanly;
+and a freshly installed copy made a real video. The GitHub sign-in step itself was not exercised, because
+that laptop was already signed in. **Not tested:** a computer that has never had Python or ffmpeg, an
 older or slower computer, or any computer other than Zaid's. Do the first real install on a teammate's
 Windows laptop before Jami's.
