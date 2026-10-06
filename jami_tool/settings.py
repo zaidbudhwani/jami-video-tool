@@ -26,6 +26,7 @@ DEFAULTS = {
     "skip_dead_start": True,     # voice-over mode: skip a shaky/black start before each clip settles
     "match_clips": True,         # voice-over mode: Claude looks at frames and times each clip to her words
     "auto_order": True,          # move a clip to where she talks about it when Claude is confident
+    "match_twice": False,        # opt-in: Claude scores the clips twice and the two are averaged (steadier, twice the cost)
     "stabilize": True,           # shaky clip: use a steadier part of the same clip
     "framing": "auto",           # auto (face-centred crop, else bars) | fill (centre crop) | fit (bars)
     "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
@@ -49,6 +50,7 @@ def clamp(s):
         s[k] = min(hi, max(lo, float(s[k])))
     s["caption_size"] = int(s["caption_size"])
     s["denoise"] = s["denoise"] is True   # only a real yes: the text "false" must not turn it on
+    s["match_twice"] = s["match_twice"] is True   # same: it costs money, so only a real yes
     if s["framing"] not in ("auto", "fill", "fit"):
         s["framing"] = "auto"
     return s

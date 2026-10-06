@@ -1,7 +1,7 @@
 """Match clips to what she says (Claude vision), voice-over mode.
 
-Her clip order never changes. The only thing that moves is WHEN each cut lands in the
-voice-over, so the deck is on screen while she says "I love the large deck".
+It decides WHEN each cut lands in the voice-over, so the deck is on screen while she says
+"I love the large deck", and (auto_order) moves a clip that plainly belongs at another moment.
 
 Claude sees still frames (labelled "Shot 1, frame 2", never filenames) plus the numbered
 phrases of her voice-over, and scores every frame against every phrase. A small search
@@ -34,6 +34,7 @@ MAX_FRAMES = 80              # keeps one request around 10 cents at most
 GATE_GAIN, GATE_SECONDS = 1.10, 2.0   # use the matched plan only if clearly better than the even one
 ANCHOR = 8                   # a clip "belongs" to a phrase when a frame scores at least this
 REORDER_GAIN = 1.05          # move clips only if the new order beats hers by this much
+MAX_MOVES, MOVE_GAIN = 3, 5.0   # move at most this many clips, each only if it adds this much relevance
 
 PROMPT = """Above are frames from {n} short phone video shots, in the order they will be played, and below are the
 numbered phrases of the voice-over that will play over them.
@@ -153,6 +154,26 @@ def ask_claude(frames, per_clip, phr):
 
 # ---------- choosing the cuts ----------
 
+def ask_claude_times(passes, frames, per_clip, phr):
+    """Score the clips `passes` times at once and average. One failed pass is fine; all failing raises."""
+    if passes <= 1:
+        return ask_claude(frames, per_clip, phr) + (1,)
+
+    def one(_):
+        try:
+            return ask_claude(frames, per_clip, phr)
+        except Exception as e:
+            return e
+    with ThreadPoolExecutor(passes) as ex:
+        got = list(ex.map(one, range(passes)))
+    good = [g for g in got if not isinstance(g, Exception)]
+    if not good:
+        raise got[0]
+    scores = [np.mean([np.array(g[0][k], dtype=float) for g in good], axis=0).tolist() for k in range(len(per_clip))]
+    usage = {k: round(sum(g[1][k] for g in good), 4) for k in ("input_tokens", "output_tokens", "cost_usd")}
+    return scores, usage, len(good)
+
+
 def cut_points(words, phr, total):
     """Where a cut may land and what it costs: free between sentences, dearer mid-phrase."""
     cands = {round(w["start"], 2): CUT_COST["word"] for w in words[1:]}
@@ -233,18 +254,63 @@ def wrong_spot(slots, means, S, phr, names):
     return out[:2]
 
 
-def better_order(S, phr, total):
-    """Her order, with clips that clearly show something she says moved to that moment.
+def better_order(S, phr, total, score_of, base):
+    """Her order, with clips that clearly show something she says moved to where the plan grades best.
 
-    A clip with a strong match is anchored to the start of its best phrase; a clip with no
-    strong match keeps its place in line. Sorting by those times gives the new order.
+    One clip at a time: try a strongly matched clip in every position, keep the single move that
+    helps most, repeat. score_of(order) grades a whole plan (or None if no plan fits), so a move is
+    judged by the finished video, not by one frame's score. Scores from Claude wobble a point or two
+    between runs; this search gives the same answer anyway.
     """
-    n, keys = len(S), []
-    for i, s in enumerate(S):
-        best = s.max(axis=0)
-        j = int(best.argmax())
-        keys.append(phr[j]["start"] if best[j] >= ANCHOR else (i + 0.5) / n * total)
-    return sorted(range(n), key=lambda i: (keys[i], i))
+    n = len(S)
+    cur, cur_tot, moved = list(range(n)), base, set()
+    strong = [i for i in range(n) if S[i].max() >= ANCHOR]
+    for _ in range(MAX_MOVES):
+        best = None
+        for i in strong:
+            if i in moved:
+                continue
+            rest = [c for c in cur if c != i]
+            for pos in range(n):
+                o = rest[:pos] + [i] + rest[pos:]
+                tot = None if o == cur else score_of(o)
+                if tot is not None and (best is None or tot > best[0]):
+                    best = (tot, o, i)
+        if best is None or best[0] < cur_tot + MOVE_GAIN:
+            break
+        cur_tot, cur = best[0], best[1]
+        moved.add(best[2])
+    # Also try moving every strongly matched clip to its phrase at once: sometimes better, sometimes much worse
+    keys = []
+    for i in range(n):
+        best_per_phrase = S[i].max(axis=0)
+        j = int(best_per_phrase.argmax())
+        keys.append(phr[j]["start"] if best_per_phrase[j] >= ANCHOR else (i + 0.5) / n * total)
+    whole = sorted(range(n), key=lambda i: (keys[i], i))
+    if whole != cur and (score_of(whole) or 0.0) > cur_tot:
+        cur = whole
+    return cur
+
+
+def now_on_its_words(S, phr, before, after, order):
+    """Clips that play over the phrase they show in the new plan but didn't in her order.
+
+    Says which clips the move was FOR: pushing one clip back is often how another reaches its words.
+    """
+    def spans(slots, clips):
+        out, a = {}, 0.0
+        for c, length in zip(clips, slots):
+            out[c] = (a, a + length)
+            a += length
+        return out
+    old, new, hits = spans(before, range(len(S))), spans(after, order), []
+    for i in range(len(S)):
+        best_per_phrase = S[i].max(axis=0)
+        j = int(best_per_phrase.argmax())
+        on = lambda span: span[0] < phr[j]["end"] and span[1] > phr[j]["start"]
+        if best_per_phrase[j] >= ANCHOR and on(new[i]) and not on(old[i]):
+            hits.append(i)
+    return hits
 
 
 def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
@@ -262,12 +328,14 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
         mdir = Path(job_dir) / "match"
         mdir.mkdir(exist_ok=True)
         key = cache_key(checked, per_clip, phr)
+        passes, done = (2 if settings.get("match_twice") else 1), 1
 
         cached = None
         for src in ([Path(reuse) / "match" / "scores.json"] if reuse else []):
             try:
                 data = json.loads(src.read_text(encoding="utf-8"))
-                cached = data["scores"] if data.get("key") == key else None
+                cached = data["scores"] if data.get("key") == key and data.get("passes", 1) >= passes else None
+                done = data.get("passes", 1)
             except (OSError, ValueError, KeyError):
                 cached = None
         if cached:
@@ -275,8 +343,9 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
             info["cached"] = True
         else:
             frames = extract_frames(checked, per_clip, mdir / "frames")
-            scores, usage = ask_claude(frames, per_clip, phr)
-        (mdir / "scores.json").write_text(json.dumps({"key": key, "phrases": [p["text"] for p in phr],
+            scores, usage, done = ask_claude_times(passes, frames, per_clip, phr)
+        info["passes"] = done
+        (mdir / "scores.json").write_text(json.dumps({"key": key, "passes": done, "phrases": [p["text"] for p in phr],
                                                       "frame_times": per_clip, "scores": scores}), encoding="utf-8")
         info.update(usage)
 
@@ -294,22 +363,30 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
         m_tot, m_good, m_means = grade(slots, S, per_clip, grid, phrase_of)
         info.update(score_matched=round(m_tot, 1), matched_seconds=round(m_good, 1))
 
-        # Fix her order when a clip plainly belongs elsewhere (the "wrong spot" case), if it grades better
-        order = better_order(S, phr, target_len) if settings.get("auto_order") else list(range(len(S)))
-        if order != list(range(len(S))):
+        def arranged(order):
             S2, pc2, us2 = [S[i] for i in order], [per_clip[i] for i in order], [usable[i] for i in order]
-            slots2 = solve(S2, pc2, [min(u, cap) for u in us2], words, phr, target_len, grid, phrase_of) \
-                or solve(S2, pc2, us2, words, phr, target_len, grid, phrase_of)
-            if slots2:
-                r_tot, r_good, r_means = grade(slots2, S2, pc2, grid, phrase_of)
-                info["score_reordered"] = round(r_tot, 1)
-                if r_tot >= m_tot * REORDER_GAIN:
-                    moved = [f"Moved {names[i]} to where you talk about it" for pos, i in enumerate(order) if i != pos
-                             and S[i].max() >= ANCHOR and pos < i]   # moving one clip earlier shifts the rest back
-                    info.update(used=True, order=order, moved=moved or ["Reordered clips to match what you say"],
-                                matched_seconds=round(r_good, 1), seconds=round(time.time() - t0, 1))
-                    return [round(s, 3) for s in slots2], info, wrong_spot(slots2, r_means, S2, phr,
-                                                                             [names[i] for i in order])
+            sl = (solve(S2, pc2, [min(u, cap) for u in us2], words, phr, target_len, grid, phrase_of)
+                  or solve(S2, pc2, us2, words, phr, target_len, grid, phrase_of))
+            return (S2, pc2, sl) if sl else None
+
+        def score_of(order):
+            got = arranged(order)
+            return grade(got[2], got[0], got[1], grid, phrase_of)[0] if got else None
+
+        # Fix her order when a clip plainly belongs elsewhere (the "wrong spot" case), if it grades better
+        order = better_order(S, phr, target_len, score_of, m_tot) if settings.get("auto_order") else list(range(len(S)))
+        got = arranged(order) if order != list(range(len(S))) else None
+        if got:
+            S2, pc2, slots2 = got
+            r_tot, r_good, r_means = grade(slots2, S2, pc2, grid, phrase_of)
+            info["score_reordered"] = round(r_tot, 1)
+            if r_tot >= m_tot * REORDER_GAIN:
+                info.update(used=True, order=order, moved=[f"Moved {names[i]} to where you talk about it"
+                                                     for i in now_on_its_words(S, phr, slots, slots2, order)]
+                            or ["Reordered clips to match what you say"],
+                            matched_seconds=round(r_good, 1), seconds=round(time.time() - t0, 1))
+                return [round(s, 3) for s in slots2], info, wrong_spot(slots2, r_means, S2, phr,
+                                                                         [names[i] for i in order])
         if even:
             e_tot, e_good, e_means = grade(even, S, per_clip, grid, phrase_of)
             info.update(score_even=round(e_tot, 1), even_matched_seconds=round(e_good, 1))

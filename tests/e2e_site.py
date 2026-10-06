@@ -235,6 +235,27 @@ def run_ai_tour(page):
     print("   title 1:", copy.get("titles", ["?"])[0], flush=True)
     page.screenshot(path=SHOTS / "ai-tour.png", full_page=True)
 
+    # The opt-in "double-check": Claude scores the clips twice and the two are averaged
+    print("AI run: remake with the clip matching double-checked", flush=True)
+    check("first video scored the clips once", cm.get("passes") == 1, cm.get("passes"))
+    page.click("#fbOpen")
+    check("double-check is offered and off by default", "Double-check" in page.locator("#twiceToggle").inner_text())
+    page.click("#twiceToggle")
+    check("the summary says what will change", "double-check clip matching" in page.locator("#summary").inner_text())
+    page.click("#remake")
+    page.wait_for_function("() => !document.getElementById('working').classList.contains('hidden')", timeout=15000)
+    remade = wait_for_video(page)
+    check("double-checked remake finished", remade, "" if remade else page.locator("#failMsg").inner_text())
+    if remade:
+        r2 = page.evaluate("fetch(`/api/jobs/${jobId}`).then(r => r.json()).then(j => j.report)")
+        cm2 = r2.get("clip_match") or {}
+        check("the remake scored the clips twice", cm2.get("passes") == 2 and (cm2.get("cost_usd") or 0) > 0,
+              f"passes {cm2.get('passes')}, cost ${cm2.get('cost_usd')}")
+        check("every clip still appears exactly once after the remake",
+              sorted(t["clip"] for t in r2.get("timeline", [])) == [c.name for c in clips])
+        page.click("#fbOpen")
+        check("the button now offers to switch it back", "once" in page.locator("#twiceToggle").inner_text())
+
 
 def video_facts(page):
     """[(seconds, width, height)] for every player on the result page."""

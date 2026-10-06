@@ -234,9 +234,18 @@ mounted at `/data`). Set environment variables `ADMIN_USER`, `ADMIN_PASSWORD`, `
 
 Voice-over mode, on by default (`match_clips`). Claude looks at a few still frames from the start of
 each clip and at the phrases of her voice-over, and the tool times each cut so the footage matches what
-she is saying. Her clip order never changes. About 5 cents and 30 seconds for an 11-clip tour; remakes
-reuse the scores for free. It only replaces the even split when clearly better, and with no API key or
-any error the even split is used. It also warns when a clip looks out of order.
+she is saying. About 8 cents and a minute for an 11-clip tour; remakes reuse the scores for free. It
+only replaces the even split when clearly better, and with no API key or any error the even split is used.
+
+When a clip plainly belongs at another moment (`auto_order`, on by default) it is moved there: the tool
+tries each strongly matched clip in every position, one clip at a time, and keeps a move only if the
+whole plan grades at least 5% better. Anything it doesn't move but still looks out of place gets a
+plain "heads up" on the page. Claude's scores wobble a point or two from run to run; judging moves by
+the whole plan instead of one frame's score is what keeps the result the same between runs.
+
+`match_twice` (off by default; "Double-check the clip matching" on the website) has Claude score the
+clips twice at the same time and averages the two. It doubles the matching cost (about 8 cents more on
+a long tour) and is only worth it if a video keeps coming out differently between remakes.
 NOTE: this sends still frames of her footage to Anthropic (the original brief said transcript only).
 Zaid decided on 2 Oct 2026 to have it on by default. Filenames are never sent.
 

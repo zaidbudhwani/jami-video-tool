@@ -39,7 +39,7 @@ venv\Scripts\python check_setup.py --api    # also tests the Claude key with one
   Use `git archive --format=zip -o jami-tool.zip HEAD` instead (it only includes what is committed).
 
 ## What the AI costs
-About 2 to 7 cents per video (titles and captions about 2 cents; matching clips to her words about 5 cents on a long tour). Remakes reuse
+About 2 to 10 cents per video (titles and captions about 2 cents; matching clips to her words about 8 cents on a long tour, twice that if she turns on "Double-check the clip matching"). Remakes reuse
 earlier results for free. Speech-to-text runs on the computer, free. A video takes about 2 to 4 minutes (talking videos longer).
 
 ## Looking after it

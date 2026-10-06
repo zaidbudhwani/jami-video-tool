@@ -246,6 +246,7 @@
       <div class="fb-group" id="matchGroup"><div class="label">Clip timing</div><div class="opts">
         <button class="opt" data-k="clips" data-v="1" id="matchToggle">Share time by clip length</button>
         <button class="opt" data-k="order" data-v="1" id="orderToggle">Keep my clip order</button>
+        <button class="opt" data-k="twice" data-v="1" id="twiceToggle">Double-check the clip matching</button>
         <button class="opt" data-k="steady" data-v="1" id="steadyToggle">Use each clip from its start</button>
       </div></div>
 
@@ -679,6 +680,7 @@ const NAMES = {
   pause: v => v < 0 ? "cut more pauses" : "keep more pauses",
   fillers: () => cur.remove_fillers === false ? "cut ums" : "keep ums",
   order: () => cur.auto_order === false ? "fix clip order for me" : "keep my clip order",
+  twice: () => cur.match_twice ? "check clip matching once" : "double-check clip matching",
   steady: () => cur.stabilize === false ? "pick the steadiest part of shaky clips" : "use each clip from its start",
   clips: () => cur.match_clips === false ? "match clips to my words" : "share time by clip length",
   starts: () => cur.skip_dead_start === false ? "skip shaky starts" : "keep clip starts",
@@ -719,6 +721,7 @@ function changes() {
   if (pick.fillers) c.remove_fillers = cur.remove_fillers === false;
   if (pick.clips) c.match_clips = cur.match_clips === false;
   if (pick.order) c.auto_order = cur.auto_order === false;
+  if (pick.twice) c.match_twice = !cur.match_twice;
   if (pick.steady) c.stabilize = cur.stabilize === false;
   if (pick.starts) c.skip_dead_start = cur.skip_dead_start === false;
   if (pick.noise) c.denoise = !cur.denoise;
@@ -774,7 +777,7 @@ $("byHand").oninput = syncSend;
 function resetFeedback(report) {
   $("fbCard").classList.add("hidden"); $("fbOpen").classList.remove("hidden");   // the posting kit comes first; changes are one tap away
   $("byHand").value = "";
-  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.3, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, stabilize: true, denoise: false, music_db: -22, framing: "auto" }, report.settings);
+  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.3, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, match_twice: false, stabilize: true, denoise: false, music_db: -22, framing: "auto" }, report.settings);
   // asked for but it didn't happen (program missing or failed): the video has its original sound
   if (report.denoised === false) cur.denoise = false;
   pick = {};
@@ -785,6 +788,8 @@ function resetFeedback(report) {
   $("matchToggle").classList.toggle("hidden", !report.clip_match);
   $("orderToggle").classList.toggle("hidden", !report.clip_match);
   $("orderToggle").textContent = cur.auto_order === false ? "Fix my clip order for me" : "Keep my clip order";
+  $("twiceToggle").classList.toggle("hidden", !report.clip_match || cur.match_clips === false);
+  $("twiceToggle").textContent = cur.match_twice ? "Check the clip matching once (cheaper)" : "Double-check the clip matching (steadier, about 8 cents more)";
   $("steadyToggle").textContent = cur.stabilize === false ? "Pick the steadiest part of shaky clips" : "Use each clip from its start";
   $("startToggle").textContent = cur.skip_dead_start === false ? "Skip shaky starts" : "Keep the start of each clip";
   // voice-over mode only, and only when a start was skipped (or she already turned skipping off)
