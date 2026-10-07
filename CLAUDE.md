@@ -38,7 +38,8 @@ Without a key the tool still makes videos, with plainer titles and no clip match
 ## Starting it
 
 - `Start Video Maker.bat`: this computer only, opens the browser at http://localhost:8000.
-- `Start Website.bat`: also gives a public `.trycloudflare.com` link for her phone. The link changes on restart.
+- `Start Website.bat`: also gives a public `.trycloudflare.com` link for her phone. It restarts the website and the tunnel by itself after a crash or Wi-Fi drop (new link each tunnel restart) and logs to `out\server.log`.
+- `Schedule Backup.bat`: weekly Windows backup task for `maintain.py backup` (type 2 to remove it).
 - `Install Autostart.bat`: start the website when Windows starts (for a spare computer that stays on).
 - `Update Video Maker.bat`: `git pull` and re-run the installer. Settings, accounts and videos are kept.
 
@@ -62,6 +63,7 @@ Known sharp edges:
 - Test for real before saying it works: `venv\Scripts\python tests\e2e_site.py` (3 minutes, starts its own
   copy of the site with throwaway data), `--full` for the tour and talking-video runs, `--ai` for the Claude
   features (uses the real key, about 5 cents).
+- Never add AI-generated footage, voice or images; re-check YouTube/TikTok/Meta AI-label rules first.
 - Her style is raw: no transitions, zooms or effects. Problems should be fixed where possible and otherwise
   shown as a plain warning; a warning must never stop a video.
 - Never commit `.env`, `users.json`, `secret.key`, `yt/`, videos or anything in `out/`. The repository must

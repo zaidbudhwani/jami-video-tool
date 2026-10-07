@@ -37,3 +37,18 @@ On a computer, tap **Download video.**
 ## Stuck?
 
 Text Zaid at ______________. Tell him roughly what you did and what you saw.
+
+## If the link stops working
+
+The Video Maker lives on Zaid's computer, so it only works while that computer is on, plugged in, awake and has its window open.
+If the page won't open or says it can't reach the Video Maker, text Zaid: it is almost always the computer, not you, and your clips are safe.
+After the computer restarts or its Wi-Fi drops you may get a **new link**: use the newest one he sends.
+
+---
+
+## For Zaid: start of day (before Jami uses it, and before a demo)
+
+1. Laptop **plugged in**, **lid open** (or Windows' lid action set to *Do nothing*).
+2. Double-click **Start Website.bat**; wait for the banner with the link.
+3. On a phone using **cellular** (Wi-Fi off), open the link, sign in and upload **one 150 MB clip**.
+4. Send Jami the link. Once a month do the 10-minute check in HANDOVER.md.

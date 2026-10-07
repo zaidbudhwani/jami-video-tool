@@ -1,0 +1,8 @@
+# Jami's contact details. The tool uses this only to CHECK what she says in a video
+# (it tells her if a phone number or website she says is different from the one below).
+# It never posts or sends anything.
+#
+# Zaid: please fill in the website line below with her real website, then keep it as "# website: www.example.com".
+# (Her YouTube titles show www.JamiGordon.Com but confirm it with her first.)
+phone: 319-540-2744
+# website:

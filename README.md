@@ -219,7 +219,7 @@ transcript, so it's quicker). "Use these settings for all my future videos" save
 **Accounts.** On the shared link everyone signs in with their own username and password and gets their own
 videos and saved caption/pause/music choices. Add people: `venv\Scripts\python manage_users.py add jami`
 (add `--admin` for yourself), or from the **Admin** page. The old `APP_PASSWORD` becomes the login for user `jami`.
-Running on your own computer with Start Video Maker.bat still needs no login.
+Running on your own computer with Start Video Maker.bat also asks for the sign-in once any account exists.
 
 **Typed feedback is applied.** Whatever someone types in "Anything else?" is read by Claude, turned into the matching
 settings (caption size/position, pauses, music, framing, word fixes...) and the video is remade. Anything no setting can
@@ -273,7 +273,8 @@ Set `HELP_CONTACT=` in `.env` (for example `Text Zaid at ...`) to show "Need hel
 - **Uploads** go up in small pieces (8 MB), so they stay under Cloudflare's 100 MB request limit, survive a dropped connection and
   resume where they stopped. The server also checks file types and the voice-over length before any video work starts.
   iPhone Voice Memos (.m4a, .qta), WhatsApp/Android voice notes (.opus, .ogg, .amr) and .3gp/.webm/.mkv/.avi clips are accepted.
-- **Sleep.** While the site is running, the computer is asked not to go to sleep (closing the lid still does).
+- **Sleep.** While the site is running, the computer is asked not to go to sleep (closing the lid still does: keep the lid open, or set Windows' lid action to *Do nothing*; `check_setup.py` warns about it).
+- **Restarts and logs.** `Start Website.bat` starts the website and the tunnel again by itself after a crash or a Wi-Fi drop (the tunnel then gets a new link, shown in the window and in `current-link.txt`), writes the website's messages to `out\server.log`, and stops leftover video jobs when it starts. `Schedule Backup.bat` makes a weekly backup.
 - **If the site restarts during a video,** Jami sees "The Video Maker was restarted" with a Make it again button that reuses her saved files.
 
 ## Testing the website (Playwright)
@@ -306,3 +307,6 @@ Double-click **Install Video Maker.bat** on a Windows 10/11 computer: it install
 packages at the tested versions and the model files, makes the settings file and a sign-in, then runs
 `check_setup.py`. Safe to run again. Step-by-step guide, requirements and what has and hasn't been
 tested: `INSTALL.md`.
+
+## Rule: no AI-generated media
+Never add AI-generated footage, voice or images to this tool; her videos are her real clips and her real voice. Before any change that could, re-check the YouTube, TikTok and Meta AI-label rules first.

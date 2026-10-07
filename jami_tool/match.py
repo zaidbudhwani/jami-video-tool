@@ -13,6 +13,7 @@ clearly better all fall back to the even plan from assemble.plan_slots.
 import base64
 import hashlib
 import json
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -346,6 +347,7 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
             scores, usage, done = ask_claude_times(passes, frames, per_clip, phr)
         info["passes"] = done
         (mdir / "scores.json").write_text(json.dumps({"key": key, "passes": done, "phrases": [p["text"] for p in phr],
+                                                      "phrase_times": [[round(p["start"], 2), round(p["end"], 2)] for p in phr],
                                                       "frame_times": per_clip, "scores": scores}), encoding="utf-8")
         info.update(usage)
 
@@ -396,4 +398,77 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
         info.update(used=True, seconds=round(time.time() - t0, 1))
         return [round(s, 3) for s in slots], info, wrong_spot(slots, m_means, S, phr, names)
     except Exception as e:  # API errors, timeouts, refusals, bad JSON, ffmpeg: the even plan still makes the video
-        return None, {**info, "reason": f"{type(e).__name__}: {str(e)[:200]}", "seconds": round(time.time() - t0, 1)}, []
+        # Only a real AI failure (key, credit, busy, network) is told to Jami: "no API key" and "no plan fits" are not
+        print(f"  clip matching didn't work ({type(e).__name__}: {str(e)[:200]})")
+        return None, {**info, "reason": f"{type(e).__name__}: {str(e)[:200]}", **({"ai_error": ai.explain(e, "match")} if ai.is_ai_error(e) else {}),
+                      "seconds": round(time.time() - t0, 1)}, []
+
+
+# ---------- "she says it, no clip shows it" ----------
+
+NOT_SHOWN_BELOW = 4          # the best any frame of any clip scores for a phrase (0-10); 5 = neutral
+NOT_SHOWN_SECONDS = 2.0      # and she must dwell on it this long
+FILLER_PHRASE = re.compile(
+    r"\b(hi|hey|hello|welcome|subscribe|follow|like and|comment|link in|call me|call us|text me|reach out|dm me|"
+    r"give me a call|contact me|thanks for|thank you|see you|stay tuned|let me know|questions|call jami|schedule|"
+    r"book a|your tour|a showing|phone|email|website|link)\b|\d{3}[-. ]\d{3,4}", re.I)
+ABSTRACT = re.compile(r"\b(potential|opportunity|dream|imagine|your own|make this|make it|don'?t miss|won'?t last|appreciate|"
+                      r"priced|price|offered|listed|perfect|great|love|enjoy|ready for|come inside|welcome)\b|[$]", re.I)
+LEAD_IN = re.compile(r"^(and|so|but|then|also|now|well|okay|ok|plus|there'?s|there is|there are|you'?ll find|you will find|"
+                     r"you can see|you'?ll see|you can|we also have|we have|we've got|it also has|it has|it'?s got|this has|"
+                     r"this (home|house|property) (also )?(has|includes|features|offers)|the (home|house) (also )?(has|includes)|"
+                     r"also|has|have|with|features|featuring|includes|including|check out|"
+                     r"look at|here'?s|here is|come see|sometimes|"
+                     r"(i|we) (also |then |really )?(add|use|put|have|love|like|include|top|mix|stir|blend|show|got)"
+                     r"( in)?( some)?)\b[ ,]*", re.I)
+STOP_TAIL = {"and", "but", "so", "that", "which", "where", "when", "because", "with", "is", "are", "was", "has", "have",
+             "to", "for", "in", "on", "at", "of", "or", "if", "as", "you", "i", "we", "they", "it", "overlooking", "right", "here", "there", "now", "just", "also"}
+
+
+def idea_for(text):
+    """One plain suggestion of what to film, from her own words: 'A short clip of the attached garage'."""
+    t = re.sub(r"\s+", " ", text.strip().strip(".,!?;:\"'"))
+    low, peeled = t.lower(), False
+    for _ in range(4):   # peel "and there's", "you'll find" style lead-ins
+        stripped = LEAD_IN.sub("", low).strip()
+        if stripped == low:
+            break
+        low, peeled = stripped, True
+    m = re.search(r"(?:the|a|an|our|this|that|these|those|your|new|brand new|large|big|huge) ", low)
+    chunk = low[m.start():] if m else low
+    words = []
+    for w in chunk.split():
+        if words and w.strip(",.;:") in STOP_TAIL:
+            break
+        words.append(w)
+        if w.endswith((",", ";", ":")) or len(words) >= 5:
+            break
+    chunk = " ".join(words).strip(" ,.;:")
+    if not chunk or not (m or peeled) or len(chunk.split()) < (2 if m else 1):
+        return f"A short clip that shows \"{' '.join(t.split()[:8])}\""
+    return f"A short clip of {chunk}"
+
+
+def not_shown(scores, phrase_times, texts, limit=3):
+    """Phrases she dwells on that no frame of any clip comes near showing.
+
+    scores[clip][frame] = list of 0-10 per phrase. Returns [{'at', 'said', 'idea'}], at most `limit`, in time order.
+    """
+    if not scores or not texts or len(phrase_times) != len(texts):
+        return []
+    best = np.full(len(texts), -1.0)
+    for clip in scores:
+        for row in clip:
+            if row is None or len(row) != len(texts):
+                continue
+            best = np.maximum(best, np.array(row, dtype=float))
+    found = []
+    for j, (t0, t1) in enumerate(phrase_times):
+        text = texts[j].strip()
+        if best[j] < 0 or best[j] >= NOT_SHOWN_BELOW or t1 - t0 < NOT_SHOWN_SECONDS:
+            continue
+        if len(text.split()) < 3 or FILLER_PHRASE.search(text) or ABSTRACT.search(text):
+            continue
+        found.append((best[j], -(t1 - t0), {"at": round(t0, 1), "said": text.rstrip(",;: "), "idea": idea_for(text)}))
+    found.sort(key=lambda f: (f[0], f[1]))
+    return sorted((f[2] for f in found[:limit]), key=lambda d: d["at"])

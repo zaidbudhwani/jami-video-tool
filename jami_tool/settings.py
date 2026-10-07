@@ -19,7 +19,7 @@ def prefs_path(path=None):
 DEFAULTS = {
     "captions_on": True,
     "caption_size": 78,          # font size on a 1080x1920 frame
-    "caption_margin": 0.30,      # distance of captions from the bottom, as a share of height
+    "caption_margin": 0.36,      # distance of captions from the bottom, as a share of height (clear of the Shorts/Reels buttons and title)
     "caption_fixes": {},         # {"Jamie": "Jami"}: whole-word replacements
     "pause_gap": 0.7,            # pauses longer than this are cut
     "remove_fillers": True,      # cut "um", "uh"... using Whisper word timings
@@ -43,7 +43,7 @@ FORMAT_KEYS = ("auto", "house_tour", "recipe", "tips", "market_update", "qa")
 # Guard rails so a button can't break the brief's rules
 LIMITS = {
     "caption_size": (54, 110),
-    "caption_margin": (0.21, 0.60),   # never inside the bottom 20%
+    "caption_margin": (0.33, 0.60),   # never inside the bottom 20%, and clear of the platform title/button area
     "pause_gap": (0.4, 1.5),
     "music_db": (-32.0, -14.0),
 }

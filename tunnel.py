@@ -1,7 +1,8 @@
 """Runs the Cloudflare tunnel and catches the new address, so there is no hunting through the window for it.
 
 When the link appears it is shown in a big banner, saved to current-link.txt and copied to the clipboard.
-(A free tunnel gets a NEW address every time it starts. A permanent one needs a domain: see HANDOVER.md.)
+(A free tunnel gets a NEW address every time it starts, also when Start Website.bat restarts it after a Wi-Fi drop.
+A permanent one needs a domain: see HANDOVER.md.)
 """
 import os
 import re
@@ -36,14 +37,14 @@ def announce(url):
     except Exception:
         pass
     bar = "=" * 64
-    print(f"\n{bar}\n   JAMI'S LINK:  {url}{copied}\n   Also saved in current-link.txt\n   It changes every time this window is started.\n{bar}\n", flush=True)
+    print(f"\n{bar}\n   JAMI'S LINK:  {url}{copied}\n   Also saved in current-link.txt\n   If the connection drops it is made again with a new link.\n{bar}\n", flush=True)
 
 
 def main():
     cmd = tunnel_command()
     if not cmd:
         print("The tunnel program isn't installed. Install it once with:  winget install Cloudflare.cloudflared", file=sys.stderr)
-        return 1
+        return 42   # "not installed": Start Website.bat stops here instead of trying again forever
     seen = False
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     try:
@@ -57,7 +58,7 @@ def main():
                 print(line.rstrip(), flush=True)   # connection trouble is worth seeing; the routine chatter is not
     except KeyboardInterrupt:
         proc.terminate()
-    return proc.wait()
+    return 1 if proc.wait() else 0   # never 42 by accident
 
 
 if __name__ == "__main__":

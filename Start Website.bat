@@ -1,4 +1,8 @@
 @echo off
+rem Starts the Video Maker website and the tunnel that gives it a web address for her phone.
+rem If the website or the tunnel stops (a crash, or the Wi-Fi dropping) each one starts again by itself.
+rem The website's own messages go to out\server.log.
+if /i "%~1"=="server" goto serverloop
 cd /d "%~dp0"
 title Jami Video Maker - keep this window open
 set OK=0
@@ -12,13 +16,40 @@ if "%OK%"=="0" (
   pause
   exit /b 1
 )
+if not exist out mkdir out
 rem Stop any older copy of the site that is still running, so the new code is the one she gets
 powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"
+call :killvideos
 echo Starting Jami's Video Maker website...
-start "Video Maker server" /min venv\Scripts\python -m uvicorn web.app:app --port 8000
+start "Video Maker server" /min cmd /c ""%~f0" server"
 timeout /t 4 >nul
+:tunnelloop
 echo Starting the tunnel that gives it a web address (a free one gets a NEW address every time)...
 venv\Scripts\python tunnel.py
+if errorlevel 42 (
+  echo.
+  echo  The tunnel program isn't installed on this computer. Tell Zaid.
+  pause
+  exit /b 1
+)
 echo.
-echo The tunnel stopped. Close this window, or press a key to start again.
-pause
+echo  The connection stopped (Wi-Fi dropped, or the tunnel closed). Making a NEW link in 5 seconds...
+echo  The new link will be shown below and saved in current-link.txt. Send that one to Jami.
+echo [%date% %time%] tunnel stopped, starting again>> out\server.log
+timeout /t 5 >nul
+goto tunnelloop
+
+:serverloop
+cd /d "%~dp0"
+:serverrun
+call :killvideos
+echo [%date% %time%] website starting>> out\server.log
+venv\Scripts\python -m uvicorn web.app:app --port 8000 >> out\server.log 2>&1
+echo [%date% %time%] website stopped, starting again in 5 seconds>> out\server.log
+timeout /t 5 >nul
+goto serverrun
+
+:killvideos
+rem A video that was being made when the site stopped can keep running by itself: stop those leftovers
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name like 'python%%'\" | Where-Object { $_.CommandLine -like '*jami_tool.pipeline*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+exit /b 0

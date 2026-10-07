@@ -94,35 +94,64 @@ def clipped_samples(path):
 
 
 def analyze_clip(path, name):
+    """Returns (metrics, issues). issues = [(kind, how far past the limit as a ratio, name)]."""
     fr = frames(path)
     if not len(fr):
         return {"clip": name}, []
     m = {"clip": name, "shake": round(shake_score(fr), 2), "blur": round(blur_score(detail_frames(path)), 3),
          "brightness": round(float(fr.mean()), 1)}
-    warn = []
+    issues = []
     if m["shake"] > SHAKE_PX:
-        warn.append({"clip": name, "kind": "shake", "message": f"{name} looks shaky. Try bracing your elbows or a tripod."})
+        issues.append(("shake", m["shake"] / SHAKE_PX, name))
     if m["blur"] > BLUR_MAX:
-        warn.append({"clip": name, "kind": "blur", "message": f"{name} looks blurry or out of focus. Tap the screen to focus before filming."})
+        issues.append(("blur", m["blur"] / BLUR_MAX, name))
     if m["brightness"] < DARK_LUMA:
-        warn.append({"clip": name, "kind": "dark", "message": f"{name} is dark. More light or filming toward a window will help."})
-    return m, warn
+        issues.append(("dark", DARK_LUMA / max(m["brightness"], 1.0), name))
+    return m, issues
 
 
-def analyze(job, clip_files, names, audio=None, audio_name=None):
-    """clip_files: normalized clips; audio: the sound that ends up in the video."""
-    metrics, warnings = [], []
-    for f, n in zip(clip_files, names):
-        m, w = analyze_clip(f, n)
+MIN_USED = 2.0     # a clip on screen for no longer than this isn't worth a note
+MAX_NOTES = 3      # the worst few only: a long list stops being read
+
+
+def _list(names):
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def group_warnings(issues):
+    """The worst MAX_NOTES (clip, problem) pairs, merged into one note per kind of problem. Plain facts, no advice."""
+    worst = sorted(issues, key=lambda i: -i[1])[:MAX_NOTES]
+    out = []
+    for kind in ("shake", "blur", "dark"):
+        names = [n for k, _, n in worst if k == kind]
+        if not names:
+            continue
+        one = len(names) == 1
+        text = {"shake": f"{'looks' if one else 'look'} shaky in places",
+                "blur": f"{'looks' if one else 'look'} a little soft or out of focus",
+                "dark": f"{'is' if one else 'are'} on the dark side"}[kind]
+        out.append({"clip": names[0], "clips": names, "kind": kind, "message": f"{_list(names)} {text}."})
+    return out
+
+
+def analyze(job, clip_files, names, audio=None, audio_name=None, used=None):
+    """clip_files: normalized clips; audio: the sound that ends up in the video.
+
+    used[i] = seconds clip i is on screen. Clips that barely show are measured but never mentioned.
+    """
+    metrics, issues, warnings = [], [], []
+    for i, (f, n) in enumerate(zip(clip_files, names)):
+        m, found = analyze_clip(f, n)
         metrics.append(m)
-        warnings += w
+        if used is None or i >= len(used) or used[i] > MIN_USED:
+            issues += found
+    warnings += group_warnings(issues)
     if audio:
         peak, n = clipped_samples(audio)
         metrics.append({"audio": audio_name, "peak_db": peak, "clipped_samples": n})
         if n >= CLIP_SAMPLES:
             warnings.append({"clip": audio_name, "kind": "clipping",
-                             "message": f"The audio in {audio_name} is distorted in loud spots (clipping). "
-                                        "Hold the phone a little farther away or speak a bit softer."})
+                             "message": f"The sound in {audio_name} distorts in a few loud spots."})
     (Path(job) / "quality.json").write_text(json.dumps({"metrics": metrics, "warnings": warnings}, indent=1),
                                            encoding="utf-8")
     return warnings

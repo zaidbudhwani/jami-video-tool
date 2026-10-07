@@ -26,7 +26,7 @@ VOICE_LUFS = -14.0            # YouTube's playback loudness
 
 # Clips vs voice length sanity checks ("far apart" = fail loudly)
 MAX_SHORTFALL_RATIO = 0.5     # clips cover less than half the voice -> fail
-MAX_OVERRUN_RATIO = 6.0       # clips more than 6x the voice -> fail
+MAX_OVERRUN_RATIO = 12.0      # clips more than 12x the voice -> fail (long raw footage is normal: only the used part is rendered)
 
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5")

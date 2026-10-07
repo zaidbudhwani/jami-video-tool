@@ -5,6 +5,7 @@ and the one line that fixes it. It changes nothing.
 """
 import importlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,47 @@ def say(level, what, fix=""):
     tally[level] += 1
     print(f"{LEVELS[level]} {what}" + (f"\n         -> {fix}" if fix else ""))
 
+
+def power_values(text):
+    """(plugged-in value, on-battery value) from `powercfg /query` text: the last two hex numbers are the current settings.
+    Works on any Windows language. None when the output has no such numbers."""
+    nums = re.findall(r"0x[0-9a-fA-F]{8}", text or "")
+    return (int(nums[-2], 16), int(nums[-1], 16)) if len(nums) >= 2 else None
+
+
+def powercfg(sub, setting):
+    try:
+        r = subprocess.run(["powercfg", "/query", "SCHEME_CURRENT", sub, setting], capture_output=True, text=True, timeout=15)
+        return power_values(r.stdout) if r.returncode == 0 else None
+    except Exception:
+        return None
+
+
+def env_key_state(env_path):
+    """'nofile', 'nokey' or 'set' for the Claude key line in .env. Reads the file but never returns or prints the key."""
+    path = Path(env_path)
+    if not path.exists():
+        return "nofile"
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        name, eq, val = line.strip().partition("=")
+        if eq and name.strip() == "ANTHROPIC_API_KEY":
+            val = val.strip().strip("\"'")
+            if val and val != "your_key_here":
+                return "set"
+    return "nokey"
+
+
+_PLACEHOLDER = re.compile(r"your|example|xxx|___|\.\.\.|todo|tbd|paste|fill", re.I)
+
+
+def contact_website_filled(text):
+    """True when prompts/contact.txt has an active 'website: ...' line with a real address. A line that starts with # is a
+    comment (the file ships with '# website:' switched off), and placeholders such as www.example.com don't count."""
+    for line in (text or "").splitlines():
+        m = re.match(r"\s*web\s*-?\s*site\s*[:=]\s*(.*)", line, re.I)
+        if m and m.group(1).strip() and not _PLACEHOLDER.search(m.group(1)):
+            return True
+    return False
 
 def main(api=False):
     v = sys.version_info
@@ -69,6 +111,10 @@ def main(api=False):
 
     from dotenv import dotenv_values
     env = {**dotenv_values(ROOT / ".env"), **{k: v for k, v in os.environ.items() if k.startswith("ANTHROPIC")}}
+    state = env_key_state(ROOT / ".env")
+    say("ok" if state == "set" else "warn", {"set": ".env has a Claude key line (the key itself isn't shown)", "nokey": ".env has no Claude key line filled in",
+                                              "nofile": "there is no .env file"}[state],
+        "" if state == "set" else "Open .env in Notepad and add:  ANTHROPIC_API_KEY=your key. Never paste a key into a chat or an email.")
     key = (env.get("ANTHROPIC_API_KEY") or "").strip()
     if not key or key == "your_key_here":
         say("warn", "no Claude key: titles are simpler (from her own words) and clips aren't matched to her words",
@@ -95,6 +141,29 @@ def main(api=False):
     tracks = [p for p in MUSIC_DIR.glob("*") if p.suffix.lower() in config.AUDIO_EXT] if MUSIC_DIR.exists() else []
     say("ok" if tracks else "warn", f"{len(tracks)} music track(s)" if tracks else "no music track (videos are made without music)",
         "" if tracks else "Optional. Put a royalty-free track in assets\\music\\ (YouTube Audio Library).")
+    if os.name == "nt":
+        lid = powercfg("SUB_BUTTONS", "LIDACTION")
+        names = {0: "do nothing", 1: "sleep", 2: "hibernate", 3: "shut down"}
+        if lid is None:
+            say("ok", "no lid setting found (a desktop computer, or Windows didn't say): nothing to check")
+        elif lid[0] == 0:
+            say("ok", "closing the lid while plugged in does nothing, so the website keeps running")
+        else:
+            say("warn", f"closing the lid while plugged in makes this computer {names.get(lid[0], 'stop')}: the website stops and Jami's link stops working",
+                "Keep the lid open, or: Control Panel > Power Options > 'Choose what closing the lid does' > plugged in > Do nothing.")
+        idle = powercfg("SUB_SLEEP", "STANDBYIDLE")
+        if idle is not None and idle[0] != 0:
+            say("ok", f"Windows would sleep after {idle[0] // 60} minutes idle, but the website asks it to stay awake while it runs")
+    help_line = (dotenv_values(ROOT / ".env").get("HELP_CONTACT") or "").strip()
+    say("ok" if help_line else "warn", "the 'need help?' line Jami sees under errors is set" if help_line else "HELP_CONTACT isn't set: errors tell Jami nothing about who to contact",
+        "" if help_line else "Add a line to .env, for example:  HELP_CONTACT=Text Zaid at 319-555-0100")
+    contact = ROOT / "prompts" / "contact.txt"
+    if not contact.exists():
+        say("warn", "prompts/contact.txt is missing: her website isn't added to the captions", "Create prompts/contact.txt with a line such as:  website: www.her-address.com")
+    elif contact_website_filled(contact.read_text(encoding="utf-8", errors="replace")):
+        say("ok", "prompts/contact.txt has her website")
+    else:
+        say("warn", "prompts/contact.txt has no website filled in yet", "In prompts/contact.txt, remove the # in front of the website line and put her real address after it.")
     free = shutil.disk_usage(config.DATA_DIR).free / 1024 ** 3
     say("ok" if free > 20 else "warn" if free > 5 else "bad", f"{free:.0f} GB of disk space free", "" if free > 20 else "Run:  venv\\Scripts\\python maintain.py slim --yes")
 

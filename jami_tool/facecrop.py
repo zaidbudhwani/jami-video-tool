@@ -3,7 +3,7 @@
 One fixed crop per clip, centred on where her face sits on average. No moving
 or zooming crop: that would break her "raw, no effects" style. If no face is
 found, or she moves around more than a vertical frame can hold, the caller
-falls back to showing the whole frame with black bars.
+falls back to showing the whole frame with black bars (no face found, or more than one person in the picture).
 """
 import subprocess
 
@@ -24,7 +24,7 @@ def display_size(info):
 
 
 def face_centres(path, w, h):
-    """Normalized x-centre of the most confident face in sampled frames."""
+    """(x-centres, frames, crowded frames): the most confident face per sampled frame, and how many frames show two."""
     from mediapipe.tasks.python import BaseOptions, vision
     import mediapipe as mp
 
@@ -37,17 +37,22 @@ def face_centres(path, w, h):
     opts = vision.FaceDetectorOptions(base_options=BaseOptions(model_asset_path=str(MODEL)),
                                       min_detection_confidence=0.5)
     xs = []  # one entry per sampled frame: face x-centre (0-1), or None
+    crowded = 0   # frames with a second clear face (a crop around one person would cut the other off)
     with vision.FaceDetector.create_from_options(opts) as det:
         for f in frames:
             res = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(f)))
             if res.detections:
-                b = max(res.detections, key=lambda d: d.categories[0].score).bounding_box
+                best = max(res.detections, key=lambda d: d.categories[0].score)
+                b = best.bounding_box
                 xs.append((b.origin_x + b.width / 2) / aw)
+                if sum(1 for d in res.detections if d.categories[0].score >= 0.7 and d.bounding_box.width >= aw * 0.06) >= 2:
+                    crowded += 1
             else:
                 xs.append(None)
-    return xs, n
+    return xs, n, crowded
 
 
+SHORT_GAP = 4.0   # seconds: a scene stretch this short, between two on-camera ones, keeps her crop
 MIN_RUN = 3.0   # seconds: shorter stretches are merged into their neighbours (no jitter)
 
 
@@ -88,16 +93,29 @@ def plan_crop(path, info):
     scaled_w = w * HEIGHT / h
     if scaled_w < WIDTH:            # already narrower than vertical: normal fill works
         return None, "not wide"
-    xs, n = face_centres(path, w, h)
+    xs, n, crowded = face_centres(path, w, h)
     hits = sum(x is not None for x in xs)
     if not n or hits / n < 0.15:
         return None, f"no face found ({hits}/{n} frames)"
+    if crowded / max(hits, 1) > 0.25:
+        return None, "more than one person is in the picture"
     stretches = runs(xs, SAMPLE_FPS)
 
     def px(cx):
         return int(min(max(cx * scaled_w - WIDTH / 2, 0), scaled_w - WIDTH))
 
-    xs_px = [px(cx) if kind == "face" else px(0.5) for kind, _, _, cx in stretches]
+    # A short look away from her (the camera swings to the room and back) keeps the crop where she was,
+    # rather than jumping to the middle and back again
+    xs_px, last = [], None
+    for k, (kind, t0, t1, cx) in enumerate(stretches):
+        later_face = any(s[0] == "face" for s in stretches[k + 1:])
+        if kind == "face":
+            xs_px.append(px(cx))
+            last = cx
+        elif last is not None and later_face and t1 - t0 < SHORT_GAP:
+            xs_px.append(px(last))
+        else:
+            xs_px.append(px(0.5))
     expr = str(xs_px[-1])
     for (_, _, end, _), x in reversed(list(zip(stretches[:-1], xs_px[:-1]))):
         expr = f"if(lt(t\\,{end:.2f})\\,{x}\\,{expr})"

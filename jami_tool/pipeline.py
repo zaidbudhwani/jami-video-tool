@@ -16,8 +16,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (assemble, captions, denoise, ff, local_copy, music, own_audio, quality, settings, silence,
-               transcribe, writer)
+from . import (ai, assemble, captions, denoise, facecrop, ff, local_copy, match, music, own_audio, quality, settings,
+               silence, transcribe, writer)
 from .config import FFMPEG, AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, VOICE_LUFS, WIDTH
 from .errors import JamiError
 from .inputs import find_inputs
@@ -40,6 +40,9 @@ def loudness_filter(job_dir, src, window):
         return base   # if measuring fails the single pass still works
 
 
+MAX_RATE, BUF_SIZE = "8M", "16M"   # keeps a minute of busy footage near 60 MB at most: quick to send to a phone
+
+
 def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=None):
     """Burn captions, level the voice, mix optional music, encode for TikTok/Reels/Shorts.
 
@@ -60,10 +63,61 @@ def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=No
         audio = f"{level}[a]"
     graph = f"[0:v]subtitles={ass}[v];{audio}"
     ff.run([*args, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", FPS,
+            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-maxrate", MAX_RATE, "-bufsize", BUF_SIZE,
+            "-pix_fmt", "yuv420p", "-r", FPS,
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
             "-c:a", "aac", "-b:a", "192k", "-ar", AUDIO_RATE, "-shortest", "-map_metadata", "-1", "-map_chapters", "-1",
             "-movflags", "+faststart", out], cwd=job_dir, what="Final render")
+
+
+def fix_words(words):
+    """Apply her word fixes. A word she fixed is no longer 'uncertain', so it loses Whisper's probability."""
+    fixed = captions.apply_fixes(words)
+    for a, b in zip(words, fixed):
+        if a["word"] != b["word"]:
+            b.pop("p", None)
+    return fixed
+
+
+def wide_warnings(clips, timeline, hers, limit=3):
+    """Voice-over mode fills the whole frame, so a clip filmed sideways only shows its middle. A plain heads-up."""
+    used = {}
+    for t in timeline:
+        used[t["clip"]] = used.get(t["clip"], 0.0) + (t["end"] - t["start"])
+    found = []
+    for c in clips:
+        if used.get(c.name, 0.0) <= quality.MIN_USED:
+            continue
+        try:
+            w, h = facecrop.display_size(ff.probe(c))
+        except Exception:
+            continue
+        shown = (WIDTH / HEIGHT) / (w / h)    # share of the width that still shows
+        if shown < 0.75:
+            found.append((shown, hers.get(c.name, c.name), w > h * 1.05))
+    found.sort()
+    out = [{"clip": n, "kind": "wide", "message": f"{n} was filmed sideways, so only the middle of it shows."
+            if side else f"{n} is wider than a phone screen, so only the middle of it shows."}
+           for _, n, side in found[:limit]]
+    if len(found) > limit:
+        more = len(found) - limit
+        out.append({"clip": None, "kind": "wide", "message": f"{more} more clip{'s were' if more > 1 else ' was'} "
+                    f"filmed wider than a phone screen, so only the middle of {'them' if more > 1 else 'it'} shows."})
+    return out
+
+
+def not_shown_report(job, words, length):
+    """What she says that none of her clips show, from the clip-matching scores already saved (no AI call)."""
+    try:
+        data = json.loads((job / "match" / "scores.json").read_text(encoding="utf-8"))
+        phr = match.phrases(words, length)
+        texts = [p["text"] for p in phr]
+        if data.get("phrases") != texts:
+            return []
+        times = [[p["start"], p["end"]] for p in phr]
+        return match.not_shown(data["scores"], times, texts)
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
 
 
 def verify(final):
@@ -103,6 +157,9 @@ def main(argv=None):
     (OUT_DIR / f"{job_id}.source").write_text(str(Path(a.folder).resolve()), encoding="utf-8")
     mode = "voice-over" if voice else "talking to camera (clips' own sound)"
     print(f"Job {job_id}: {len(clips)} clip(s), {mode}")
+    print("0/6 Getting your clips ready...")
+    global _JOB
+    _JOB = job
     for c in clips:  # fail fast on a bad clip before the slow steps
         assemble.check_clip(c)
     track = None if a.no_music or not opts["music_on"] else music.pick_track()
@@ -110,7 +167,7 @@ def main(argv=None):
 
     if voice:
         print("1/6 Transcribing voice-over...")
-        words = captions.apply_fixes(transcribe.transcribe(voice, job, a.reuse))
+        words = fix_words(transcribe.transcribe(voice, job, a.reuse))
         print("2/6 Trimming pauses over 0.7s...")
         voice_wav, words, length = silence.trim_silence(voice, words, job)
         print(f"  {ff.probe(voice)['duration']:.1f}s -> {length:.1f}s")
@@ -123,7 +180,7 @@ def main(argv=None):
     else:
         print("   Normalizing and joining clips...")
         video, words, parts, fit = own_audio.prepare(clips, job, a.reuse)
-        words = captions.apply_fixes(words)
+        words = fix_words(words)
         voice_in = None
 
     print("   Checking clip quality (shake, blur, light, audio)...")
@@ -132,8 +189,12 @@ def main(argv=None):
         else [clips[int(f.stem) - 1].name for f in normed]
     hers = dict(zip([c.name for c in clips], assemble.clip_names(clips)))   # "04.mp4" -> "Clip 4 (her file name)"
     names = [hers.get(n, n) for n in names]
+    tl = fit.get("timeline", [])
+    used = [t["end"] - t["start"] for t in tl] if len(tl) == len(normed) else None   # talking mode: every clip is in
     warnings = quality.analyze(job, normed, names, voice or job / "joined.mp4",
-                               "your voice-over" if voice else "your clips")
+                               "your voice-over" if voice else "your clips", used)
+    if voice:
+        warnings += wide_warnings(clips, tl, hers)
     denoised = False
     if opts["denoise"]:
         print("   Removing background noise...")
@@ -147,7 +208,7 @@ def main(argv=None):
     for w in warnings:
         print(f"  HEADS UP: {w['message']}")
 
-    outputs = []
+    outputs, unsure = [], []
     for n, (p0, p1) in enumerate(parts, 1):
         tag = f" part {n}/{len(parts)}" if len(parts) > 1 else ""
         name = "final.mp4" if len(parts) == 1 else f"final_part{n}.mp4"
@@ -163,13 +224,16 @@ def main(argv=None):
         render(job, Path(video).name, ass, name, voice=voice_in, music_wav=bed,
                ss=None if voice else p0, dur=None if voice else p1 - p0)
         outputs.append({"file": name, "length": round(verify(job / name), 2),
+                        "size_mb": round((job / name).stat().st_size / 1048576, 1),
                         "text": " ".join(w["word"] for w in part_words)})
+        if settings.get("captions_on"):
+            unsure += [{**u, "part": n} for u in transcribe.uncertain_words(part_words)]
     final_len = outputs[0]["length"]
 
     copy_status = "skipped"
     transcript = " ".join(w["word"] for w in words)  # includes her word fixes
     (job / "transcript.txt").write_text(transcript, encoding="utf-8")
-    kept, ai_note = False, None
+    kept, ai_note, copy_error = False, None, None
     if not a.no_writer and a.reuse:
         # A remake (bigger captions, different pauses) shouldn't rewrite the titles and captions she may already like:
         # keep them when the words are exactly the same
@@ -192,7 +256,8 @@ def main(argv=None):
                 writer.write_copy(transcript, job)
                 copy_status = "ok"
             except Exception as e:  # bad key, no credit, network: the video is done, never lose it
-                print(f"  AI writer failed, using auto copy instead: {str(e)[:300]}")
+                print(f"  AI writer failed, using auto copy instead: {type(e).__name__}: {str(e)[:300]}")
+                copy_error = ai.explain(e, "copy")
                 ai_note = ("The AI title writer wasn't available this time, so these titles and captions are simpler ones "
                            "built from your own words. They're fine to use, or tap Remake video to try the AI again.")
         if copy_status != "ok":
@@ -207,15 +272,30 @@ def main(argv=None):
     if (job / "copy.json").exists():
         local_copy.attach_review_notes(job, transcript, [ai_note] if ai_note else ())
 
+    match_error = (fit.get("clip_match") or {}).get("ai_error")
+    ai_error = None
+    if copy_error and match_error:
+        ai_error = {"kind": copy_error["kind"], "message": ai.message(copy_error["kind"], "both")}
+    elif copy_error or match_error:
+        ai_error = copy_error or match_error
+    extra = {}
+    if voice:
+        extra["not_shown"] = not_shown_report(job, words, length)
+    skipped = [hers.get(n, n) for n in fit.pop("unused", [])]
     report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
               "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),
               "music": track.name if track else None, "denoised": denoised, "copy": copy_status,
-              "seconds_to_build": round(time.time() - t0), "settings": opts, "warnings": warnings, **fit}
+              "seconds_to_build": round(time.time() - t0), "settings": opts, "warnings": warnings,
+              "skipped_clips": skipped, "uncertain_words": sorted(unsure, key=lambda u: u["p"])[:12], **extra, **fit}
+    if ai_error:
+        report["ai_error"] = ai_error
     (job / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     print()
     for o in outputs:
         print(f"DONE  {job / o['file']}  ({o['length']:.1f}s)")
+    if skipped:
+        print(f"  NOTE: not used (the voice-over was already covered): {', '.join(skipped)}")
     if fit.get("short_by"):
         print(f"  NOTE: clips are {fit['short_by']:.1f}s short. The last frame is held. Add a clip to cover it.")
     if fit.get("cut_from_end"):
@@ -229,6 +309,9 @@ def main(argv=None):
     return 0
 
 
+_JOB = None
+
+
 if __name__ == "__main__":
     # Windows consoles and log files default to a code page with no emoji (her copy can use them)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -238,3 +321,14 @@ if __name__ == "__main__":
     except JamiError as e:
         print(f"\nSTOPPED: {e}", file=sys.stderr)
         sys.exit(2)
+    except Exception:
+        # Not her files: keep the technical detail beside the job, say it plainly, and let the log keep the rest
+        import traceback
+
+        try:
+            if _JOB is not None and _JOB.exists():
+                (_JOB / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+        except OSError:
+            pass
+        print("\nSomething unexpected went wrong on our side. Her files are fine.", file=sys.stderr)
+        raise

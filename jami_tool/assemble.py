@@ -21,9 +21,9 @@ def check_clip(clip):
     info = ff.probe(clip)
     video = [s for s in info["streams"] if s.get("codec_type") == "video"]
     if not video:
-        raise JamiError("This clip has no video track.", clip)
+        raise JamiError("This file has no picture in it, so it can't be used as a clip.", clip)
     if info["duration"] < 0.3:
-        raise JamiError(f"Clip is only {info['duration']:.2f}s long. It may be corrupt.", clip)
+        raise JamiError("This clip is too short to use (under half a second). It may not have saved properly.", clip)
     return info["duration"], video[0].get("color_transfer") in HDR_TRANSFERS
 
 
@@ -137,12 +137,11 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
     skipped = sum(s for _, _, _, s in checked)
     if total < target_len * MAX_SHORTFALL_RATIO:
         left_out = f" (not counting {skipped:.1f}s of shaky or dark clip starts left out)" if skipped else ""
-        raise JamiError(f"Clips add up to {total:.1f}s{left_out} but the voice-over is {target_len:.1f}s. "
-                        f"That's too far apart. Add about {target_len - total:.0f}s of clips.", clips[-1].parent)
+        raise JamiError(f"Your clips add up to {total:.0f} seconds{left_out} but the voice-over is {target_len:.0f} seconds, "
+                        f"so there isn't enough picture to cover it. About {target_len - total:.0f} more seconds of clips would do it.")
     if total > target_len * MAX_OVERRUN_RATIO:
-        raise JamiError(f"Clips add up to {total:.1f}s but the voice-over is only {target_len:.1f}s. "
-                        f"Most of the footage would be cut. Check the right voice file is in the folder.",
-                        clips[-1].parent)
+        raise JamiError(f"Your clips add up to {total:.0f} seconds but the voice-over is only {target_len:.0f} seconds, "
+                        "so almost all of the footage would be left out. Please check that the voice-over belongs with these clips.")
 
     slots, clip_match, match_warnings = None, None, []
     if words and total > target_len and len(checked) > 1:
@@ -161,7 +160,7 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
             else:
                 print(f"  kept the even split ({clip_match.get('reason', '')})")
 
-    normed, used, timeline, steadied = [], 0.0, [], []
+    normed, used, timeline, steadied, unused = [], 0.0, [], [], []
     for i, (clip, dur, hdr, skip) in enumerate(checked, 1):
         out = norm_dir / f"{i:02d}.mp4"
         after = f" after the skipped {skip:.1f}s" if skip else ""
@@ -176,6 +175,7 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
             # Not enough footage to share out: play in order, cut the end / hold last frame
             if used >= target_len:
                 print(f"  skipping {clip.name} (voice already covered)")
+                unused.append(clip.name)
                 continue
             print(f"  normalizing {clip.name} ({dur:.1f}s{after}{', HDR->SDR' if hdr else ''})")
             normalize(clip, out, hdr, start=skip)
@@ -209,5 +209,6 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
                     "timeline": timeline,
                     "clip_match": clip_match, "match_warnings": match_warnings,
                     "steadied": steadied, "moved": (clip_match or {}).get("moved", []),
+                    "unused": unused,
                     "skipped_start": {c.name: s for c, _, _, s in checked if s},
                     "short_by": round(shortfall, 2)}

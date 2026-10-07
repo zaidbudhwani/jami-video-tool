@@ -29,3 +29,46 @@ def client(timeout=60.0, max_retries=1):
 def cost(model, usage):
     pin, pout = PRICES.get(model, PRICES["claude-sonnet-5"])
     return round((usage.input_tokens * pin + usage.output_tokens * pout) / 1e6, 4)
+
+
+def is_ai_error(exc):
+    """True when the failure came from the AI service or its answer (not from ffmpeg, a missing file, our own bug)."""
+    import json as _json
+
+    root = type(exc).__module__.split(".")[0]
+    return (root in ("anthropic", "httpx", "httpcore") or isinstance(exc, _json.JSONDecodeError)
+            or (isinstance(exc, (RuntimeError, ValueError)) and str(exc).startswith("Claude")))
+
+
+def explain(exc, step="copy"):
+    """Turn an AI failure into {'kind', 'message'} Jami can read. kind: key | credit | rate | other.
+
+    step says what was lost: 'copy' (titles and captions) or 'match' (clips timed to her words).
+    Never includes the technical text: that stays in the job log.
+    """
+    name = type(exc).__name__.lower()
+    text = str(exc).lower()
+    status = getattr(exc, "status_code", None)
+    if "authentication" in name or "permissiondenied" in name or status in (401, 403) or "api key" in text \
+            or "invalid x-api-key" in text:
+        kind = "key"
+    elif status == 402 or "credit balance" in text or "billing" in text or "insufficient" in text:
+        kind = "credit"
+    elif "ratelimit" in name or "overloaded" in name or status in (429, 529):
+        kind = "rate"
+    else:
+        kind = "other"
+    return {"kind": kind, "message": message(kind, step)}
+
+
+def message(kind, step="copy"):
+    """The plain-English line for a kind of failure. step: 'copy' (titles), 'match' (clip timing) or 'both'."""
+    lost = ("the clips play in your order and the titles are simpler ones built from your own words"
+            if step == "both" else
+            "the clips play in your order" if step == "match" else
+            "the titles and captions are simpler ones built from your own words")
+    why = {"key": "The AI helper couldn't sign in",
+           "credit": "The AI helper is out of credit right now",
+           "rate": "The AI helper was too busy",
+           "other": "The AI helper wasn't reachable"}[kind]
+    return f"{why}, so {lost}. The video is finished and fine to use."

@@ -97,3 +97,44 @@ def write_ass(words, job_dir, name="captions.ass"):
     path = Path(job_dir) / name
     path.write_text(ass, encoding="utf-8")
     return path, lines
+
+
+# ---- SRT (for YouTube/Facebook caption tracks, and for people watching with the sound off) ----
+def _srt_ts(t):
+    t = max(float(t), 0.0)
+    ms = int(round(t * 1000))
+    h, ms = divmod(ms, 3600000)
+    m, ms = divmod(ms, 60000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def write_srt(lines, path):
+    """Write caption lines ([{'text','start','end'}], as returned by write_ass / group_lines) as an .srt file.
+    Same lines, same timing as the burned-in captions. Returns the path."""
+    blocks = []
+    for i, ln in enumerate(lines, 1):
+        text = ln["text"].replace("\n", " ").strip()
+        end = max(ln["end"], ln["start"] + 0.05)
+        blocks.append(f"{i}\n{_srt_ts(ln['start'])} --> {_srt_ts(end)}\n{text}\n")
+    path = Path(path)
+    path.write_text("\n".join(blocks), encoding="utf-8")
+    return path
+
+
+def _ass_secs(ts):
+    h, m, s = ts.split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+def read_ass_lines(ass_path):
+    """The caption lines that were burned in, read back from a finished .ass file (so an SRT made later matches exactly)."""
+    out = []
+    for raw in Path(ass_path).read_text(encoding="utf-8").splitlines():
+        if not raw.startswith("Dialogue:"):
+            continue
+        f = raw.split(",", 9)
+        if len(f) < 10:
+            continue
+        out.append({"text": f[9].replace(r"\N", " ").strip(), "start": _ass_secs(f[1]), "end": _ass_secs(f[2])})
+    return out

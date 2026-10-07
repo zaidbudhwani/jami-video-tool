@@ -53,7 +53,7 @@ def remap(words, segs):
     for a, b in segs:
         while i < len(words) and words[i]["start"] < b:
             w = words[i]
-            out.append({"word": w["word"],
+            out.append({**({"p": w["p"]} if "p" in w else {}), "word": w["word"],
                         "start": round(offset + max(w["start"], a) - a, 3),
                         "end": round(offset + min(w["end"], b) - a, 3)})
             i += 1
