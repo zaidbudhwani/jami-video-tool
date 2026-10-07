@@ -14,17 +14,17 @@ import threading
 import types
 import time
 import uuid
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from jami_tool.config import DATA_DIR
 from . import auth
-from .interpret import describe, interpret
+from .interpret import clean_values, describe, interpret_full
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = DATA_DIR / "out"
@@ -34,10 +34,14 @@ from jami_tool.config import AUDIO_EXT, VIDEO_EXT
 JOB_RE = re.compile(r"^[a-z0-9-]+\Z")   # \Z, not $: a trailing newline must not slip through
 SERVE = {"copy.json": "application/json", "ai_prompt.txt": "text/plain"}
 VIDEO_OUT = re.compile(r"^final(_part\d{1,2})?\.mp4$")
-PUBLIC = {"/login", "/api/login", "/api/local-reset", "/healthz"}
+PUBLIC = {"/login", "/api/login", "/api/local-reset", "/healthz", "/api/help",
+          "/manifest.webmanifest", "/sw.js", "/assets/icon-192.png", "/assets/icon-512.png"}
 
 app = FastAPI(title="Jami Video Tool")
 auth.bootstrap()
+
+
+KEEP_AWAKE = {"on": False}   # shown on the admin health card
 
 
 def _keep_awake():
@@ -45,6 +49,7 @@ def _keep_awake():
     laptop is left alone. Closing the lid or pressing the power button still works; stopping the site lets it sleep again."""
     if os.name != "nt":
         return
+    KEEP_AWAKE["on"] = True
     import ctypes
     ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
 
@@ -86,7 +91,10 @@ def _wants_login(request):
         return True    # reached over the internet: always sign in, whatever .env says
     if (dotenv_values(ROOT / ".env").get("PASSWORD_OFF") or "").strip().lower() == "true":
         return False   # testing only, on this computer
-    return bool(auth.load_users())
+    try:
+        return bool(auth.load_users())
+    except auth.UsersFileError:
+        return True    # accounts exist but can't be read: never fall open into "no login"
 
 
 @app.middleware("http")
@@ -95,6 +103,10 @@ async def security_headers(request: Request, call_next):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "DENY")          # nobody can put the site inside another page
     resp.headers.setdefault("Referrer-Policy", "same-origin")
+    kind = resp.headers.get("content-type", "")
+    if (request.url.path.startswith("/api/") or kind.startswith("text/html")) \
+            and not kind.startswith(("video/", "image/", "application/zip")):
+        resp.headers["Cache-Control"] = "no-store"   # her data and the pages are never kept by a browser or a proxy
     return resp
 
 
@@ -112,7 +124,47 @@ async def require_login(request: Request, call_next):
             return JSONResponse({"detail": "Please sign in again."}, status_code=401)
         return RedirectResponse("/login", status_code=303)
     request.state.user = user
-    return await call_next(request)
+    resp = await call_next(request)
+    if (auth.cookie_needs_refresh(request.cookies.get(auth.COOKIE))
+            and path not in ("/api/logout", "/api/change-password") and "set-cookie" not in resp.headers):
+        _set_session(resp, request, user)   # a fresh 90 days, handed out at most once a day
+    return resp
+
+
+def _client_ip(request):
+    """Who is asking, for the sign-in limiter. The forwarded-for headers are only believed when the request really
+    came from this computer (the tunnel or a local proxy); anyone else could write anything in them."""
+    host = request.client.host if request.client else ""
+    if host in ("127.0.0.1", "::1", "localhost"):
+        fwd = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        return fwd or host
+    return host
+
+
+def _set_session(resp, request, name):
+    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    resp.set_cookie(auth.COOKIE, auth.make_cookie(name), max_age=auth.SESSION_DAYS * 86400,
+                    httponly=True, samesite="lax", secure=secure)
+
+
+def _help_contact():
+    """The line telling her whom to ask (HELP_CONTACT in .env or the host's settings); empty if not set."""
+    val = (os.getenv("HELP_CONTACT") or "").strip()
+    if not val:
+        from dotenv import dotenv_values
+        val = (dotenv_values(ROOT / ".env").get("HELP_CONTACT") or "").strip()
+    return val
+
+
+async def _json_body(request):
+    """The request body as a dict, or a plain 400."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "That request wasn't understood. Please try again.")
+    return body
 
 
 def _user_dir(user):
@@ -137,6 +189,8 @@ def _mine(request, job_id):
     owner = _owner_of(job_id)
     if owner != me and not auth.is_admin(me):
         raise HTTPException(404, "Job not found.")
+    if job_id == _demo_id():
+        raise HTTPException(404, "Job not found.")   # the example video is read-only: only /api/demo shows it
     return owner
 
 
@@ -147,24 +201,62 @@ def login_page():
 
 @app.post("/api/login")
 async def login(request: Request):
-    body = await request.json()
-    ip = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0]         or (request.client.host if request.client else "")
-    name = auth.check_login(ip, str(body.get("username", "")), str(body.get("password", "")))
+    body = await _json_body(request)
+    name = await run_in_threadpool(auth.check_login, _client_ip(request), str(body.get("username", "")),
+                                   str(body.get("password", "")))
     if name is None:
         raise HTTPException(429, "Too many tries. Wait a minute and try again.")
     if not name:
         raise HTTPException(401, "That username or password isn't right.")
     resp = JSONResponse({"ok": True, "user": name})
-    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
-    resp.set_cookie(auth.COOKIE, auth.make_cookie(name), max_age=auth.SESSION_DAYS * 86400,
-                    httponly=True, samesite="lax", secure=secure)
+    _set_session(resp, request, name)
     return resp
+
+
+@app.post("/api/change-password")
+async def change_password(request: Request):
+    """Body: {"current", "new"}. Signed-in people change their own password; the session carries on."""
+    user = request.state.user
+    if user == auth.LOCAL_USER:
+        raise HTTPException(400, "There is no password on this computer to change.")
+    body = await _json_body(request)
+    cur, new = body.get("current"), body.get("new")
+    if not isinstance(cur, str) or not isinstance(new, str) or not cur or not new:
+        raise HTTPException(400, "Please type your current password and a new one.")
+    ok = await run_in_threadpool(auth.check_login, _client_ip(request), user, cur)   # same limiter as signing in
+    if ok is None:
+        raise HTTPException(429, "Too many tries. Wait a minute and try again.")
+    if not ok:
+        raise HTTPException(400, "That isn't your current password.")
+    if len(new) < 8:
+        raise HTTPException(400, "Your new password needs at least 8 characters.")
+    if new == cur:
+        raise HTTPException(400, "Your new password has to be different from the old one.")
+    try:
+        await run_in_threadpool(auth.set_user, user, new, None, 8)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    resp = JSONResponse({"ok": True})
+    _set_session(resp, request, user)   # the old cookie stops working when the password changes: hand over a new one
+    return resp
+
+
+@app.get("/api/help")
+def help_info():
+    """Public: whom to ask for help, so even the sign-in page can say it."""
+    return {"contact": _help_contact()}
 
 
 def _on_this_computer(request):
     """Only someone sitting at the computer running the tool, never a visitor through the public link."""
     host = request.client.host if request.client else ""
-    return not _hosted(request) and host in ("127.0.0.1", "::1", "localhost")
+    if _hosted(request) or host not in ("127.0.0.1", "::1", "localhost"):
+        return False
+    # The page must also have been reached by a local name: a web page that tricks the browser into talking to
+    # 127.0.0.1 under its own name (DNS rebinding) is refused.
+    hdr = (request.headers.get("host") or "").strip().lower()
+    name = hdr[:hdr.index("]") + 1] if hdr.startswith("[") else hdr.rsplit(":", 1)[0] if ":" in hdr else hdr
+    return name in ("localhost", "127.0.0.1", "[::1]")
 
 
 @app.get("/api/local-reset")
@@ -172,7 +264,10 @@ def local_reset_info(request: Request):
     """Lets the login page offer "Forgot password?" on the owner's own computer only."""
     if not _on_this_computer(request):
         return {"available": False}
-    return {"available": True, "users": sorted(auth.load_users())}
+    try:
+        return {"available": True, "users": sorted(auth.load_users())}
+    except auth.UsersFileError:
+        return {"available": True, "users": []}
 
 
 @app.post("/api/local-reset")
@@ -183,14 +278,13 @@ async def local_reset(request: Request):
     origin = request.headers.get("origin")
     if origin and origin.split("://", 1)[-1] != request.headers.get("host"):
         raise HTTPException(403, "That request came from another web page, so it was refused.")
-    body = await request.json()
+    body = await _json_body(request)
     try:
-        name = auth.set_user(str(body.get("username", "")), str(body.get("password", "")))
+        name = await run_in_threadpool(auth.set_user, str(body.get("username", "")), str(body.get("password", "")))
     except ValueError as e:
         raise HTTPException(400, str(e))
     resp = JSONResponse({"ok": True, "user": name})
-    resp.set_cookie(auth.COOKIE, auth.make_cookie(name), max_age=auth.SESSION_DAYS * 86400,
-                    httponly=True, samesite="lax")
+    _set_session(resp, request, name)
     return resp
 
 
@@ -209,9 +303,7 @@ def healthz():
 @app.get("/api/me")
 def me(request: Request):
     u = request.state.user
-    from dotenv import dotenv_values
-    help_line = (dotenv_values(ROOT / ".env").get("HELP_CONTACT") or "").strip()
-    return {"user": u, "admin": auth.is_admin(u), "local": u == auth.LOCAL_USER, "help": help_line}
+    return {"user": u, "admin": auth.is_admin(u), "local": u == auth.LOCAL_USER, "help": _help_contact()}
 
 
 jobs = {}                      # job_id -> {"status": ..., "error": ..., "source": upload folder}
@@ -255,7 +347,9 @@ def _friendly_error(text, folder):
         else:
             lines.append(WIN_PATH.sub(lambda m: Path(m.group(0)).name, line))
     msg = "\n".join(lines).strip()
-    return msg + (f"\nWhich file: {which}" if which else "")
+    if re.search(r"Can't read this file|no readable length", msg) and "re-download" not in msg.lower():
+        msg += "\nIt may not have finished downloading. Re-download it and add it again."
+    return msg +(f"\nWhich file: {which}" if which else "")
 
 
 def _log_failure(job_id, user, shown, text):
@@ -328,13 +422,28 @@ def prefs(request: Request):
     return {"denoise": {**S.DEFAULTS, **S.load_prefs(_prefs_file(request.state.user))}.get("denoise") is True}
 
 
+@app.delete("/api/prefs")
+def reset_prefs(request: Request):
+    """'Back to normal': forget this person's saved choices. Nobody else's are touched."""
+    f = _prefs_file(request.state.user)
+    try:
+        f.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        raise HTTPException(500, "Couldn't reset your settings just now. Please try again.")
+    return {"ok": True}
+
+
 @app.post("/api/jobs")
 def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Optional[UploadFile] = File(None),
-               denoise: Optional[bool] = Form(None)):
+               denoise: Optional[bool] = Form(None), hints: Optional[str] = Form(None),
+               format: Optional[str] = Form(None), private: Optional[bool] = Form(None)):
     """Clips arrive in the order she set on the page and are saved as 01, 02, 03...
 
     denoise is the "Remove background noise" checkbox: a choice for this video only.
     """
+    extras = _clean_extras({"hints": hints, "format": format, "private": private})
     if voice and Path(voice.filename).suffix.lower() not in AUDIO_EXT:
         raise HTTPException(400, f"Voice-over must be an audio file (.m4a, .mp3, .wav). Got: {voice.filename}")
     bad = [c.filename for c in clips if Path(c.filename).suffix.lower() not in VIDEO_EXT]
@@ -354,7 +463,8 @@ def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Opt
     (folder / "original_names.json").write_text(
         json.dumps([c.filename for c in clips] + ([voice.filename] if voice else []), indent=1), encoding="utf-8")
 
-    _start(job_id, folder, user, [] if denoise is None else _settings_arg(job_id, {"denoise": denoise}))
+    over = {**({} if denoise is None else {"denoise": denoise}), **extras}
+    _start(job_id, folder, user, _settings_arg(job_id, over) if over else [])
     return {"job_id": job_id}
 
 
@@ -394,19 +504,156 @@ def _got(slot_path):
         return 0
 
 
+VOICE_EXT = AUDIO_EXT | VIDEO_EXT | {".weba", ".mka", ".mp2", ".mpga"}   # a recording made in a browser may be .webm or .mp4
+HINTS_MAX = 400
+
+
+def _voice_slot_ext(name):
+    """The ending to save a voice file under, or '' when it can't be a voice recording at all."""
+    ext = Path(str(name or "")).suffix.lower()
+    return ext if ext in VOICE_EXT else ""
+
+
+def _clean_extras(body):
+    """The optional per-video choices of an upload, as settings overrides for that one video. Wrong kinds of value
+    are a plain 400, never a crash.  hints: names and places (whitespace tidied, cut at 400 characters);
+    format: an id from /api/formats ('auto' means no choice); private: pictures stay on this computer, which turns
+    clip matching off for this video and is recorded as privacy='private'."""
+    from jami_tool.settings import FORMAT_KEYS
+    out = {}
+    hints = body.get("hints")
+    if hints is not None:
+        if not isinstance(hints, str):
+            raise HTTPException(400, "The names and places box needs plain text.")
+        hints = " ".join(hints.split())[:HINTS_MAX]
+        if hints:
+            out["hints"] = hints
+    fmt = body.get("format")
+    if fmt is not None:
+        if not isinstance(fmt, str) or fmt not in FORMAT_KEYS:
+            raise HTTPException(400, "I don't know that kind of video. Pick one from the list, or leave it on automatic.")
+        if fmt != "auto":
+            out["format"] = fmt
+    private = body.get("private")
+    if private is not None:
+        if not isinstance(private, bool):
+            raise HTTPException(400, "The private-pictures choice has to be on or off.")
+        if private:
+            out.update(match_clips=False, privacy="private")
+    return out
+
+
+def _loose_probe(path):
+    """ffprobe's view of a file, or None when it can't be read at all. Unlike ff.probe this does not insist on a length:
+    a recording made in a browser often has none until it is converted."""
+    from jami_tool.config import FFPROBE
+    try:
+        p = subprocess.run([FFPROBE, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        info = json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return info if info and info.get("streams") is not None else None
+
+
+def _kinds(info):
+    """(has a real picture, has sound). A cover image inside an audio file does not count as a picture."""
+    pic = any(s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic")
+              for s in info["streams"])
+    return pic, any(s.get("codec_type") == "audio" for s in info["streams"])
+
+
+def _has_length(info):
+    try:
+        return float(info["format"]["duration"]) > 0
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _unreadable(label):
+    return HTTPException(400, f"{label} can't be read. It may not have finished downloading. "
+                              "Re-download it and add it again.")
+
+
+def _check_slots(folder, pend):
+    """Look inside every uploaded file before any work is done, and say what is wrong in her words.
+    A clip with no picture (a voice recording sent as a clip) and a clip that can't be read are refused; a voice
+    recording with no sound, or only silence, is refused; a voice recording that isn't in an ordinary audio file
+    (the browser's .webm, an audio .mp4 or .3gp) is converted to one, so nothing mistakes it for a video."""
+    from jami_tool import ff
+    from jami_tool.config import FFMPEG
+    for n, spec in enumerate([s for s in pend["slots"] if not s["slot"].startswith("voice")], 1):
+        label = f"Clip {n} ({spec['name']})"
+        info = _loose_probe(folder / spec["slot"])
+        if info is None or not _has_length(info):
+            raise _unreadable(label)
+        pic, sound = _kinds(info)
+        if not pic:
+            raise HTTPException(400, f"{label} has no picture, it's audio only. Add it as your voice-over instead.")
+    spec = next((s for s in pend["slots"] if s["slot"].startswith("voice")), None)
+    if not spec:
+        return
+    label = f"Your voice-over ({spec['name']})"
+    path = folder / spec["slot"]
+    info = _loose_probe(path)
+    if info is not None and not _kinds(info)[1]:
+        raise HTTPException(400, f"{label} has no sound in it. Check it plays on your phone, then pick it again.")
+    if info is None or Path(spec["slot"]).suffix.lower() not in AUDIO_EXT or not _has_length(info):
+        new = folder / "voice.m4a"
+        tmp = folder / "voice.converting.m4a"
+        try:
+            p = subprocess.run([FFMPEG, "-hide_banner", "-v", "error", "-y", "-i", str(path), "-vn", "-c:a", "aac",
+                                "-b:a", "160k", str(tmp)], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=600)
+        except (OSError, subprocess.TimeoutExpired):
+            p = None
+        if p is None or p.returncode != 0 or not tmp.exists() or tmp.stat().st_size < 200:
+            tmp.unlink(missing_ok=True)
+            raise _unreadable(label)
+        if path != new:
+            path.unlink(missing_ok=True)
+        tmp.replace(new)
+        spec["slot"], path = new.name, new
+        spec["size"] = new.stat().st_size
+        _save_pending(folder.name, pend)   # the slot has a new name now: keep the record true if she has to try again
+        info = _loose_probe(path)
+        if info is None or not _has_length(info) or not _kinds(info)[1]:
+            raise _unreadable(label)
+    try:
+        loud = ff.max_volume_db(path).get("max_volume")
+    except (OSError, ValueError):
+        loud = None
+    if loud is not None and loud <= SILENT_DB:
+        raise HTTPException(400, f"I couldn't hear anything in your voice-over ({spec['name']}). It sounds completely silent. "
+                                 "Check the microphone was on and it plays on your phone, then record or pick it again.")
+
+
+SILENT_DB = -70.0   # a recording whose loudest moment is below this has nothing in it
+
+
 @app.post("/api/uploads")
 async def upload_start(request: Request):
-    """Body: {"clips": [{"name", "size"}...], "voice": {"name", "size"} | null, "denoise": bool | null}."""
-    body = await request.json()
+    """Body: {"clips": [{"name", "size"}...], "voice": {"name", "size"} | null, "denoise": bool | null,
+    "hints": str | null (names and places to listen for, up to 400 characters), "format": one of /api/formats ids | null,
+    "private": bool | null (pictures stay on this computer)}. The voice may be any audio recording, including one made
+    in the browser (.webm, .ogg, .m4a, .mp4): the finish step checks what is inside, not the ending of the name."""
+    body = await _json_body(request)
     clips, voice = body.get("clips") or [], body.get("voice")
+    if not isinstance(clips, list) or not all(isinstance(c, dict) for c in clips) \
+            or not (voice is None or isinstance(voice, dict)):
+        raise HTTPException(400, "That request wasn't understood. Please pick your files again.")
     if not clips:
         raise HTTPException(400, "Add at least one video clip.")
-    bad = [c.get("name", "?") for c in clips if Path(str(c.get("name", ""))).suffix.lower() not in VIDEO_EXT]
+    bad = [str(c.get("name", "?")) for c in clips if Path(str(c.get("name", ""))).suffix.lower() not in VIDEO_EXT]
     if bad:
         raise HTTPException(400, "These aren't video files I can use: " + ", ".join(bad))
-    if voice and Path(str(voice.get("name", ""))).suffix.lower() not in AUDIO_EXT:
+    if voice and not _voice_slot_ext(voice.get("name")):
         raise HTTPException(400, f"I can't use {voice.get('name')} as a voice-over. Use a voice recording (.m4a, .mp3, .wav).")
-    sizes = [int(c.get("size") or 0) for c in clips] + ([int(voice.get("size") or 0)] if voice else [])
+    extras = _clean_extras(body)
+    try:
+        sizes = [int(c.get("size") or 0) for c in clips] + ([int(voice.get("size") or 0)] if voice else [])
+    except (TypeError, ValueError):
+        raise HTTPException(400, "That request wasn't understood. Please pick your files again.")
     if any(s <= 0 for s in sizes):
         raise HTTPException(400, "One of the files is empty (0 bytes). Check it opens on your phone, then pick it again.")
     if sum(sizes) > MAX_TOTAL:
@@ -423,10 +670,10 @@ async def upload_start(request: Request):
     slots = [{"slot": f"{i:02d}{Path(c['name']).suffix.lower()}", "name": c["name"], "size": int(c["size"])}
              for i, c in enumerate(clips, 1)]
     if voice:
-        slots.append({"slot": f"voice{Path(voice['name']).suffix.lower()}", "name": voice["name"], "size": int(voice["size"])})
+        slots.append({"slot": f"voice{_voice_slot_ext(voice['name'])}", "name": voice["name"], "size": int(voice["size"])})
     (OUT / f"{job_id}.owner").write_text(user, encoding="utf-8")
     (folder / "original_names.json").write_text(json.dumps([s["name"] for s in slots], indent=1), encoding="utf-8")
-    _save_pending(job_id, {"slots": slots, "denoise": body.get("denoise"), "started": False})
+    _save_pending(job_id, {"slots": slots, "denoise": body.get("denoise"), "extras": extras, "started": False})
     return {"job_id": job_id, "slots": [{"slot": s["slot"], "received": 0, "size": s["size"]} for s in slots],
             "chunk": 8 * 1024 * 1024}
 
@@ -486,6 +733,7 @@ def upload_finish(job_id: str, request: Request):
     short = [s["name"] for s in pend["slots"] if _got(folder / s["slot"]) != s["size"]]
     if short:
         raise HTTPException(409, "Some of your files didn't finish uploading: " + ", ".join(short))
+    _check_slots(folder, pend)   # unreadable, picture-less or silent files are named before any work starts
     voice = next((s for s in pend["slots"] if s["slot"].startswith("voice")), None)
     if voice:
         raw, est = _estimate_trimmed(folder / voice["slot"])
@@ -496,7 +744,8 @@ def upload_finish(job_id: str, request: Request):
     pend["started"] = True
     _save_pending(job_id, pend)
     denoise = pend.get("denoise")
-    _start(job_id, folder, request.state.user, [] if denoise is None else _settings_arg(job_id, {"denoise": bool(denoise)}))
+    over = {**({} if denoise is None else {"denoise": bool(denoise)}), **(pend.get("extras") or {})}
+    _start(job_id, folder, request.state.user, _settings_arg(job_id, over) if over else [])
     return {"job_id": job_id}
 
 
@@ -654,47 +903,48 @@ async def feedback(job_id: str, request: Request):
     from jami_tool import settings as S
     S = importlib.reload(S)  # re-read DEFAULTS so a newly added setting isn't dropped until a restart
 
-    try:
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise ValueError
-    except ValueError:
-        raise HTTPException(400, "That request wasn't understood. Please try again.")
-    changes = {k: v for k, v in (body.get("changes") or {}).items() if k in S.DEFAULTS}
+    body = await _json_body(request)
+    # Only settings with the right kind of value get through (a number for a number...); anything else is dropped
+    changes = clean_values(body.get("changes"))
     if "caption_fixes" in changes:
-        changes["caption_fixes"] = {str(k).strip(): str(v).strip() for k, v in (changes["caption_fixes"] or {}).items()
+        changes["caption_fixes"] = {str(k).strip(): str(v).strip() for k, v in changes["caption_fixes"].items()
                                     if str(k).strip() and str(v).strip()}
-        # What she types here goes onto the picture and into the copy, so it gets the same word checks as the AI's text
-        from jami_tool.writer import FAIR_HOUSING, HYPE
-        said = " ".join(changes["caption_fixes"].values()).lower()
-        hit = next((w for w in [*FAIR_HOUSING, *HYPE] if re.search(rf"\b{re.escape(w)}", said)), None)
-        if hit:
-            raise HTTPException(400, f"I can't put \"{hit}\" into the captions: it breaks the Fair Housing / no-hype rules for your posts.")
     by_hand = body.get("by_hand_minutes")
-    by_hand = int(by_hand) if isinstance(by_hand, (int, float)) and 1 <= by_hand <= 1440 else None
+    by_hand = int(by_hand) if (isinstance(by_hand, (int, float)) and not isinstance(by_hand, bool)
+                               and 1 <= by_hand <= 1440) else None
     remember = bool(body.get("remember"))
     comment = str(body.get("comment") or "")[:2000]
     remake = bool(body.get("remake"))
 
-    typed, unsupported, how = {}, [], "none"
+    typed, unsupported, how, ai_cost = {}, [], "none", 0.0
     if comment.strip() and remake:
-        typed, unsupported, how = await run_in_threadpool(interpret, comment, _job_settings(job_id))
+        typed, unsupported, how, ai_cost = await run_in_threadpool(interpret_full, comment, _job_settings(job_id))
     elif comment.strip():
         unsupported = [comment.strip()]   # "Just send feedback": a note for the team, nothing to apply
     # Buttons win over words when both touch the same setting; caption fixes combine
     merged = {**typed, **changes}
     if "caption_fixes" in typed or "caption_fixes" in changes:
         merged["caption_fixes"] = {**typed.get("caption_fixes", {}), **changes.get("caption_fixes", {})}
+    # What goes onto the picture and into the copy gets the same word checks as the AI's own text
+    from jami_tool.writer import fh_hits, hype_hits
+    said = " ".join(merged.get("caption_fixes", {}).values())
+    hit = next(iter([*fh_hits(said), *hype_hits(said)]), None)
+    if hit:
+        raise HTTPException(400, f"I can't put \"{hit}\" into the captions: it breaks the Fair Housing / no-hype rules for your posts.")
     applied = describe(merged)
 
     status = "open" if unsupported else ("applied" if merged else "noted")
     _log_feedback({"job": job_id, "user": user, "comment": comment, "button_changes": changes,
                    "typed_changes": typed, "applied": applied, "unsupported": unsupported, "how": how,
-                   "remember": remember, "remake": remake, "status": status, "by_hand_minutes": by_hand})
-    if remember and merged:
-        S.remember(merged, _prefs_file(owner or user))
+                   "remember": remember, "remake": remake, "status": status, "by_hand_minutes": by_hand,
+                   "ai_cost_usd": ai_cost})
+    # Only her button choices are remembered for future videos. A change that came from typed words is a guess by
+    # the AI about what she meant, so it applies to this video only and never sticks to her account.
+    remembered = sorted(changes) if (remember and changes) else []
+    if remembered:
+        S.remember(changes, _prefs_file(owner or user))
     if not remake or not merged:
-        return {"ok": True, "applied": applied, "unsupported": unsupported}
+        return {"ok": True, "applied": applied, "unsupported": unsupported, "remembered": remembered}
 
     src = OUT / f"{job_id}.source"
     if not src.exists():
@@ -706,34 +956,63 @@ async def feedback(job_id: str, request: Request):
     overrides = {**before, **merged}
     if "caption_fixes" in before or "caption_fixes" in merged:
         overrides["caption_fixes"] = {**before.get("caption_fixes", {}), **merged.get("caption_fixes", {})}
+    if overrides.get("privacy") == "private":
+        overrides["match_clips"] = False   # a private video stays private through every remake
     _start(new_id, Path(src.read_text(encoding="utf-8")), owner or user,
            [*_settings_arg(new_id, overrides), "--reuse", str(OUT / job_id)])
     (OUT / f"{new_id}.parent").write_text(job_id, encoding="utf-8")  # the dashboard groups versions
-    return {"job_id": new_id, "applied": applied, "unsupported": unsupported}
+    return {"job_id": new_id, "applied": applied, "unsupported": unsupported, "remembered": remembered}
+
+
+STEP_LINE = re.compile(r"^\s*\d/6|^\s+Rendering|^\s+(Normalizing|Checking clip quality)")
+
+
+def _plain_step(line):
+    """The progress line as she should read it (the engine's lines are written for the log)."""
+    line = line.strip()
+    line = re.sub(r"^Normalizing and joining clips", "Preparing and joining your clips", line)
+    line = re.sub(r"^(\d/6 )Normalizing and joining clips", r"\1Preparing and joining your clips", line)
+    line = re.sub(r"^Checking clip quality[^.]*", "Checking your clips", line)
+    return WIN_PATH.sub(lambda m: Path(m.group(0)).name, line)
+
+
+def _transcript(d, report):
+    """The words burned into the picture as plain text, one entry per part (a single entry when not split)."""
+    from jami_tool import captions
+    files = sorted(d.glob("captions_part*.ass"), key=lambda f: int(re.search(r"part(\d+)", f.name).group(1))) \
+        or ([d / "captions.ass"] if (d / "captions.ass").exists() else [])
+    parts = []
+    for f in files:
+        try:
+            parts.append(" ".join(l["text"] for l in captions.read_ass_lines(f) if l["text"]))
+        except (OSError, ValueError, KeyError):
+            parts.append("")
+    return {"burned_in": bool(files), "parts": parts, "text": "\n\n".join(parts)}
 
 
 @app.get("/api/jobs/{job_id}")
 def job_status(job_id: str, request: Request):
+    """Where a video is. A video this account ever started always answers in the same shape (status, error,
+    can_retry), even after a restart; an id that was never known is a clean 404."""
     _mine(request, job_id)
     job = jobs.get(job_id)
     if not job and (OUT / job_id / "report.json").exists():
         job = jobs[job_id] = {"status": "done"}  # finished before a server restart
-    if not job and (OUT / f"{job_id}.owner").exists():
+    if not job and ((OUT / f"{job_id}.owner").exists() or (OUT / job_id).is_dir()):
         # Known job, no result, not running: the site was restarted (or the computer slept) while it was being made
         job = jobs[job_id] = {"status": "failed", "can_retry": (OUT / f"{job_id}.source").exists(),
                               "error": "The Video Maker was restarted while your video was being made, so it didn't finish. "
                                        "Your files are saved: tap Make it again and it will start over."}
     if not job:
-        raise HTTPException(404, "Job not found (the server may have restarted).")
+        raise HTTPException(404, "I can't find that video any more. Please add your clips again.")
     out = {k: v for k, v in job.items() if k != "queued_at"}
     if job["status"] in ("queued", "running") and "queued_at" in job:
         out["ahead"] = sum(1 for j, o in jobs.items() if j != job_id and o.get("status") in ("queued", "running")
                            and o.get("queued_at", 0) < job["queued_at"])
     log = OUT / f"{job_id}.log"
     if log.exists():
-        steps = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines()
-                 if re.match(r"^\s*\d/6|^\s+Rendering", l)]
-        out["step"] = steps[-1].strip() if steps else "Starting..."
+        steps = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if STEP_LINE.match(l)]
+        out["step"] = _plain_step(steps[-1]) if steps else "Starting..."
     d = OUT / job_id
     if job["status"] == "done":
         out["report"] = json.loads((d / "report.json").read_text(encoding="utf-8"))
@@ -741,6 +1020,129 @@ def job_status(job_id: str, request: Request):
             out["copy"] = json.loads((d / "copy.json").read_text(encoding="utf-8"))
         if (d / "ai_prompt.txt").exists():
             out["ai_prompt"] = (d / "ai_prompt.txt").read_text(encoding="utf-8")
+        out["transcript"] = _transcript(d, out["report"])
+    return out
+
+
+# ---------- delete ----------
+def _all_job_ids():
+    ids = {f.name[:-len(".owner")] for f in OUT.glob("*.owner")}
+    ids |= {d.name for d in OUT.iterdir() if d.is_dir() and JOB_RE.match(d.name) and not d.name.startswith("_")}
+    return {i for i in ids if JOB_RE.match(i)}
+
+
+def _first_version(job_id):
+    root, seen = job_id, set()
+    while (p := _read(OUT / f"{root}.parent")) and p not in seen and JOB_RE.match(p):
+        seen.add(root)
+        root = p
+    return root
+
+
+def _remove_job_files(job_id):
+    """Everything this one version left behind: its folder and its small side files (out/<id>.owner, .log ...)."""
+    d = OUT / job_id
+    if d.is_dir() and not d.is_symlink():
+        shutil.rmtree(d, ignore_errors=True)
+    for f in OUT.iterdir():
+        if f.is_file() and f.name.startswith(job_id + "."):   # the dot: 'web-1' must never match 'web-10.owner'
+            try:
+                f.unlink()
+            except OSError:
+                pass
+    jobs.pop(job_id, None)
+
+
+@app.delete("/api/jobs/{job_id}")
+def delete_job(job_id: str, request: Request, all: int = 0):
+    """Delete this video; with ?all=1 every version of it, and the clips she uploaded for it. Owner or admin only."""
+    _mine(request, job_id)
+    me = request.state.user
+    admin = auth.is_admin(me)
+    if all:
+        root = _first_version(job_id)
+        targets = {j for j in _all_job_ids() if _first_version(j) == root} | {job_id}
+    else:
+        targets = {job_id}
+    targets = {j for j in targets if admin or _owner_of(j) == me}   # never someone else's version
+    if job_id not in targets:
+        raise HTTPException(404, "Job not found.")
+    if any(jobs.get(j, {}).get("status") in ("queued", "running") for j in targets):
+        raise HTTPException(409, "This video is still being made. You can delete it once it has finished.")
+    sources = {_read(OUT / f"{j}.source") for j in targets}
+    for j in _all_job_ids() - targets:   # a version that stays must not lose its family when a middle one goes
+        par = _read(OUT / f"{j}.parent")
+        if par in targets:
+            while par in targets:
+                par = _read(OUT / f"{par}.parent")
+            if par and JOB_RE.match(par):
+                (OUT / f"{j}.parent").write_text(par, encoding="utf-8")
+            else:
+                (OUT / f"{j}.parent").unlink(missing_ok=True)
+    for j in sorted(targets):
+        _remove_job_files(j)
+    # An uploaded-clips folder goes only when it sits inside the uploads area and no video that is staying uses it
+    keep = {_read(OUT / f"{j}.source") for j in _all_job_ids()}
+    base = UPLOADS.resolve()
+    for src in sources:
+        if not src or src in keep:
+            continue
+        try:
+            folder = Path(src).resolve()
+        except OSError:
+            continue
+        if folder.parent == base and JOB_RE.match(folder.name) and folder.is_dir():
+            shutil.rmtree(folder, ignore_errors=True)
+    return {"ok": True, "removed": len(targets)}
+
+
+# ---------- what she does with a finished video (counts, never her words) ----------
+EVENTS_LOG = OUT / "events.jsonl"
+EVENT_KINDS = ("copy", "download", "posted")
+
+
+@app.post("/api/jobs/{job_id}/event")
+async def job_event(job_id: str, request: Request):
+    """Body: {"kind": "copy"|"download"|"posted", "platform": optional short name}. One line in out/events.jsonl."""
+    _mine(request, job_id)
+    body = await _json_body(request)
+    kind = body.get("kind")
+    if kind not in EVENT_KINDS:
+        raise HTTPException(400, "That kind of event isn't known.")
+    platform = body.get("platform")
+    if platform is not None:
+        if not isinstance(platform, str):
+            raise HTTPException(400, "That platform name wasn't understood.")
+        platform = re.sub(r"[^a-z0-9_]+", "_", platform.strip().lower())[:24].strip("_") or None   # a name, never free text
+    entry = {"user": request.state.user, "job": job_id, "kind": kind, "platform": platform,
+             "time": datetime.now().isoformat(timespec="seconds")}
+    with feedback_lock, open(EVENTS_LOG, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return {"ok": True}
+
+
+def _read_jsonl(path):
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    rows = []
+    for l in lines:
+        try:
+            rows.append(json.loads(l))
+        except ValueError:
+            pass
+    return rows
+
+
+def _posted_jobs():
+    """{job id: [platforms she said she posted to]} from the events log."""
+    out = {}
+    for e in _read_jsonl(EVENTS_LOG):
+        if e.get("kind") == "posted" and e.get("job"):
+            out.setdefault(e["job"], [])
+            if e.get("platform") and e["platform"] not in out[e["job"]]:
+                out[e["job"]].append(e["platform"])
     return out
 
 
@@ -808,9 +1210,9 @@ def my_videos(request: Request):
     """Newest first. Admins see everyone's (including videos made before accounts existed)."""
     me = request.state.user
     admin = me == auth.LOCAL_USER or auth.is_admin(me)
-    rows = []
+    rows, demo = [], _demo_id()
     for d in OUT.iterdir():
-        if not d.is_dir() or d.name.startswith("_") or not JOB_RE.match(d.name):
+        if not d.is_dir() or d.name.startswith("_") or not JOB_RE.match(d.name) or d.name == demo:
             continue
         owner = _read(OUT / f"{d.name}.owner")
         if owner != me and not admin:
@@ -822,8 +1224,12 @@ def my_videos(request: Request):
     versions = {}
     for r in rows:
         versions[r["first_version"]] = versions.get(r["first_version"], 0) + 1
+    posted = _posted_jobs()
     for r in rows:
         r["versions"] = versions[r["first_version"]]
+        r["posted"] = r["job_id"] in posted
+        r["posted_to"] = posted.get(r["job_id"], [])
+        r["private"] = _own_settings(r["job_id"]).get("privacy") == "private"   # pictures stayed on this computer
     return {"user": me, "admin": admin, "videos": rows}
 
 
@@ -849,6 +1255,377 @@ def job_thumb(job_id: str, request: Request):
         if not thumb.exists():
             raise HTTPException(404)
     return FileResponse(thumb, media_type="image/jpeg")
+
+
+# ---------- video kinds, ideas, post pack, posting log, example video, phone app files ----------
+# These routes sit above the catch-all /api/jobs/{job_id}/{name} below on purpose: it would swallow them.
+WEB_DIR = Path(__file__).parent
+ASSET_FILES = {"icon-192.png", "icon-512.png"}
+
+
+def _platform_name(value):
+    """A short machine-friendly platform name ('tiktok'), never free text. None for nothing."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise HTTPException(400, "That platform name wasn't understood.")
+    return re.sub(r"[^a-z0-9_]+", "_", value.strip().lower())[:24].strip("_") or None
+
+
+def _title_slug(job_id, fallback="video"):
+    try:
+        title = json.loads((OUT / job_id / "copy.json").read_text(encoding="utf-8"))["titles"][0]
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        title = ""
+    return re.sub(r"[^A-Za-z0-9]+", "-", str(title)).strip("-")[:70] or fallback
+
+
+def _job_title(job_id):
+    try:
+        t = json.loads((OUT / job_id / "copy.json").read_text(encoding="utf-8"))["titles"][0]
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        t = _first_words(OUT / job_id)
+    return " ".join(str(t or "").split())[:120]
+
+
+@app.get("/api/formats")
+def formats_list():
+    """The kinds of video she can pick on the upload page: [{"id", "label", "film_list": [...]}] (no 'auto' entry)."""
+    from jami_tool import formats
+    return [{"id": k, "label": v["label"], "film_list": list(v["film_list"])}
+            for k, v in formats.FORMATS.items() if k != "auto"]
+
+
+IDEAS_CACHE = {}   # (user, n) -> (time, ideas): tapping the button over and over must not cost a Claude call each time
+
+
+def _recent_titles(user, limit=30):
+    mine = [d for d in OUT.iterdir() if d.is_dir() and JOB_RE.match(d.name) and not d.name.startswith("_")
+            and _read(OUT / f"{d.name}.owner") == user]
+    mine.sort(key=lambda d: d.stat().st_mtime, reverse=True)
+    return {_job_title(d.name).lower() for d in mine[:limit]} - {""}
+
+
+@app.get("/api/ideas")
+def ideas_list(request: Request, n: str = "5"):
+    """{"ideas": [{"title", "format", "shots": [4 strings]}]}. Claude when there is a key (a cent or two), a built-in
+    seasonal list otherwise. Suggestions only. Ideas that match one of her recent videos' titles are left out."""
+    from jami_tool import writer
+    try:
+        n = max(1, min(int(n), 12))
+    except ValueError:
+        n = 5
+    user = request.state.user
+    hit = IDEAS_CACHE.get((user, n))
+    if hit and time.time() - hit[0] < 30:
+        return {"ideas": hit[1]}
+    got = writer.ideas(n=n)
+    seen = _recent_titles(user)
+    fresh = [i for i in got if i["title"].strip().lower() not in seen]
+    result = (fresh or got)[:n]
+    IDEAS_CACHE[(user, n)] = (time.time(), result)
+    if len(IDEAS_CACHE) > 200:
+        IDEAS_CACHE.clear()
+    return {"ideas": result}
+
+
+# ---- post pack ----
+PACKS = OUT / "_packs"
+PACK_SLOTS = threading.Semaphore(2)   # a pack is mostly a copy of the video: two at once is plenty
+
+
+def _drop(path):
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+@app.get("/api/jobs/{job_id}/postpack")
+def job_postpack(job_id: str, request: Request):
+    """One zip with the video(s), captions.srt, cover.jpg, alt-text.txt and post-text.txt. Owner or admin only.
+    Built into a temporary file that is removed once it has been sent."""
+    import tempfile
+    from starlette.background import BackgroundTask
+    from jami_tool import postpack
+    from jami_tool.errors import JamiError
+    _mine(request, job_id)
+    PACKS.mkdir(parents=True, exist_ok=True)
+    for old in PACKS.glob("*.zip*"):   # leftovers of an interrupted download
+        try:
+            if time.time() - old.stat().st_mtime > 3600:
+                old.unlink()
+        except OSError:
+            pass
+    fd, tmp = tempfile.mkstemp(dir=PACKS, suffix=".zip")
+    os.close(fd)
+    try:
+        with PACK_SLOTS:
+            postpack.build(OUT / job_id, tmp)
+    except JamiError:
+        _drop(tmp)
+        raise HTTPException(409, "This video isn't finished yet, so there is nothing to put in the pack.")
+    except Exception:
+        _drop(tmp)
+        raise HTTPException(500, "I couldn't put the pack together just now. Please try again.")
+    return FileResponse(tmp, media_type="application/zip", filename=f"{_title_slug(job_id, 'video')}-post-pack.zip",
+                        background=BackgroundTask(_drop, tmp))
+
+
+# ---- posting log: what she has posted, by hand, and when. Nothing here posts anything. ----
+# Stored per person in a small JSON file: <data>/users/<name>/posting.json (this computer's own account:
+# out/_local-posting.json). Shape: {"jobs": {job: {"status", "updated"}}, "posted": [{"job", "platform", "date", "title"}]}.
+# A video's status is draft until she says otherwise. Marking it 'posted' adds one entry per platform (the same
+# platform again just changes the date); marking it draft or reviewed moves it back and forgets its posted entries.
+POSTING_STATUSES = ("draft", "reviewed", "posted")
+posting_lock = threading.Lock()
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _posting_file(user):
+    return OUT / "_local-posting.json" if user == auth.LOCAL_USER else _user_dir(user) / "posting.json"
+
+
+def _load_posting(user):
+    try:
+        data = json.loads(_posting_file(user).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    if not isinstance(data.get("jobs"), dict):
+        data["jobs"] = {}
+    if not isinstance(data.get("posted"), list):
+        data["posted"] = []
+    return data
+
+
+def _save_posting(user, data):
+    f = _posting_file(user)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(f)   # all or nothing, like users.json
+
+
+def _posting_view(data, job_id):
+    posted = sorted((p for p in data["posted"] if p.get("job") == job_id), key=lambda p: p.get("date") or "")
+    rec = data["jobs"].get(job_id) or {}
+    status = "posted" if posted else (rec.get("status") if rec.get("status") in ("draft", "reviewed") else "draft")
+    return {"status": status, "posted": [{"platform": p.get("platform"), "date": p.get("date")} for p in posted],
+            "date": posted[-1]["date"] if posted else None}
+
+
+def _parse_day(value, what="date"):
+    """A real calendar day written YYYY-MM-DD, or a plain 400."""
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            d = date.fromisoformat(value)
+            if date(2020, 1, 1) <= d <= date.today() + timedelta(days=400):
+                return d
+        except ValueError:
+            pass
+    raise HTTPException(400, f"That {what} isn't right. Write it as year-month-day, for example 2026-10-09.")
+
+
+@app.get("/api/jobs/{job_id}/posting")
+def job_posting_get(job_id: str, request: Request):
+    """{"status": "draft"|"reviewed"|"posted", "posted": [{"platform", "date"}], "date": last posted day | null}."""
+    _mine(request, job_id)
+    return _posting_view(_load_posting(request.state.user), job_id)
+
+
+@app.post("/api/jobs/{job_id}/posting")
+async def job_posting_set(job_id: str, request: Request):
+    """Body: {"status": "draft"|"reviewed"|"posted", "platform": optional, "date": optional YYYY-MM-DD (default today)}.
+    Returns the same shape as GET. The date can't be more than a day ahead."""
+    _mine(request, job_id)
+    user = request.state.user
+    body = await _json_body(request)
+    status = body.get("status")
+    if status not in POSTING_STATUSES:
+        raise HTTPException(400, "The status has to be draft, reviewed or posted.")
+    platform = _platform_name(body.get("platform"))
+    today = datetime.now().date()
+    day = _parse_day(body["date"]) if body.get("date") is not None else today
+    if day > today + timedelta(days=1):
+        raise HTTPException(400, "That date is still ahead of us. Pick today or an earlier day.")
+    title = _job_title(job_id)
+    with posting_lock:
+        data = _load_posting(user)
+        data["jobs"][job_id] = {"status": status, "updated": datetime.now().isoformat(timespec="seconds")}
+        keep = [p for p in data["posted"] if p.get("job") != job_id
+                or (status == "posted" and p.get("platform") != platform)]
+        if status == "posted":
+            keep.append({"job": job_id, "platform": platform, "date": day.isoformat(), "title": title})
+        data["posted"] = keep
+        _save_posting(user, data)
+        view = _posting_view(data, job_id)
+    if status == "posted":   # the same line her 'I posted it' button writes, so My videos shows it as posted
+        with feedback_lock, open(EVENTS_LOG, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"user": user, "job": job_id, "kind": "posted", "platform": platform,
+                                 "time": datetime.now().isoformat(timespec="seconds")}, ensure_ascii=False) + "\n")
+    return view
+
+
+@app.get("/api/posting/week")
+def posting_week(request: Request):
+    """This week (Monday to Sunday, her local date): {"goal_min": 3, "goal_max": 5, "count_this_week": videos posted,
+    "posted": [{"job", "title", "platform", "date"}], "free_days": ["Thu", ...]}. free_days are today and the days
+    after it, up to Sunday, with nothing posted on them."""
+    today = datetime.now().date()
+    monday = today - timedelta(days=today.weekday())
+    mine, rows = _load_posting(request.state.user), []
+    for p in mine["posted"]:
+        try:
+            d = date.fromisoformat(str(p.get("date")))
+        except ValueError:
+            continue
+        if monday <= d <= monday + timedelta(days=6):
+            rows.append((d, p))
+    rows.sort(key=lambda r: (r[0], str(r[1].get("job"))))
+    busy = {d for d, _ in rows}
+    free = [WEEKDAYS[i] for i in range(today.weekday(), 7) if monday + timedelta(days=i) not in busy]
+    return {"goal_min": 3, "goal_max": 5, "count_this_week": len({p.get("job") for _, p in rows}),
+            "posted": [{"job": p.get("job"), "title": p.get("title") or "", "platform": p.get("platform"),
+                        "date": d.isoformat()} for d, p in rows],
+            "free_days": free}
+
+
+ICS_CONTROL = re.compile(r"[\x00-\x1f\x7f\u0085  ]+")
+
+
+def _ics_text(value):
+    """Text for an iCalendar value (RFC 5545 section 3.3.11): control characters and line breaks become spaces, and
+    backslash, semicolon and comma are escaped so a title can never add a line or a field of its own."""
+    value = ICS_CONTROL.sub(" ", str(value or "")).strip()
+    return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+
+
+def _ics_fold(line):
+    """Lines longer than 75 bytes continue on the next line after one space (never inside a multi-byte character)."""
+    out, cur, size = [], "", 0
+    for ch in line:
+        n = len(ch.encode("utf-8"))
+        if size + n > 75:
+            out.append(cur)
+            cur, size = " ", 1
+        cur += ch
+        size += n
+    out.append(cur)
+    return "\r\n".join(out)
+
+
+@app.get("/api/posting/reminder.ics")
+def posting_reminder(day: str = "", title: str = "", time_of_day: str = Query("12:00", alias="time")):
+    """A calendar file for a one-hour 'Post your video' reminder on `day` (YYYY-MM-DD, required), at `time` (HH:MM,
+    default 12:00, her own clock), with the video's name if given. No guests, nothing is sent anywhere."""
+    d = _parse_day(day, "day")
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", time_of_day or ""):
+        raise HTTPException(400, "That time isn't right. Write it like 14:30.")
+    start = datetime.combine(d, datetime.strptime(time_of_day, "%H:%M").time())
+    name = ICS_CONTROL.sub(" ", title or "").strip()[:100].strip()
+    stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Jami Video Maker//Post reminder//EN", "CALSCALE:GREGORIAN",
+             "METHOD:PUBLISH", "BEGIN:VEVENT", f"UID:{uuid.uuid4()}@video-maker.invalid", f"DTSTAMP:{stamp}",
+             f"DTSTART:{start:%Y%m%dT%H%M%S}", f"DTEND:{start + timedelta(hours=1):%Y%m%dT%H%M%S}",
+             "SUMMARY:" + _ics_text("Post your video" + (f": {name}" if name else "")),
+             "DESCRIPTION:" + _ics_text("Open your Video Maker, download the post pack and post it yourself."),
+             "END:VEVENT", "END:VCALENDAR"]
+    body = "\r\n".join(_ics_fold(l) for l in lines) + "\r\n"
+    return Response(body, media_type="text/calendar; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="post-reminder-{d.isoformat()}.ics"'})
+
+
+# ---- the example video ('See an example') ----
+def _demo_id():
+    """The finished video out/_demo.txt names, or None if there is no such file or no such finished video."""
+    first = ((_read(OUT / "_demo.txt") or "").splitlines() or [""])[0].strip()
+    if JOB_RE.match(first) and (OUT / first / "report.json").is_file():
+        return first
+    return None
+
+
+def _ensure_thumb(d):
+    thumb = d / "thumb.jpg"
+    if not thumb.exists():
+        src = next((d / f for f in ("final.mp4", "final_part1.mp4") if (d / f).exists()), None)
+        if not src:
+            return None
+        from jami_tool.config import FFMPEG
+        with THUMBS:
+            subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", "1", "-i", str(src), "-frames:v", "1",
+                            "-vf", "scale=216:384", "-q:v", "5", str(thumb)], capture_output=True)
+    return thumb if thumb.exists() else None
+
+
+@app.get("/api/demo")
+def demo_info():
+    """{"available": false, "job": null} or {"available": true, "job": <as GET /api/jobs/{id} for a finished video,
+    plus "example": true, "video_urls": ["/api/demo/video/1", ...], "thumb_url": "/api/demo/thumb">}. Read-only, same
+    for every signed-in person; the video is nobody's and is not in My videos."""
+    from jami_tool import postpack
+    did = _demo_id()
+    if not did:
+        return {"available": False, "job": None}
+    d = OUT / did
+    try:
+        job = {"status": "done", "report": json.loads((d / "report.json").read_text(encoding="utf-8"))}
+        if (d / "copy.json").exists():
+            job["copy"] = json.loads((d / "copy.json").read_text(encoding="utf-8"))
+        job["transcript"] = _transcript(d, job["report"])
+    except (OSError, ValueError):
+        return {"available": False, "job": None}
+    files = postpack.video_files(d)
+    if not files:
+        return {"available": False, "job": None}
+    job.update(example=True, video_urls=[f"/api/demo/video/{n}" for n in range(1, len(files) + 1)],
+               thumb_url="/api/demo/thumb")
+    return {"available": True, "job": job}
+
+
+@app.get("/api/demo/thumb")
+def demo_thumb():
+    did = _demo_id()
+    thumb = _ensure_thumb(OUT / did) if did else None
+    if not thumb:
+        raise HTTPException(404)
+    return FileResponse(thumb, media_type="image/jpeg")
+
+
+@app.get("/api/demo/video/{part}")
+def demo_video(part: str):
+    """Part 1, 2, 3... of the example video. The file comes from the video's own list, never from the address."""
+    from jami_tool import postpack
+    did = _demo_id()
+    if not did or not re.fullmatch(r"[1-9]\d?", part):
+        raise HTTPException(404)
+    files = postpack.video_files(OUT / did)
+    n = int(part)
+    if n > len(files) or not VIDEO_OUT.match(files[n - 1]):
+        raise HTTPException(404)
+    return FileResponse(OUT / did / files[n - 1], media_type="video/mp4")
+
+
+# ---- install on the phone (home-screen app) ----
+@app.get("/manifest.webmanifest")
+def web_manifest():
+    return FileResponse(WEB_DIR / "manifest.webmanifest", media_type="application/manifest+json",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/sw.js")
+def service_worker():
+    return FileResponse(WEB_DIR / "sw.js", media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+
+
+@app.get("/assets/{name}")
+def web_asset(name: str):
+    """Only the two app icons, by exact name: nothing else can be read through this route."""
+    if name not in ASSET_FILES or not (WEB_DIR / "assets" / name).is_file():
+        raise HTTPException(404)
+    return FileResponse(WEB_DIR / "assets" / name, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 def _download_name(job_id, name):
@@ -890,8 +1667,32 @@ def admin_page(request: Request):
 @app.get("/api/admin/feedback")
 def admin_feedback(request: Request):
     _admin(request)
-    return {"items": list(reversed(_read_feedback())),
-            "users": {n: {"admin": u.get("admin", False)} for n, u in auth.load_users().items()}}
+    try:
+        users = {n: {"admin": u.get("admin", False)} for n, u in auth.load_users().items()}
+    except auth.UsersFileError:
+        users = {}
+    return {"items": list(reversed(_read_feedback())), "users": users}
+
+
+@app.get("/api/admin/health")
+def admin_health(request: Request):
+    _admin(request)
+    from jami_tool import ai
+    ids = _all_job_ids()
+    reports = [OUT / i / "report.json" for i in ids]
+    times = [f.stat().st_mtime for f in reports if f.exists()]
+    failed = {r.get("job") for r in _read_jsonl(OUT / "failures.jsonl") if r.get("job")}
+    return {"disk_free_gb": round(shutil.disk_usage(OUT).free / 1024 ** 3, 1), "jobs_total": len(ids),
+            "jobs_failed": len(failed), "key_present": ai.has_key(),
+            "last_job_at": datetime.fromtimestamp(max(times)).isoformat(timespec="seconds") if times else None,
+            "keep_awake": KEEP_AWAKE["on"], "help_contact_set": bool(_help_contact())}
+
+
+@app.get("/api/admin/failures")
+def admin_failures(request: Request):
+    """The last 20 failed videos with the technical detail (newest first). Admin only."""
+    _admin(request)
+    return {"items": list(reversed(_read_jsonl(OUT / "failures.jsonl")[-20:]))}
 
 
 @app.post("/api/admin/feedback/{fid}/resolve")
@@ -909,10 +1710,10 @@ def admin_resolve(fid: str, request: Request):
 @app.post("/api/admin/users")
 async def admin_add_user(request: Request):
     _admin(request)
-    body = await request.json()
+    body = await _json_body(request)
     try:
-        name = auth.set_user(str(body.get("username", "")), str(body.get("password", "")),
-                             admin=bool(body.get("admin")) if "admin" in body else None)
+        name = await run_in_threadpool(auth.set_user, str(body.get("username", "")), str(body.get("password", "")),
+                                       bool(body.get("admin")) if "admin" in body else None)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "user": name}
