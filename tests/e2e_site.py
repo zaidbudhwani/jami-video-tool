@@ -23,7 +23,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-PORT = 8011
+PORT = int(os.environ.get("E2E_PORT", "8011"))   # parallel runs (several agents) each pick their own port
 BASE = f"http://localhost:{PORT}"
 AI = "--ai" in sys.argv   # keep the real API key and test only the AI path (costs a few cents)
 SAMPLE = ROOT / "samples" / "recipe"
@@ -64,6 +64,29 @@ def wait_for_video(page):
     return page.locator("#done").is_visible()
 
 
+def run_parts(page, only=None):
+    """Plug-in checks: every tests/e2e_part_<name>.py defining run(page, ctx) is run, signed in, after the base flow.
+    E2E_ONLY=<name> runs just that part (fast loop while building it). A part must work on its own: it does its own
+    page.goto / uploads and must not depend on what an earlier part left behind."""
+    import importlib.util
+    ctx = type("Ctx", (), dict(BASE=BASE, ROOT=ROOT, SHOTS=SHOTS, SAMPLE=SAMPLE, PASSWORD=PASSWORD, DATA=DATA, expect=staticmethod(expect),
+                               check=staticmethod(check), wait_for_video=staticmethod(wait_for_video),
+                               video_facts=staticmethod(video_facts), MAKE_TIMEOUT=MAKE_TIMEOUT))
+    for f in sorted((ROOT / "tests").glob("e2e_part_*.py")):
+        name = f.stem[len("e2e_part_"):]
+        if only and only != name:
+            continue
+        spec = importlib.util.spec_from_file_location(f.stem, f)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        print(f"Part: {name}", flush=True)
+        try:
+            mod.run(page, ctx)
+        except Exception as e:   # one part failing must not hide the others
+            check(f"part '{name}' ran to the end", False, f"{type(e).__name__}: {str(e).splitlines()[0][:200]}")
+            page.screenshot(path=SHOTS / f"crash-{name}.png", full_page=True)
+
+
 def run(page):
     # ---- 1. sign in ----
     print("1. Sign in", flush=True)
@@ -85,6 +108,9 @@ def run(page):
     check("signed in and on the upload page", page.locator("#drop").is_visible())
     if AI:
         run_ai_tour(page)
+        return
+    if os.environ.get("E2E_ONLY"):
+        run_parts(page, os.environ["E2E_ONLY"])
         return
 
     # ---- 2. upload real clips + voice-over ----
@@ -183,6 +209,7 @@ def run(page):
     check("signed-out request for her video is refused", r.status == 401, r.status)
     anon.close()
 
+    run_parts(page)
     if "--full" in sys.argv:
         run_tour(page)
         run_talking(page)

@@ -26,6 +26,10 @@ DEFAULTS = {
     "skip_dead_start": True,     # voice-over mode: skip a shaky/black start before each clip settles
     "match_clips": True,         # voice-over mode: Claude looks at frames and times each clip to her words
     "auto_order": True,          # move a clip to where she talks about it when Claude is confident
+    "hints": "",                 # per-video: names, streets, numbers to listen for ("Ellis Park Dr, Shellsburg"); max 400 chars
+    "format": "auto",            # auto | house_tour | recipe | tips | market_update | qa: shapes the titles and captions (jami_tool/formats.py)
+    "cut_retakes": True,         # talking mode: when she says a sentence twice in a row, keep the last take (the report lists each cut)
+    "start_at_hook": False,      # talking mode: drop a greeting before the real first line ("Hi everybody, it's Jami") when asked to
     "match_twice": False,        # opt-in: Claude scores the clips twice and the two are averaged (steadier, twice the cost)
     "stabilize": True,           # shaky clip: use a steadier part of the same clip
     "framing": "auto",           # auto (face-centred crop, else bars) | fill (centre crop) | fit (bars)
@@ -33,6 +37,8 @@ DEFAULTS = {
     "music_on": True,
     "music_db": -22.0,
 }
+
+FORMAT_KEYS = ("auto", "house_tour", "recipe", "tips", "market_update", "qa")
 
 # Guard rails so a button can't break the brief's rules
 LIMITS = {
@@ -51,6 +57,11 @@ def clamp(s):
     s["caption_size"] = int(s["caption_size"])
     s["denoise"] = s["denoise"] is True   # only a real yes: the text "false" must not turn it on
     s["match_twice"] = s["match_twice"] is True   # same: it costs money, so only a real yes
+    s["start_at_hook"] = s["start_at_hook"] is True
+    s["cut_retakes"] = s["cut_retakes"] is not False   # on unless she explicitly keeps both takes
+    s["hints"] = " ".join(str(s["hints"] or "").split())[:400]
+    if s["format"] not in FORMAT_KEYS:
+        s["format"] = "auto"
     if s["framing"] not in ("auto", "fill", "fit"):
         s["framing"] = "auto"
     return s
