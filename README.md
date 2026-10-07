@@ -188,6 +188,8 @@ Square or landscape clips are shown whole with black above and below so her face
 Anything over 60 seconds is split into Part 1, Part 2... at natural pauses. Every file is
 vertical 1080x1920 and under 60s, so the same file posts to TikTok, Instagram Reels and YouTube Shorts.
 
+Also in talking mode: if she says a line twice in a row the earlier take is cut and the last one kept (`cut_retakes`; the page lists each cut so she can ask for both takes back). A greeting before the real first line ("Hi everybody, it's Jami") is noticed and offered as **Start at the hook** but only cut when she asks (`start_at_hook`). If a "talking" upload has almost no speech (she forgot the voice-over), the page says so in plain words instead of making an empty video.
+
 ## Removing background noise (optional, off by default)
 
 Tick "Remove background noise (wind, fans, traffic)" before **Make my video**, or use the
@@ -277,21 +279,189 @@ Set `HELP_CONTACT=` in `.env` (for example `Text Zaid at ...`) to show "Need hel
 - **Restarts and logs.** `Start Website.bat` starts the website and the tunnel again by itself after a crash or a Wi-Fi drop (the tunnel then gets a new link, shown in the window and in `current-link.txt`), writes the website's messages to `out\server.log`, and stops leftover video jobs when it starts. `Schedule Backup.bat` makes a weekly backup.
 - **If the site restarts during a video,** Jami sees "The Video Maker was restarted" with a Make it again button that reuses her saved files.
 
-## Testing the website (Playwright)
+## What the website does now (a tour of the screens)
 
-`venv\Scripts\python tests\e2e_site.py` drives a real browser through the whole site the way
-Jami would: sign in, upload the recipe sample, wait for the video, remake it with bigger captions,
-open My videos, then upload a broken clip. About 3 minutes, 30 checks, screenshots in `tests/shots/`.
-Add `--full` to also make her 11-clip house tour and her 150s talking-to-camera video (about 10 more minutes).
-Add `--ai` to test the Claude features instead (clip matching, reordering, AI titles): uses the real key, about 5 cents.
-It starts its own copy of the site on port 8011 with a throwaway data folder and test account, so
-real accounts and videos are never touched, and it blanks the API key so it costs nothing.
-Add `--show` to watch the browser. Run it after any change to `web/`.
+- **Upload page.** Pick clips (the order is hers to change with the arrows), add a voice-over or **record one in the browser**
+  (needs microphone permission and a secure address: the https link or this computer), and optionally fill in: *Names or places I should know* (setting `hints`), *What kind of video is
+  this?* (setting `format`), *Remove background noise*, *Double-check the clip matching* (`match_twice`) and *Don't share any pictures from my clips* (turns clip matching off for this video; recorded as `privacy: "private"`).
+  *What should I film this week?* gives
+  ideas (Claude when there is a key, a built-in seasonal list otherwise). *See an example of a finished video* plays the demo
+  video (see `/api/demo`). Uploads go up in 8 MB pieces and resume.
+- **Result page.** The video(s), then: next steps, a tab per platform for the caption (YouTube Shorts, TikTok, Instagram Reels,
+  Facebook Reels) with Copy buttons, three title ideas, a "Before you post" checklist, **Which clip is where**, **What the captions
+  say**, plain "What I did" chips (cut pauses, cut repeated lines, steadied a clip, moved a clip...), "Check these words"
+  (uncertain words), "Said but not shown" (things she talked about that no clip shows, with a filming idea), a greeting
+  that can be cut ("Start at the hook"), a **Post pack** download, a posting row (Posted it? per platform, with a reminder file),
+  and the **Not quite right?** change panel (captions, pauses, framing, music, word fixes, clip order, a typed request).
+- **My videos.** List with pictures, *Delete* (one video or every version), posting log (Draft / Reviewed / Posted), a "this week"
+  card against her goal of 3 to 5 posts, a reminder (`.ics` calendar file, nothing is sent), and an **Account** panel to change
+  her password.
+- **Sign-in and Team page.** Sign-in has the hold-to-peek eye on every password box. The Team page (admins) shows a health card
+  (disk space, whether the Claude key is present, last video, whether the computer is kept awake), the last failed videos with
+  the technical detail, open requests, and people.
+- **Phone app feel.** `manifest.webmanifest`, `sw.js` and two icons let her "Add to Home Screen".
+
+## Settings reference (`jami_tool/settings.py`)
+
+Order of precedence: built-in defaults, then her remembered `prefs.json` (look-and-feel keys only), then the overrides for one run
+(`--settings file.json`, or the website's Remake). Values are clamped by `LIMITS`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `captions_on` | true | Burn captions in. |
+| `caption_size` | 78 (54 to 110) | Font size on the 1080x1920 frame. |
+| `caption_margin` | 0.36 (0.33 to 0.60) | Distance of captions from the bottom as a share of the height. Never inside the bottom 20%. |
+| `caption_fixes` | `{}` | Whole-word replacements (`{"Jamie": "Jami"}`). |
+| `pause_gap` | 0.7 (0.4 to 1.5) | Pauses longer than this many seconds are cut. |
+| `remove_fillers` | true | Cut "um" and "uh". |
+| `skip_dead_start` | true | Voice-over mode: skip a shaky or black start of a clip. |
+| `match_clips` | true | Voice-over mode: Claude looks at still frames and times each clip to her words. |
+| `auto_order` | true | Move a clip to where she talks about it when the whole plan grades at least 5% better. |
+| `match_twice` | false | Score the clips twice and average. Doubles the matching cost. Only a real `true` turns it on. |
+| `hints` | "" | Per video: names, streets and numbers to listen for. Max 400 characters. They bias the speech-to-text spelling as hotwords and are never repeated back. Not remembered. |
+| `format` | "auto" | `auto`, `house_tour`, `recipe`, `tips`, `market_update`, `qa`. Shapes titles, captions, closing line, hashtags and the "film this" list (`jami_tool/formats.py`). Not remembered. |
+| `cut_retakes` | true | Talking mode: when she says a line twice in a row, keep the last take. Each cut is listed in `report.json` `retakes`. |
+| `start_at_hook` | false | Talking mode: drop a greeting before the real first line when asked to. The greeting is always detected and reported as `opening`; it is only cut when this is true. |
+| `stabilize` | true | Shaky clip: use a steadier part of the same clip. |
+| `framing` | "auto" | `auto` (face-centred crop, else bars), `fill`, `fit`. |
+| `denoise` | false | Remove background noise (needs `assets/tools/deep-filter*.exe`). |
+| `music_on`, `music_db` | true, -22 (-32 to -14) | Music bed and its level. |
+
+"Use these settings for all my future videos" saves only the look-and-feel keys (`REMEMBER_KEYS`: captions, size, height, pauses,
+fillers, dead start, stabilize, framing, denoise, music). Per-video keys (`hints`, `format`, `cut_retakes`, `start_at_hook`,
+`match_twice`, `match_clips`, `auto_order`) are never saved, so one video's choices cannot leak into the next. The page's
+`privacy` override is not in `DEFAULTS`: the server adds it per video next to `match_clips: false`.
+
+## Files a finished video leaves (`out/<job>/`)
+
+### `report.json`
+
+`job_id`, `mode` (`voice` or `own_audio`), `parts` (`[{file, length, size_mb, text}]`), `length`, `music`, `denoised`,
+`copy` (`ok`, `ok (auto)` or `skipped`), `seconds_to_build`, `settings`, `warnings` (`[{clip, kind, message}]`; kinds include
+`wide`, `denoise`, `clipping` and the shaky, blurry and dark clip checks), `skipped_clips` (names as she gave them: footage that was
+not needed) and `uncertain_words` (`[{word, at, p, part}]`, least sure first, at most 12).
+Voice-over mode adds `not_shown` (`[{at, said, idea}]`, at most 3: said but not shown, worked out from the clip-matching scores
+already saved, no extra AI call). Talking mode adds `original`, `trimmed`, `framing`, `retakes` (`[{at, said, removed_at}]`) and
+`opening` (`{greeting_seconds, said, hook_at, applied}`). Clip fitting adds `clips_total`, `voice`, `cut_from_end` (seconds of
+unused footage), `short_by` (seconds the last frame is held), `timeline`, `clip_match`, `match_warnings`, `steadied`, `moved`,
+`skipped_start`. `ai_error` (`{kind, message}`) appears when a Claude step failed (the video was still made). `final` (a disk path)
+is removed before the page sees the report.
+
+### `copy.json`
+
+`source`, `topic` (`property_or_location` or `general`), `titles` (three), `hook`, `description`, `cta`, `captions`
+(`youtube_shorts`, `tiktok`, `instagram_reels`, `facebook_reels`; each within its length limit, with the disclosure once at the
+very end when `prompts/disclosure.txt` is filled in), `review_notes` (things to check: phone number, website, Fair Housing words,
+uncertain words), `format` and `format_label`, `checklist` ("Before you post" lines), `ai_cost_usd`, and for a split video `parts`
+(`[{label, part, of, file, titles, hook, description, cta, captions}]`). With no AI step `ai_prompt.txt` is saved beside it.
+
+### Post pack (zip)
+
+Video file(s), `captions.srt` (same lines as burned in), `cover.jpg` (a plain frame from the first 3 seconds, no text added),
+`alt-text.txt` and `post-text.txt` (every platform caption and the title ideas). Never source clips, transcripts, settings or paths.
+
+## Website endpoints
+
+All need a signed-in session unless marked public. "Owner" means the person who made the video, or an admin.
+
+| Method and path | What it does |
+|---|---|
+| GET `/login`, POST `/api/login`, POST `/api/logout` | Sign-in page, sign in (both public), sign out. |
+| POST `/api/change-password` | `{current, new}`; the session carries on, other sessions end. |
+| GET and POST `/api/local-reset` | "Forgot password?", this computer only (public, refused over the tunnel). |
+| GET `/api/help` | Public: whom to ask for help (`HELP_CONTACT`). |
+| GET `/healthz` | Public: liveness check (also the Docker health check). |
+| GET `/api/me` | `{user, admin, local, help}`. |
+| GET and DELETE `/api/prefs` | Her saved choices; DELETE forgets them ("Back to normal"). |
+| POST `/api/uploads` | Start an upload: `{clips:[{name,size}], voice:{name,size} or null, denoise, hints, format, private}`. |
+| GET `/api/uploads/{job}` | How much of each file has arrived (resume). |
+| PUT `/api/uploads/{job}/{slot}` | One piece (`?offset=`), at most 32 MB. |
+| POST `/api/uploads/{job}/finish` | Check the files and the voice-over length, then start the video. |
+| POST `/api/jobs` | Old single-request upload, kept for scripts (see known rough edges in DEMO-DAY.md). |
+| GET `/api/jobs/{job}` | `status` (`queued`, `running`, `done`, `failed`), `step`, `ahead`, `error`, `can_retry`; when done also `report`, `copy`, `ai_prompt`, `transcript`. |
+| DELETE `/api/jobs/{job}` | Delete one video; `?all=1` every version and its uploads. Owner. |
+| POST `/api/jobs/{job}/retry` | Make it again from the saved files. |
+| GET `/api/jobs/{job}/clips`, POST `/api/jobs/{job}/reorder` | Her clip names; remake in a new order `{order:[3,1,2]}`. |
+| POST `/api/jobs/{job}/feedback` | `{changes, remember, comment, remake, by_hand_minutes}`: remake with new settings. Typed text is read by Claude (a keyword reader with no key). |
+| POST `/api/jobs/{job}/event` | `{kind: copy, download or posted; platform}`: one line in `out/events.jsonl`. |
+| GET `/api/jobs/{job}/{name}` | A finished file (`final*.mp4`, `copy.json`, `ai_prompt.txt`); nothing else is served. |
+| GET `/api/jobs/{job}/thumb.jpg` | A still from 1 s in. |
+| GET `/api/jobs/{job}/postpack` | The post pack zip. Owner. |
+| GET and POST `/api/jobs/{job}/posting` | `{status: draft, reviewed or posted; platform; date}`. |
+| GET `/api/posting/week` | This week's count against her goal of 3 to 5. |
+| GET `/api/posting/reminder.ics` | `?day=YYYY-MM-DD&time=HH:MM&title=`: a one-hour calendar file; nothing is sent. |
+| GET `/api/videos`, GET `/videos` | My videos data and page. |
+| GET `/api/formats`, GET `/api/ideas?n=5` | Video kinds with their "film this" lists; ideas (cached per person, so repeated taps cost nothing). |
+| GET `/api/demo`, `/api/demo/thumb`, `/api/demo/video/{n}` | The example video named by `out/_demo.txt`; `{available:false}` when there is none. |
+| GET `/manifest.webmanifest`, `/sw.js`, `/assets/icon-192.png`, `/assets/icon-512.png` | Public: phone-app files. |
+| GET `/admin`, `/api/admin/feedback`, `/api/admin/health`, `/api/admin/failures` | Admin: requests; health card (`disk_free_gb`, `jobs_total`, `jobs_failed`, `key_present`, `last_job_at`, `keep_awake`, `help_contact_set`); last 20 failures. |
+| POST `/api/admin/feedback/{id}/resolve`, POST `/api/admin/users` | Admin: mark a request done, add a person. |
+
+Security notes: the site sets its own security headers; session cookies slide (90 days since the last visit); `users.json` keeps a
+`.bak` it recovers from; five wrong sign-ins for one name from one address pause that name for a minute. The Dockerfile runs with
+`--no-proxy-headers`, so a visitor cannot fake an address, but behind a host's proxy every visitor then looks like one address.
+
+## Tests
+
+Unit tests are plain scripts: they print PASS or FAIL lines and exit non-zero on failure. No Claude calls, no video made.
+Run each as `venv\Scripts\python tests\test_<name>.py`:
+
+| Script | Covers |
+|---|---|
+| `test_engine.py` | retakes, opening check, uncertain words, warnings, hotwords, AI error wording, settings |
+| `test_content.py` | formats, Fair Housing and fact checks, disclosure, contact notes, post pack, ideas |
+| `test_backend_a.py` | accounts, delete, events, admin, prefs, hardening (in-process test client) |
+| `test_backend_b.py` | upload checks, formats, ideas, post pack, posting log and week, reminder file, example video, phone-app files |
+| `test_fixer.py` | one regression check per review finding that was fixed |
+| `test_ops.py` | `check_setup.py` helpers, tunnel exit codes, `.bat`, Docker and ignore-file contents |
+| `test_yt_report.py` | the YouTube report parsing and maths, offline |
+
+Last run (Windows 11, 7 Oct 2026): all seven exit 0 with no FAIL lines.
+
+Browser tests (Playwright, real Chromium) drive the site the way Jami would. `venv\Scripts\python tests\e2e_site.py` starts its own
+copy of the site on port 8011 (set **`E2E_PORT`** for another port, so runs can go side by side) with a throwaway data folder, a
+test account and a blank API key. The base flow signs in, makes the recipe video, remakes it, opens My videos and uploads a
+broken clip (about 3 minutes); it then runs every `tests/e2e_part_*.py` file. Options:
+
+- **`E2E_ONLY=<part>`** runs one part only, for example
+  `set E2E_PORT=8072` and `set E2E_ONLY=backend_b` then `venv\Scripts\python tests\e2e_site.py`
+  (parts: `backend_a`, `backend_b`, `content`, `engine`, `fixer`, `screens_pages`, `screens_result`, `screens_upload`, `example`).
+- `--full` also makes the 11-clip house tour and the 150-second talking video (about 10 more minutes).
+- `--ai` tests the Claude features with the real key instead (about 5 cents).
+- `--show` shows the browser.
+
+To write a new part copy `tests/e2e_part_example.py`; a part must work on its own. Screenshots go to `tests/shots/`.
+
+### What was tested, and what was not
+
+Tested for real: every unit test script above; the browser parts in a phone-sized Chromium; real videos from the three samples
+(recipe, tour, talking tips) including retake cutting, the opening check, clip moving and the three-part split; the upload
+(including a voice-over recorded by Chrome with a fake microphone), the post pack zip, delete, password change and the sign-in limit.
+
+**Not tested** (say so in front of the client):
+- A real phone: iPhone Safari and Android Chrome behaviour, "Save to my phone", Add to Home Screen, and **recording a voice-over
+  with MediaRecorder on iPhone Safari** (only Chrome's fake microphone was used).
+- The real 150 MB upload from a phone on cellular through the Cloudflare tunnel (step 3 of the start-of-day checklist).
+- A Mac, and a clean Windows computer that has never had Python or ffmpeg.
+- The **Docker image**: never built or run.
+- The YouTube report against real Google data.
+- Clip matching on footage other than the three samples. Claude's scores vary a little from run to run.
+
+## Decisions still open (for Zaid and Jami)
+
+1. **Always-on host.** The free tunnel gives a new link on each restart and only works while this laptop is on. Choose: a small cloud
+   server (the Dockerfile, untested), a named tunnel with a domain, or keep it laptop-only.
+2. **Length cap.** 60 seconds (now) or up to 3 minutes (what YouTube counts as a Short). `MAX_SECONDS` in `jami_tool/config.py`.
+3. **Clip moving** (`auto_order`): keep it on, or turn it off so her order is never changed.
+4. **Pinnacle compliance line.** The exact disclosure or brokerage line for `prompts/disclosure.txt`. Until it is filled in nothing is added.
+5. **Who supports it after the class**, and who pays for the Claude credit and hosting.
+6. Her website address in `prompts/contact.txt` (the line is switched off until she confirms it).
 
 ## More guides
 - **[JAMI-QUICKSTART.md](JAMI-QUICKSTART.md):** the one-page "how to make a video" for Jami.
+- **[DEMO-DAY.md](DEMO-DAY.md):** one-page script for showing the half-finished product: order, what to say, what not to promise, what to do if it fails.
 - **[HANDOVER.md](HANDOVER.md):** start/stop, accounts, keys, backups, what to do when it breaks, open decisions.
-- `venv\Scripts\python check_setup.py` checks that a computer is ready; `maintain.py` handles disk space and backups; `tunnel.py` shows the new link.
+- `venv\Scripts\python check_setup.py` checks that a computer is ready (Python, ffmpeg, packages, models, Claude key, accounts, her writing samples, music, the laptop lid and sleep settings, the help line, her website in `prompts/contact.txt`, free disk; it changes nothing); `maintain.py` handles disk space and backups; `tunnel.py` shows the new link.
 
 ## YouTube report (class metrics)
 

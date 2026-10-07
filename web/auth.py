@@ -92,7 +92,7 @@ def clean_name(name):
     return name
 
 
-def set_user(name, password, admin=None, min_len=6):
+def set_user(name, password, admin=None, min_len=8):
     name = clean_name(name)
     if len(password or "") < min_len:
         raise ValueError(f"Password must be at least {min_len} characters.")

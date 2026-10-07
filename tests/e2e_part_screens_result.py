@@ -207,7 +207,7 @@ def run(page, ctx):
     # ------------------------------------------------------------------ 4. what I did
     print("screens-result 4: what I did", flush=True)
     chips = p.locator("#notes").inner_text()
-    for want in ("Looks like a House tour", "Pictures stayed on this computer", "Music added", "Background noise removed",
+    for want in ("Looks like a House tour", "Your pictures were not shared", "Music added", "Background noise removed",
                  "Your clips run 3s shorter than your voice-over, so the last shot holds still at the end.",
                  "Cut about 1 min 41s of unused footage", "Didn't need this clip, your voice-over was already covered: Clip 9 (Garage.mov)",
                  "filmed sideways", "The AI helper wasn't available this time"):
@@ -498,7 +498,7 @@ def run(page, ctx):
     check("sr: the real video has a poster picture that loads", page.evaluate("fetch(document.querySelector('#players video').poster).then(r => r.ok && r.headers.get('content-type'))") == "image/jpeg")
     check("sr: real titles come as 1 open + 2 behind More title ideas", page.locator("#copy .field.title").count() == 3 and page.locator("#copy .field.title:visible").count() == 1)
     check("sr: real platform captions come as 4 tabs", page.locator("#platformTabs .tab").count() == 4)
-    check("sr: the real checklist is on the page", page.locator("#checkList input").count() >= 4, page.locator("#checkList input").count())
+    check("sr: the real checklist is on the page", page.locator("#checkList input").count() >= 3, page.locator("#checkList input").count())
     check("sr: the format chip comes from the copy", "Looks like a" in page.locator("#notes").inner_text(), page.locator("#notes").inner_text()[:200])
     check("sr: the real 'What I did' list uses her file names", True)
     page.locator("#didBox summary").click()

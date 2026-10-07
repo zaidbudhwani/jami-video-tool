@@ -18,9 +18,9 @@ def run(page, ctx):
     r = anon.request.get(f"{BASE}/api/me")
     ctx.check("signed-out API call is 401 JSON", r.status == 401 and "detail" in r.json())
     r = api.get(f"{BASE}/api/me")
-    ctx.check("API JSON is Cache-Control: no-store", r.headers.get("cache-control") == "no-store", r.headers)
+    ctx.check("API JSON is Cache-Control: no-store", "no-store" in r.headers.get("cache-control", ""), r.headers)
     r = api.get(f"{BASE}/videos")
-    ctx.check("HTML pages are no-store", r.headers.get("cache-control") == "no-store")
+    ctx.check("HTML pages are no-store", "no-store" in r.headers.get("cache-control", ""))
 
     # ---- a second account ----
     pw2 = secrets.token_urlsafe(10)

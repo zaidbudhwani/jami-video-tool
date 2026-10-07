@@ -49,7 +49,7 @@ venv\Scripts\python check_setup.py --api    # also tests the Claude key with one
 - `ANTHROPIC_API_KEY`: the Claude key. **To rotate it:** console.anthropic.com → API Keys → Create Key (pick a workspace) → paste it in `.env`
   → check with `check_setup.py --api` → delete the old key. Do this if a key was ever pasted anywhere.
 - `ANTHROPIC_WORKSPACE_ID`: only if the key says "not scoped to a workspace."
-- `CLAUDE_MODEL`: the model name (default `claude-sonnet-5`, in `jami_tool/config.py`). When Anthropic retires a model, set this to the new one, run `check_setup.py --api` **and make one real video with the AI on**. **Model-id trap:** `jami_tool/writer.py` and `web/interpret.py` force a specific tool (`tool_choice` of type `tool`); some newer models, Sonnet 5.5 among them, can reject that with an error that the plain `check_setup.py --api` message would not show. Until those two files use `tool_choice` auto (or retry on a 400), stay on `claude-sonnet-5`. It is listed as retiring no sooner than 2027-06-30: check Anthropic's deprecations page, and make sure the Anthropic account email is an address that will still exist then (the warning email goes there).
+- `CLAUDE_MODEL`: the model name (default `claude-sonnet-5`, in `jami_tool/config.py`). When Anthropic retires a model, set this to the new one, run `check_setup.py --api` **and make one real video with the AI on**. **Model-id trap:** `web/interpret.py` retries with `tool_choice` auto if a model refuses a forced tool, but `jami_tool/writer.py` (titles and captions, and the film ideas) still forces a specific tool. Some newer models, Sonnet 5.5 among them, can refuse that. The video is still made (plain titles, a note on the page), but the AI copy is lost, and the plain `check_setup.py --api` message would not show it. Until `writer.py` also retries with auto, stay on `claude-sonnet-5` and, after changing the model, make one real video with the AI on. It is listed as retiring no sooner than 2027-06-30: check Anthropic's deprecations page, and make sure the Anthropic account email is an address that will still exist then (the warning email goes there).
 - `APP_PASSWORD`: creates the first `jami` account on a fresh install.
 - Do **not** zip the project folder to hand it over: it would include `.env`, `users.json`, `secret.key` and `zaid-login.txt`.
   Use `git archive --format=zip -o jami-tool.zip HEAD` instead (it only includes what is committed).
@@ -88,10 +88,41 @@ earlier results for free. Speech-to-text runs on the computer, free. A video tak
 ## Open decisions (written down so they are not forgotten)
 1. **Brokerage name.** Jami says disclosures are for print. The Iowa advertising rule appears to require the brokerage name on advertising
    including social media. Ask Pinnacle's compliance for the exact line, then put it in `prompts/disclosure.txt` (it is then added to descriptions).
-2. **Video length.** The tool makes videos under 60 seconds. YouTube now counts square or vertical videos up to 3 minutes as Shorts. Raising
+2. **Video length (cap 60 s or 3 min).** The tool makes videos under 60 seconds. YouTube now counts square or vertical videos up to 3 minutes as Shorts. Raising
    `MAX_SECONDS` in `jami_tool/config.py` changes every video; TikTok and Reels limits differ.
-3. **Hosting and who pays** after the class. Ask Jami whether she wants this kept running, and what it is worth to her.
+3. **Always-on host, who pays and who supports it** after the class (the laptop must stay on and the free link changes on every restart: a cloud server, a named tunnel with a domain, or laptop-only; who answers Jami's texts and does the monthly check). Ask Jami whether she wants this kept running, and what it is worth to her.
 4. **Photos to the AI.** Still frames of her clips go to Anthropic to line clips up with her words (no file names). Turn off with the
-   *Share time by clip length* option, or `match_clips` in `jami_tool/settings.py`, if a seller doesn't want that.
+   *Don't share any pictures from my clips* option (it also sets `privacy: private` on the video), or `match_clips` in `jami_tool/settings.py`, if a seller doesn't want that.
 5. **Licences.** The Windows ffmpeg "full" build is GPL, DeepFilterNet and the speech models have their own terms. Check before sharing an
    installer or Docker image with anyone.
+6. **Clip moving** (`auto_order`). Keep it on (the tool moves a clip to where she talks about it, only when the whole plan grades at least 5% better) or turn it off so her order is never changed.
+
+## Features added since the first version (where to look)
+
+| Feature | Where | Notes |
+|---|---|---|
+| Speech check ("did you forget the voice-over?") | `jami_tool/own_audio.py` | Almost no speech in a talking upload stops with a plain message. |
+| Retake cutting | `own_audio.find_retakes`, setting `cut_retakes` | Keeps the last take. Listed in `report.json` `retakes`. |
+| Opening check | `own_audio.find_opening`, setting `start_at_hook` | Always reported (`opening`), cut only when asked. |
+| Said but not shown | `pipeline.not_shown_report`, `match.not_shown` | Needs the matching scores already saved: no extra AI call. |
+| Uncertain words | `transcribe.uncertain_words` | `report.json` `uncertain_words`; names Jami typed in "Names or places" (setting `hints`) and `prompts/vocabulary.txt` help the spelling. |
+| Formats | `jami_tool/formats.py`, setting `format` | house tour, recipe, tips, market update, Q and A. |
+| Post pack | `jami_tool/postpack.py`, `GET /api/jobs/{id}/postpack` | Zip with the video, captions.srt, cover.jpg, alt-text.txt and post-text.txt. |
+| Ideas | `GET /api/ideas` | Claude when a key exists, a built-in seasonal list otherwise. |
+| Posting log, week and reminder | `/api/jobs/{id}/posting`, `/api/posting/week`, `/api/posting/reminder.ics` | Her own record; nothing posts. |
+| Example video | `GET /api/demo`, file `out/_demo.txt` | Holds the id of a finished video to show. Delete the file to hide the example. |
+| Delete, change password, events | `DELETE /api/jobs/{id}`, `POST /api/change-password`, `POST /api/jobs/{id}/event` | Events go to `out/events.jsonl`. |
+| Admin health and failures | `/api/admin/health`, `/api/admin/failures`, Team page | Disk, key present, last video, keep-awake, failed videos with detail. |
+| Disclosure and Fair Housing checks | `writer.py` (code, not left to the AI) | Disclosure is added once at the end of each caption only when `prompts/disclosure.txt` is filled in. |
+| Phone-app files | `web/manifest.webmanifest`, `web/sw.js`, `web/assets/` | Add to Home Screen. |
+| Restart loops, backups, checks | `Start Website.bat`, `Schedule Backup.bat`, `check_setup.py` | See the tables above. |
+
+Settings keys are explained in README.md ("Settings reference"), `report.json` and `copy.json` fields and the endpoint list too.
+
+## What was tested and what was not
+
+Tested: all unit test scripts (`tests/test_*.py`, see README.md "Tests") and the browser parts in a phone-sized Chromium; real videos from the recipe, tour and talking-tips samples; chunked upload with a browser-recorded voice-over (Chrome's fake microphone); the post pack; delete; password change.
+
+**Not tested:** iPhone Safari and Android Chrome on real phones (including recording a voice-over with MediaRecorder on iPhone Safari, Save to my phone and Add to Home Screen); the real 150 MB upload through the tunnel from a phone on cellular; a Mac; a computer that has never had Python or ffmpeg; the Docker image (never built); the YouTube report against real Google data. Write the result here when you do the first three: `____`.
+
+For showing the product to someone, use DEMO-DAY.md.

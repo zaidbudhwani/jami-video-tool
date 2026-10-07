@@ -96,7 +96,9 @@ check("check: plain notes have no jargon or paths", all("\\" not in i["plain"] a
 check("check: missing field reported", writer.check({"topic": "general"}, "", "")[0].startswith("These parts were missing"))
 check("check: recipe copy is not held to Fair Housing", writer.check({**good, "topic": "general", "description": "Perfect for families, a safe snack."}, "", "smoothie", prop=False) == [] or
       all("Fair Housing" not in p for p in writer.check({**good, "topic": "general", "description": "safe snack"}, "", "smoothie", prop=False)))
-check("is_property: recipe never", writer.is_property("recipe", "property_or_location", "bedroom bathroom garage") is False)
+check("is_property: a smoothie recipe is not held to Fair Housing", writer.is_property("recipe", "general", "blend the banana with milk") is False)
+check("is_property: a house video labelled 'recipe' still is (fixer lane)", writer.is_property("recipe", "property_or_location", "bedroom bathroom garage") is True
+      and writer.is_property("recipe", "general", "bedroom bathroom kitchen home house") is True)
 check("is_property: house tour always", writer.is_property("house_tour", "general", "hello") is True)
 
 # hints (feature 12): names she typed count as allowed places

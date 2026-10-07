@@ -54,9 +54,9 @@ check("API needs sign-in", anon.get("/api/videos").status_code == 401)
 
 # caching headers
 r = jami.get("/api/me")
-check("API JSON is no-store", r.headers.get("cache-control") == "no-store", r.headers)
+check("API JSON is no-store", "no-store" in r.headers.get("cache-control", ""), r.headers)
 r = jami.get("/")
-check("HTML page is no-store", r.headers.get("cache-control") == "no-store")
+check("HTML page is no-store", "no-store" in r.headers.get("cache-control", ""))
 check("security headers kept", r.headers.get("x-frame-options") == "DENY")
 
 # ---------- change password ----------
@@ -361,7 +361,7 @@ r = fb({"changes": {"pause_gap": 0.5}, "comment": "bigger captions and no music"
 saved = json.loads(pf.read_text(encoding="utf-8")) if pf.exists() else {}
 check("typed (AI-guessed) changes apply to this video", r.status_code == 200 and "caption size 88" in r.json()["applied"] and started, r.text)
 check("typed changes are NOT remembered; button choice is", r.json().get("remembered") == ["pause_gap"]
-      and saved.get("pause_gap") == 0.5 and saved.get("caption_size") == 78 and saved.get("music_on") is True, saved)
+      and saved.get("pause_gap") == 0.5 and saved.get("caption_size", 78) == 78 and saved.get("music_on", True) is True, saved)   # only what she changed is saved
 overrides = json.loads((OUT / (started[0][0] + ".settings.json")).read_text(encoding="utf-8"))
 check("remake uses both typed and button changes", overrides.get("caption_size") == 88 and overrides.get("pause_gap") == 0.5, overrides)
 log = [json.loads(l) for l in W.FEEDBACK_LOG.read_text(encoding="utf-8").splitlines()]

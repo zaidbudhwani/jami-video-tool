@@ -55,12 +55,19 @@
   details > summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--muted); }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 ui-monospace, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0 0; }
   .pw { position: relative; }
-  .pw input { padding-right: 52px; }
-  .peek { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 38px; height: 34px; margin: 0; padding: 0;
+  .pw input { padding-right: 56px; }
+  .peek { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; margin: 0; padding: 0;
           display: grid; place-items: center; background: transparent; color: var(--muted); border: 0; border-radius: 8px;
           cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
   .peek:hover, .peek.held { color: var(--ink); background: rgba(127,127,127,.15); }
   .hidden { display: none !important; }
+  /* easy to hit with a thumb: every tap target is at least 44 px */
+  .btn, .btn.small { min-height: 44px; }
+  p.muted a { display: inline-block; padding: 12px 4px; }
+  summary { padding: 12px 0; cursor: pointer; }
+  label.check { min-height: 44px; }
+  label.check input { width: 22px; height: 22px; flex: none; }
+  input, select { min-height: 44px; }
 </style>
 </head>
 <body>
@@ -115,7 +122,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let items = [], users = {};
 const day = iso => { const d = new Date(iso); return isNaN(d) ? esc(iso || "") : d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); };
 const ago = iso => {
@@ -141,7 +148,7 @@ async function loadHealth() {
     const h = await r.json();
     const f = (v, l, warn) => `<div class="fact${warn ? " warn" : ""}"><b>${v}</b><span>${l}</span></div>`;
     $("health").innerHTML = [
-      f(`${h.disk_free_gb} GB`, "free on this computer", h.disk_free_gb < 10),
+      f(`${h.disk_free_gb} GB`, "free space on the video computer", h.disk_free_gb < 10),
       f(esc(ago(h.last_job_at)), "last video made"),
       f(h.key_present ? "On" : "Off", h.key_present ? "AI helper has its key" : "AI helper has no key, plainer titles", !h.key_present),
       f(h.jobs_total, "videos in total"),

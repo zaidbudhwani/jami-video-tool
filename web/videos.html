@@ -86,12 +86,18 @@
   .acct input { width: 100%; font: inherit; color: var(--ink); background: transparent; border: 1.5px solid var(--line); border-radius: 10px; padding: 11px 12px; }
   .acct input:focus { outline: none; border-color: var(--accent); }
   .pw { position: relative; }
-  .pw input { padding-right: 52px; }
-  .peek { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 38px; height: 34px; margin: 0; padding: 0;
+  .pw input { padding-right: 56px; }
+  .peek { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; margin: 0; padding: 0;
           display: grid; place-items: center; background: transparent; color: var(--muted); border: 0; border-radius: 8px;
           cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
   .peek:hover, .peek.held { color: var(--ink); background: rgba(127,127,127,.15); }
   .acct .sep { border-top: 1px solid var(--line); margin: 18px 0 4px; }
+  /* easy to hit with a thumb: every tap target is at least 44 px */
+  .btn, .acts .btn, .btn.small, .toggle, .timepick { min-height: 44px; }
+  .btn.quiet, .toggle { padding: 12px 10px; }
+  .acts .btn[data-del] { margin-left: 14px; }
+  .who a { display: inline-block; padding: 12px 6px; }
+  .tools input, .tools select { min-height: 44px; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -127,13 +133,13 @@
       <div class="stats">
         <div class="stat"><b id="sTotal">–</b><span>videos made</span></div>
         <div class="stat"><b id="sWeek">–</b><span>made this week</span></div>
-        <div class="stat"><b id="sMinutes">–</b><span>minutes of video</span></div>
+        <div class="stat"><b id="sMinutes">–</b><span id="sMinutesLabel">minutes of video</span></div>
         <div class="stat admin-only hidden"><b id="sBuild">–</b><span>average build time</span></div>
         <div class="stat admin-only hidden"><b id="sRemakes">–</b><span>remakes from feedback</span></div>
         <div class="stat hidden" id="saved"><b id="sSaved">–</b><span>hours of hand-editing you estimated</span></div>
       </div>
-      <div class="label">Videos made per week, last 8 weeks</div>
-      <div class="weeks" id="weeks"></div>
+      <div id="weeksBox"><div class="label">Videos made per week, last 8 weeks</div>
+      <div class="weeks" id="weeks"></div></div>
     </div>
   </details>
 
@@ -160,11 +166,11 @@
     </div>
   </details>
 
-  <div class="note">Videos are kept on this computer until you delete them.</div>
+  <div class="note">Videos are saved here until you delete them.</div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let all = [], admin = false, me = "", showOlder = false, week = null;
 const posting = {};          // job id -> {status, posted:[{platform,date}]}
 const openForm = {};         // job id -> true while its 'Mark posted' form is open
@@ -190,7 +196,10 @@ function stats(rows) {
   const thisWeek = monday(new Date());
   $("sTotal").textContent = done.length;
   $("sWeek").textContent = done.filter(r => r.made_at && new Date(r.made_at) >= thisWeek).length;
-  $("sMinutes").textContent = (done.reduce((a, r) => a + (r.length || 0) * (r.parts || 1), 0) / 60).toFixed(1);
+  const totalSecs = done.reduce((a, r) => a + (r.length || 0) * (r.parts || 1), 0);
+  if (totalSecs >= 6) { $("sMinutes").textContent = (totalSecs / 60).toFixed(1); $("sMinutesLabel").textContent = "minutes of video"; }
+  else { $("sMinutes").textContent = Math.round(totalSecs); $("sMinutesLabel").textContent = "seconds of video"; }
+  $("weeksBox").classList.toggle("hidden", done.length < 3);   // a chart of nearly nothing reads as broken
   const builds = done.map(r => r.build_seconds).filter(Boolean);
   $("sBuild").textContent = builds.length ? mmss(builds.reduce((a, b) => a + b, 0) / builds.length) : "–";
   $("sRemakes").textContent = doneAll.filter(r => r.parent).length;
@@ -265,9 +274,9 @@ function rowHtml(r, older) {
   [r.mode === "own_audio" ? "Talking to camera" : r.mode === "voice" ? "Voice-over" : null,
    r.parts > 1 ? `${r.parts} parts` : null, r.clips ? `${r.clips} clips` : null,
    r.versions > 1 ? `Version ${versionNo(r)}` : null,
-   r.music ? "Music" : null, r.denoised ? "Noise removed" : null, r.private ? "Pictures stayed on this computer" : null,
+   r.music ? "Music" : null, r.denoised ? "Noise removed" : null, r.private ? "Your pictures were not shared" : null,
   ].filter(Boolean).forEach(t => chips.push(`<span class="chip plain">${esc(t)}</span>`));
-  if (r.warnings) chips.push(`<span class="chip warn">Notes</span>`);
+  if (r.warnings) chips.push(`<span class="chip warn">Things to check</span>`);
   if (r.status === "failed") chips.push(`<span class="chip bad">Didn't finish</span>`);
   if (r.status === "running" || r.status === "queued") chips.push(`<span class="chip warn">Still making…</span>`);
   const n = (r.files || []).length;
@@ -354,8 +363,8 @@ async function setStatus(job, status, platform, day, msgEl) {
 }
 
 async function del(job, whole) {
-  const text = whole ? "This removes the video and its saved clips from this computer. It can't be undone."
-                     : "This removes this earlier version from this computer. It can't be undone.";
+  const text = whole ? "This removes the video and its saved clips. It can't be undone."
+                     : "This removes this earlier version. It can't be undone.";
   if (!confirm(text)) return;
   try {
     const r = await fetch(`/api/jobs/${job}` + (whole ? "?all=1" : ""), { method: "DELETE" });

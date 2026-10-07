@@ -85,10 +85,21 @@ def rows(text):
 
 def write_ass(words, job_dir, name="captions.ass"):
     lines = group_lines(words) if settings.get("captions_on") and words else []
-    body = "\n".join(
-        f"Dialogue: 0,{_ts(l['start'])},{_ts(l['end'])},Default,,0,0,0,,"
-        + rows(l["text"].replace("{", "(").replace("}", ")"))
-        for l in lines)
+    base, size = int(HEIGHT * settings.get("caption_margin")), settings.get("caption_size")
+
+    def margin_for(stacked):
+        """A caption of 3 or more rows grows upward over the picture: sink it one row per extra row so its top edge sits
+        where a two-row caption's does. Never into the bottom 20% (the platforms' own buttons and title)."""
+        extra = stacked.count(r"\N") - 1
+        if extra < 1:
+            return 0   # 0 = the style's own margin
+        return max(int(HEIGHT * 0.2), base - round(size * 1.15) * extra)
+
+    out = []
+    for l in lines:
+        stacked = rows(l["text"].replace("{", "(").replace("}", ")"))
+        out.append(f"Dialogue: 0,{_ts(l['start'])},{_ts(l['end'])},Default,,0,0,{margin_for(stacked)},," + stacked)
+    body = "\n".join(out)
     ass = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 0\n\n"
            "[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,"
            "Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,"

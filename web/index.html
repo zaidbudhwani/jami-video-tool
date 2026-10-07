@@ -170,7 +170,7 @@
   .fix input, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; min-width: 0; }
   .fix input { flex: 1; }
   textarea { width: 100%; min-height: 80px; resize: vertical; }
-  .check { display: flex; gap: 10px; align-items: center; margin-top: 16px; font-size: 15px; }
+  .check { display: flex; gap: 10px; align-items: center; margin-top: 16px; font-size: 15px; min-height: 44px; }
   .check input { width: 20px; height: 20px; accent-color: var(--accent); }
   .summary { font-size: 14px; color: var(--accent); margin-top: 12px; min-height: 1.2em; }
   .row2 { display: flex; gap: 10px; }
@@ -178,7 +178,7 @@
   .secondary { background: var(--card) !important; color: var(--ink) !important; border: 1px solid var(--line) !important; }
   .version { display: inline-block; font-size: 13px; font-weight: 600; color: var(--clay-ink); background: var(--clay-soft); border-radius: 99px; padding: 2px 10px; margin-bottom: 10px; }
   .ready-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 0 4px 14px; }
-  .ready-link { font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .ready-link { font-weight: 600; text-decoration: none; white-space: nowrap; display: inline-block; padding: 12px 6px; }
   .note-box { background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; }
   .how { display: flex; gap: 10px; list-style: none; padding: 0; margin: 0 0 14px; counter-reset: s; }
   .how li { flex: 1; counter-increment: s; font-size: 14px; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
@@ -306,7 +306,7 @@
       <input id="hints" class="opt-field" maxlength="400" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. Ellis Park Dr, Shellsburg">
       <p class="help-line">Optional. A few street or town names help me spell them right in the captions.</p>
 
-      <label class="check top"><input type="checkbox" id="private"><span>Keep my pictures on this computer<br><span class="muted">Normally a few small pictures from your clips are sent to Claude, an AI helper, so it can match your clips to your words. Tick this to keep them here. Your clips then stay in the order you set.</span></span></label>
+      <label class="check top"><input type="checkbox" id="private"><span>Don't share any pictures from my clips<br><span class="muted">Normally a few small pictures from your clips go to an AI helper so it can match your clips to your words. Tick this to keep them private. Your clips then stay in the order you set.</span></span></label>
       <label class="check top"><input type="checkbox" id="denoise"><span>Remove background noise (wind, fans, traffic)</span></label>
       <p id="pickErr" class="err-box"></p>
       <p class="help-line" id="readyLine" style="text-align:center;margin-top:14px">Tap Make my video when your clips are in order.</p>
@@ -494,7 +494,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
 const TITLE = "Jami's Video Maker";
 const isAudio = f => /\.(m4a|mp3|wav|aac|caf|qta|opus|ogg|oga|amr|3ga|flac|aiff?|wma)$/i.test(f.name) || f.type.startsWith("audio");
 const isVideo = f => /\.(mp4|mov|m4v|3gp|webm|mkv|avi)$/i.test(f.name) || f.type.startsWith("video");
-const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ICON = {
   up: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 15l6-6 6 6"/></svg>',
   down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>',
@@ -505,7 +505,7 @@ const ICON = {
 let clips = [], voice = null, aiPrompt = "";
 let help = "";   // whom to ask, from /api/me (empty when nobody set it)
 let demoJob = null;   // the example video from /api/demo, when there is one
-const helpSentence = () => "Need help? " + (help || "Ask Zaid.");
+const helpSentence = () => "Need help? " + (help || "Tell the person who set this up for you.");
 const pad2 = n => String(n).padStart(2, "0");
 const mmss = s => { s = Math.round(s); return `${Math.floor(s / 60)}:${pad2(s % 60)}`; };
 const lenWords = s => s < 100 ? `${Math.round(s)} s` : mmss(s);
@@ -975,7 +975,7 @@ const FORMAT_NAMES = { house_tour: "House tour", recipe: "Recipe", tips: "Tips",
 const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 const fileMB = x => x >= 100 ? `${Math.round(x)} MB` : x >= 10 ? `${x.toFixed(0)} MB` : `${x.toFixed(1)} MB`;
-const secs = s => s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)}s` : `${Math.round(s)}s`;
+const secs = s => !Number.isFinite(+s) ? "" : s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)}s` : `${Math.round(s)}s`;
 let R = null;   // the finished video on screen: { id, r, parts }
 
 // A note for the team's records (what she copied, saved or posted). Fire and forget: it never slows or stops anything.
@@ -1118,7 +1118,7 @@ function finish(id, r) {
   // --- what I did, in plain words ---
   const chips = [`<span class="chip">Video is the right size for TikTok, Reels and Shorts</span>`];
   if (c && c.format_label) chips.push(`<span class="chip">Looks like a ${esc(c.format_label)} <button class="linkbtn chipbtn no-example" id="fmtChange">Not right?</button></span>`);
-  if (rep.settings && rep.settings.privacy === "private") chips.push(`<span class="chip">Pictures stayed on this computer</span>`);
+  if (rep.settings && rep.settings.privacy === "private") chips.push(`<span class="chip">Your pictures were not shared</span>`);
   if (rep.mode === "own_audio") chips.push(`<span class="chip">Used the sound from your clips</span>`);
   if (rep.music) chips.push(`<span class="chip">Music added</span>`);
   if (rep.denoised) chips.push(`<span class="chip">Background noise removed</span>`);
@@ -1201,7 +1201,7 @@ function showCopy(src, part) {
 }
 
 // "Before you post": the fixed list as tick boxes (kept in this browser), then anything specific to this video
-const FALLBACK_CHECKS = ["Your brokerage name is on it", "Anything you mention is still true", "Phone number and website are right",
+const FALLBACK_CHECKS = ["Anything you mention is still true", "Phone number and website are right",
   "Nobody identifiable, no license plates, no mail or family photos in the video"];
 function drawChecks(id, c) {
   const list = (c && c.checklist && c.checklist.length ? c.checklist : FALLBACK_CHECKS);

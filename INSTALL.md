@@ -98,12 +98,15 @@ Make one short video with two or three clips. If it works, she is set.
 ## If something goes wrong
 
 - Run the checker any time: `venv\Scripts\python check_setup.py` (add `--api` to test the key).
-  It says what is fine, what is missing, and the one line that fixes it.
+  It says what is fine, what is missing, and the one line that fixes it. It also warns if closing the laptop lid would stop the
+  website, if the "need help?" line (`HELP_CONTACT`) is empty, if her website is not yet in `prompts/contact.txt`, and if the disk is nearly full.
 - The installer stopped partway: fix what it named and double-click it again.
 - "winget is not recognized": open the Microsoft Store, install **App Installer**, run it again.
 - Videos fail on a clip: the page says which file. Technical detail is in `out\failures.jsonl`.
 
 ## Getting updates later
+
+For a weekly backup, double-click **Schedule Backup.bat** and type 1 (see HANDOVER.md). **Start Website.bat** now starts the website and the tunnel again by itself if either stops.
 
 Double-click **Update Video Maker.bat** in the folder, or **Get Video Maker.bat** again. It gets the latest
 version and re-checks the install. Her settings, accounts and videos are kept.
@@ -116,3 +119,6 @@ and a freshly installed copy made a real video. The GitHub sign-in step itself w
 that laptop was already signed in. **Not tested:** a computer that has never had Python or ffmpeg, an
 older or slower computer, or any computer other than Zaid's. Do the first real install on a teammate's
 Windows laptop before Jami's.
+
+Also **not tested** on any computer but Zaid's: the Docker image (never built), iPhone and Android browsers (including recording a
+voice-over in the browser on an iPhone), a Mac, and the real 150 MB upload from a phone through the tunnel. See README.md "What was tested, and what was not".

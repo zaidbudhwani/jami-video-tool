@@ -368,6 +368,10 @@ def main():
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless="--show" not in sys.argv)
+            # The site now sends a security policy, and Playwright's wait_for_function() needs eval, so every context the tests
+            # open ignores the policy unless a part asks otherwise (the fixer part passes bypass_csp=False to test it for real).
+            _new_context = browser.new_context
+            browser.new_context = lambda **kw: _new_context(**{"bypass_csp": True, **kw})
             page = browser.new_context(viewport={"width": 430, "height": 900}).new_page()   # phone-sized, like hers
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))

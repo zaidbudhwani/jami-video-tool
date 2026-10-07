@@ -263,12 +263,12 @@ def main(argv=None):
         if copy_status != "ok":
             if not writer.has_key():
                 print("6/6 Writing titles, hook, description (auto, from her own words)...")
-            local_copy.write_local_copy(transcript, job)
+            local_copy.write_local_copy(transcript, job, unsure=[u["word"] for u in unsure])
             copy_status = "ok (auto)"
 
     if len(parts) > 1 and (job / "copy.json").exists() and not kept:
         print(f"   Writing a title and captions for each of the {len(parts)} parts...")
-        local_copy.add_part_copy(job, outputs, use_ai=writer.has_key() and not ai_note and not a.no_writer)
+        local_copy.add_part_copy(job, outputs, use_ai=writer.has_key() and not ai_note and not a.no_writer, unsure=unsure)
     if (job / "copy.json").exists():
         local_copy.attach_review_notes(job, transcript, [ai_note] if ai_note else ())
 

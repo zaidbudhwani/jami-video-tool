@@ -87,12 +87,23 @@ def get(key):
     return _current[key]
 
 
+# Choices about the look and feel that are worth keeping for every future video. Per-video things (what kind of
+# video it is, the names to listen for, one-off switches) are never saved: they would leak into the next video.
+REMEMBER_KEYS = ("captions_on", "caption_size", "caption_margin", "pause_gap", "remove_fillers", "skip_dead_start",
+                 "stabilize", "framing", "denoise", "music_on", "music_db")
+
+
 def remember(changes, path=None):
-    """Save changes so future videos use them."""
+    """Save changes so future videos use them. Only the look-and-feel keys, and only what she changed, so a later
+    change to the built-in defaults still reaches her. Returns the keys that were saved."""
     prefs = load_prefs(path)
-    fixes = {**prefs.get("caption_fixes", {}), **changes.get("caption_fixes", {})}
-    prefs.update({k: v for k, v in changes.items() if k in DEFAULTS and k != "caption_fixes"})
+    fixes = {**prefs.get("caption_fixes", {}), **(changes.get("caption_fixes") or {})}
+    kept = {k: v for k, v in changes.items() if k in REMEMBER_KEYS}
+    checked = clamp({**DEFAULTS, **kept})          # same limits as a run, applied to what she changed
+    prefs = {k: v for k, v in prefs.items() if k in REMEMBER_KEYS}   # also drops per-video keys saved by older versions
+    prefs.update({k: checked[k] for k in kept})
     prefs["caption_fixes"] = fixes
     target = prefs_path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(clamp({**DEFAULTS, **prefs}), indent=2), encoding="utf-8")
+    target.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
+    return sorted(kept)

@@ -60,9 +60,17 @@ Known sharp edges:
 
 ## If you change code
 
-- Test for real before saying it works: `venv\Scripts\python tests\e2e_site.py` (3 minutes, starts its own
-  copy of the site with throwaway data), `--full` for the tour and talking-video runs, `--ai` for the Claude
-  features (uses the real key, about 5 cents).
+- Test for real before saying it works. Unit tests: `venv\Scripts\python tests	est_<name>.py` for `engine`, `content`, `ops`,
+  `backend_a`, `backend_b`, `fixer`, `yt_report` (plain scripts, PASS/FAIL lines, no Claude calls). Browser tests:
+  `venv\Scripts\python tests\e2e_site.py` (3 minutes; starts its own copy of the site with throwaway data on port 8011, or on
+  `E2E_PORT`; `E2E_ONLY=<part>` runs one `tests/e2e_part_<part>.py`; `--full` adds the tour and the talking video; `--ai` tests
+  the Claude features with the real key, about 5 cents; `--show` shows the browser). Test your own changes on your own port.
+- Settings, `report.json` and `copy.json` fields and the website endpoints are listed in README.md. Update them when you change them.
+- Everything Jami sees is plain English: no file paths, no code words, no blame. Her files are named only as she named them.
+- Copy about a property or a place describes the place, never who it suits (Fair Housing: no "family-friendly", "safe area", "perfect for").
+- Nothing posts automatically and the tool never emails or texts anyone. No posting APIs, no social logins.
+- Docs: README.md (everything), HANDOVER.md (running it), INSTALL.md (a new computer), JAMI-QUICKSTART.md (for Jami, plain words),
+  DEMO-DAY.md (showing the half-finished product), SETUP_YOUTUBE.md (the class report).
 - Never add AI-generated footage, voice or images; re-check YouTube/TikTok/Meta AI-label rules first.
 - Her style is raw: no transitions, zooms or effects. Problems should be fixed where possible and otherwise
   shown as a plain warning; a warning must never stop a video.

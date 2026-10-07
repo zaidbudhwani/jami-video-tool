@@ -31,4 +31,4 @@ ENV JAMI_DATA_DIR=/data JAMI_HOSTED=1 PORT=8000
 EXPOSE 8000
 HEALTHCHECK CMD curl -fs http://localhost:8000/healthz || exit 1
 # Set ADMIN_USER + ADMIN_PASSWORD (first account), ANTHROPIC_API_KEY and optionally APP_PASSWORD (creates "jami")
-CMD ["sh", "-c", "uvicorn web.app:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "uvicorn web.app:app --host 0.0.0.0 --port ${PORT} --no-proxy-headers"]

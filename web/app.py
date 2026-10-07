@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
 
+from fastapi.exceptions import RequestValidationError
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -77,7 +78,35 @@ def _auto_slim():
         print(f"Tidy-up skipped: {e}", flush=True)
 
 
-threading.Thread(target=_auto_slim, daemon=True, name="auto-slim").start()
+def _tidy_uploads(max_age_days=2, now=None):
+    """Remove uploads that were never made into a video (a dropped connection, a file that wouldn't open) after a couple
+    of days, and keep the click and failure logs from growing for ever. Returns how many upload folders were removed."""
+    now = now or time.time()
+    gone = 0
+    try:
+        for d in UPLOADS.iterdir():
+            if d.is_dir() and not (OUT / f"{d.name}.source").exists() and now - d.stat().st_mtime > max_age_days * 86400:
+                shutil.rmtree(d, ignore_errors=True)
+                (OUT / f"{d.name}.owner").unlink(missing_ok=True)
+                gone += 1
+    except OSError:
+        pass
+    for log in (OUT / "events.jsonl", OUT / "failures.jsonl"):
+        try:
+            lines = log.read_text(encoding="utf-8").splitlines()
+            if len(lines) > 20000:
+                log.write_text("\n".join(lines[-10000:]) + "\n", encoding="utf-8")
+        except OSError:
+            pass
+    return gone
+
+
+def _housekeeping():
+    _auto_slim()
+    _tidy_uploads()
+
+
+threading.Thread(target=_housekeeping, daemon=True, name="auto-slim").start()
 
 
 def _hosted(request):
@@ -97,6 +126,12 @@ def _wants_login(request):
         return True    # accounts exist but can't be read: never fall open into "no login"
 
 
+@app.exception_handler(RequestValidationError)
+async def _plain_validation(request: Request, exc: RequestValidationError):
+    """A form or address with a wrong value gets a plain sentence, not the framework's technical list."""
+    return JSONResponse({"detail": "That request wasn't understood. Please try again."}, status_code=400)
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     resp = await call_next(request)
@@ -104,9 +139,15 @@ async def security_headers(request: Request, call_next):
     resp.headers.setdefault("X-Frame-Options", "DENY")          # nobody can put the site inside another page
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     kind = resp.headers.get("content-type", "")
-    if (request.url.path.startswith("/api/") or kind.startswith("text/html")) \
-            and not kind.startswith(("video/", "image/", "application/zip")):
-        resp.headers["Cache-Control"] = "no-store"   # her data and the pages are never kept by a browser or a proxy
+    if request.url.path.startswith("/api/") or kind.startswith("text/html"):
+        # Her data, her videos and the pages are never kept by a proxy or a CDN (a CDN caches by ".mp4" or ".jpg",
+        # whoever is asking), so the video and picture files get the same header as the answers
+        resp.headers["Cache-Control"] = "private, no-store"
+    resp.headers.setdefault("Content-Security-Policy",
+                            "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+                            "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                            "font-src 'self' https://fonts.gstatic.com data:; connect-src 'self'; frame-ancestors 'none'; "
+                            "base-uri 'self'; form-action 'self'")
     return resp
 
 
@@ -116,7 +157,16 @@ async def require_login(request: Request, call_next):
     if path in PUBLIC:
         return await call_next(request)
     if not _wants_login(request):
-        request.state.user = auth.LOCAL_USER   # the owner on their own computer: no login
+        # The owner on their own computer: no login. So the request must really come from a page on this computer:
+        # a local name in the address (not a web page tricking the browser by DNS rebinding) and, for anything that
+        # changes something, no other web site as the sender (a cross-site form post).
+        if not _local_host_name(request):
+            return JSONResponse({"detail": "This address can't be used. Open the Video Maker from http://localhost:8000."},
+                                status_code=403)
+        origin = request.headers.get("origin")
+        if request.method not in ("GET", "HEAD", "OPTIONS") and origin and origin.split("://", 1)[-1] != request.headers.get("host"):
+            return JSONResponse({"detail": "That request came from another web page, so it was refused."}, status_code=403)
+        request.state.user = auth.LOCAL_USER
         return await call_next(request)
     user = auth.read_cookie(request.cookies.get(auth.COOKIE))
     if not user:
@@ -133,10 +183,12 @@ async def require_login(request: Request, call_next):
 
 def _client_ip(request):
     """Who is asking, for the sign-in limiter. The forwarded-for headers are only believed when the request really
-    came from this computer (the tunnel or a local proxy); anyone else could write anything in them."""
+    came from this computer (the tunnel or a local proxy); anyone else could write anything in them. Behind a
+    hosting proxy everyone shares the proxy's address, so the limit is effectively per name, which is what we want
+    (the Dockerfile runs uvicorn with --no-proxy-headers so a typed X-Forwarded-For can't pose as another address)."""
     host = request.client.host if request.client else ""
     if host in ("127.0.0.1", "::1", "localhost"):
-        fwd = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        fwd = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
         return fwd or host
     return host
 
@@ -158,6 +210,9 @@ def _help_contact():
 
 async def _json_body(request):
     """The request body as a dict, or a plain 400."""
+    # Only a JSON body. A web page on another site can send "text/plain" without asking first, but not this.
+    if not (request.headers.get("content-type") or "").lower().startswith("application/json"):
+        raise HTTPException(400, "That request wasn't understood. Please try again.")
     try:
         body = await request.json()
     except ValueError:
@@ -247,16 +302,20 @@ def help_info():
     return {"contact": _help_contact()}
 
 
+def _local_host_name(request):
+    """The page was reached by a local name (localhost, 127.0.0.1, [::1]). A web page that tricks the browser into
+    talking to this computer under its own name (DNS rebinding) is refused."""
+    hdr = (request.headers.get("host") or "").strip().lower()
+    name = hdr[:hdr.index("]") + 1] if hdr.startswith("[") else hdr.rsplit(":", 1)[0] if ":" in hdr else hdr
+    return name in ("localhost", "127.0.0.1", "[::1]")
+
+
 def _on_this_computer(request):
     """Only someone sitting at the computer running the tool, never a visitor through the public link."""
     host = request.client.host if request.client else ""
     if _hosted(request) or host not in ("127.0.0.1", "::1", "localhost"):
         return False
-    # The page must also have been reached by a local name: a web page that tricks the browser into talking to
-    # 127.0.0.1 under its own name (DNS rebinding) is refused.
-    hdr = (request.headers.get("host") or "").strip().lower()
-    name = hdr[:hdr.index("]") + 1] if hdr.startswith("[") else hdr.rsplit(":", 1)[0] if ":" in hdr else hdr
-    return name in ("localhost", "127.0.0.1", "[::1]")
+    return _local_host_name(request)
 
 
 @app.get("/api/local-reset")
@@ -460,6 +519,10 @@ def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Opt
     if voice:  # no voice-over = use the clips' own sound
         with open(folder / f"voice{Path(voice.filename).suffix.lower()}", "wb") as fh:
             shutil.copyfileobj(voice.file, fh)
+    empty = [f.name for f in folder.iterdir() if f.is_file() and f.stat().st_size == 0]
+    if empty:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise HTTPException(400, "One of the files is empty (0 bytes). Check it opens on your phone, then pick it again.")
     (folder / "original_names.json").write_text(
         json.dumps([c.filename for c in clips] + ([voice.filename] if voice else []), indent=1), encoding="utf-8")
 
@@ -651,8 +714,11 @@ async def upload_start(request: Request):
         raise HTTPException(400, f"I can't use {voice.get('name')} as a voice-over. Use a voice recording (.m4a, .mp3, .wav).")
     extras = _clean_extras(body)
     try:
-        sizes = [int(c.get("size") or 0) for c in clips] + ([int(voice.get("size") or 0)] if voice else [])
-    except (TypeError, ValueError):
+        raw_sizes = [c.get("size") or 0 for c in clips] + ([voice.get("size") or 0] if voice else [])
+        if any(isinstance(x, bool) for x in raw_sizes):
+            raise ValueError
+        sizes = [int(x) for x in raw_sizes]
+    except (TypeError, ValueError, OverflowError):
         raise HTTPException(400, "That request wasn't understood. Please pick your files again.")
     if any(s <= 0 for s in sizes):
         raise HTTPException(400, "One of the files is empty (0 bytes). Check it opens on your phone, then pick it again.")
@@ -682,8 +748,32 @@ async def upload_start(request: Request):
 def upload_progress(job_id: str, request: Request):
     """How much of each file has arrived, so a dropped upload can carry on from there."""
     pend = _my_upload(request, job_id)
+    for s in pend["slots"]:
+        _drop_if_overlong(job_id, s)
     return {"job_id": job_id, "started": pend.get("started", False),
             "slots": [{"slot": s["slot"], "received": _got(UPLOADS / job_id / s["slot"]), "size": s["size"]} for s in pend["slots"]]}
+
+
+_slot_locks = {}
+_slot_locks_guard = threading.Lock()
+
+
+def _lock_for(*key):
+    """One lock per upload slot (or per upload), so two requests for the same piece can't both write it."""
+    with _slot_locks_guard:
+        return _slot_locks.setdefault(key, threading.Lock())
+
+
+def _drop_if_overlong(job_id, spec):
+    """A file with more bytes than it should have (two copies of a piece arrived at once) can never be finished:
+    start that file again from zero so the page sends it afresh."""
+    path = UPLOADS / job_id / spec["slot"]
+    with _lock_for(job_id, spec["slot"]):
+        if _got(path) > spec["size"]:
+            try:
+                path.unlink()
+            except OSError:
+                pass
 
 
 @app.put("/api/uploads/{job_id}/{slot}")
@@ -693,17 +783,27 @@ async def upload_chunk(job_id: str, slot: str, offset: int, request: Request):
     spec = next((s for s in pend["slots"] if s["slot"] == slot), None)
     if not spec:
         raise HTTPException(404, "Unknown file in this upload.")
-    path = UPLOADS / job_id / slot
-    have = _got(path)
-    if offset != have:
-        return JSONResponse({"detail": "out of step", "received": have}, status_code=409)
-    data = await request.body()
-    if len(data) > CHUNK_MAX:
+    try:
+        declared = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        declared = 0
+    if declared > CHUNK_MAX:
         raise HTTPException(413, "That piece is too big.")
-    if have + len(data) > spec["size"]:
-        raise HTTPException(400, "More data arrived than the file's size. Please pick your files again.")
-    with open(path, "ab") as fh:
-        fh.write(data)
+    data = bytearray()
+    async for part in request.stream():          # never hold more than one piece in memory
+        data += part
+        if len(data) > CHUNK_MAX:
+            raise HTTPException(413, "That piece is too big.")
+    data = bytes(data)
+    path = UPLOADS / job_id / slot
+    with _lock_for(job_id, slot):                # check and write as one step: a repeated piece can't be added twice
+        have = _got(path)
+        if offset != have:
+            return JSONResponse({"detail": "out of step", "received": have}, status_code=409)
+        if have + len(data) > spec["size"]:
+            raise HTTPException(400, "More data arrived than the file's size. Please pick your files again.")
+        with open(path, "ab") as fh:
+            fh.write(data)
     return {"received": have + len(data), "size": spec["size"]}
 
 
@@ -725,11 +825,19 @@ def _estimate_trimmed(voice_path):
 @app.post("/api/uploads/{job_id}/finish")
 def upload_finish(job_id: str, request: Request):
     """All pieces are in: check they are whole, check the voice-over length early, then start making the video."""
+    _my_upload(request, job_id)
+    with _lock_for("finish", job_id):   # a second tap waits here, then sees the video is already being made
+        return _finish_locked(job_id, request)
+
+
+def _finish_locked(job_id, request):
     from jami_tool.config import MAX_SECONDS
-    pend = _my_upload(request, job_id)
+    pend = _pending(job_id)
     folder = UPLOADS / job_id
     if pend.get("started"):
         return {"job_id": job_id}   # the reply was lost on the way back and she tapped again: don't make it twice
+    for s in pend["slots"]:
+        _drop_if_overlong(job_id, s)
     short = [s["name"] for s in pend["slots"] if _got(folder / s["slot"]) != s["size"]]
     if short:
         raise HTTPException(409, "Some of your files didn't finish uploading: " + ", ".join(short))
@@ -797,8 +905,11 @@ async def reorder_clips(job_id: str, request: Request):
     """Make the video again with her clips in a new order, reusing the files already uploaded. Body: {"order": [3, 1, 2]}."""
     owner = _mine(request, job_id)
     try:
-        order = [int(x) for x in (await request.json()).get("order", [])]
-    except (ValueError, TypeError, AttributeError):
+        order = [x for x in (await _json_body(request)).get("order", [])]
+        if any(isinstance(x, bool) for x in order):
+            raise ValueError
+        order = [int(x) for x in order]
+    except (ValueError, TypeError, AttributeError, OverflowError):
         raise HTTPException(400, "That order wasn't understood.")
     src = _read(OUT / f"{job_id}.source")
     if not src or not Path(src).is_dir():
@@ -855,6 +966,8 @@ def _settings_arg(job_id, overrides):
 
 
 def _start(job_id, folder, user, extra=()):
+    if job_id in jobs or (OUT / job_id).exists():
+        return   # this video is already being made (or was): never start it twice
     jobs[job_id] = {"status": "queued", "queued_at": time.time(), "eta_minutes": _eta_minutes(folder)}
     (OUT / f"{job_id}.owner").write_text(user, encoding="utf-8")
     (OUT / f"{job_id}.source").write_text(str(folder), encoding="utf-8")  # remakes survive a restart
@@ -907,14 +1020,18 @@ async def feedback(job_id: str, request: Request):
     # Only settings with the right kind of value get through (a number for a number...); anything else is dropped
     changes = clean_values(body.get("changes"))
     if "caption_fixes" in changes:
-        changes["caption_fixes"] = {str(k).strip(): str(v).strip() for k, v in changes["caption_fixes"].items()
-                                    if str(k).strip() and str(v).strip()}
+        # no { } or backslashes (they are subtitle codes) and a sane length
+        _tidy = lambda t: re.sub(r"[{}\\]", "", str(t)).strip()[:80]
+        changes["caption_fixes"] = {_tidy(k): _tidy(v) for k, v in changes["caption_fixes"].items()
+                                    if _tidy(k) and _tidy(v)}
     by_hand = body.get("by_hand_minutes")
     by_hand = int(by_hand) if (isinstance(by_hand, (int, float)) and not isinstance(by_hand, bool)
                                and 1 <= by_hand <= 1440) else None
     remember = bool(body.get("remember"))
     comment = str(body.get("comment") or "")[:2000]
     remake = bool(body.get("remake"))
+    if remake and jobs.get(job_id, {}).get("status") in ("queued", "running"):
+        raise HTTPException(409, "This video is still being made. Try again when it's finished.")
 
     typed, unsupported, how, ai_cost = {}, [], "none", 0.0
     if comment.strip() and remake:
@@ -940,9 +1057,12 @@ async def feedback(job_id: str, request: Request):
                    "ai_cost_usd": ai_cost})
     # Only her button choices are remembered for future videos. A change that came from typed words is a guess by
     # the AI about what she meant, so it applies to this video only and never sticks to her account.
-    remembered = sorted(changes) if (remember and changes) else []
-    if remembered:
-        S.remember(changes, _prefs_file(owner or user))
+    # Only the look-and-feel choices are kept: what kind of video it is and the names to listen for belong to this video.
+    remembered = []
+    if remember and changes:
+        remembered = S.remember(changes, _prefs_file(owner or user))
+        if changes.get("caption_fixes") and "caption_fixes" not in remembered:
+            remembered.append("caption_fixes")
     if not remake or not merged:
         return {"ok": True, "applied": applied, "unsupported": unsupported, "remembered": remembered}
 
@@ -990,6 +1110,18 @@ def _transcript(d, report):
     return {"burned_in": bool(files), "parts": parts, "text": "\n\n".join(parts)}
 
 
+def _public_report(report):
+    """The report as the page may see it: no place on the server's disk (the page works from file names)."""
+    if isinstance(report, dict):
+        report.pop("final", None)
+    return report
+
+
+def _finished(job_id):
+    """A video that has a result (or is marked done). Posting marks and counts only make sense for those."""
+    return jobs.get(job_id, {}).get("status") == "done" or (OUT / job_id / "report.json").exists()
+
+
 @app.get("/api/jobs/{job_id}")
 def job_status(job_id: str, request: Request):
     """Where a video is. A video this account ever started always answers in the same shape (status, error,
@@ -1015,7 +1147,7 @@ def job_status(job_id: str, request: Request):
         out["step"] = _plain_step(steps[-1]) if steps else "Starting..."
     d = OUT / job_id
     if job["status"] == "done":
-        out["report"] = json.loads((d / "report.json").read_text(encoding="utf-8"))
+        out["report"] = _public_report(json.loads((d / "report.json").read_text(encoding="utf-8")))
         if (d / "copy.json").exists():
             out["copy"] = json.loads((d / "copy.json").read_text(encoding="utf-8"))
         if (d / "ai_prompt.txt").exists():
@@ -1105,6 +1237,8 @@ EVENT_KINDS = ("copy", "download", "posted")
 async def job_event(job_id: str, request: Request):
     """Body: {"kind": "copy"|"download"|"posted", "platform": optional short name}. One line in out/events.jsonl."""
     _mine(request, job_id)
+    if not _finished(job_id):
+        raise HTTPException(409, "This video isn't finished yet.")
     body = await _json_body(request)
     kind = body.get("kind")
     if kind not in EVENT_KINDS:
@@ -1440,6 +1574,8 @@ async def job_posting_set(job_id: str, request: Request):
     """Body: {"status": "draft"|"reviewed"|"posted", "platform": optional, "date": optional YYYY-MM-DD (default today)}.
     Returns the same shape as GET. The date can't be more than a day ahead."""
     _mine(request, job_id)
+    if not _finished(job_id):
+        raise HTTPException(409, "This video isn't finished yet.")
     user = request.state.user
     body = await _json_body(request)
     status = body.get("status")
@@ -1570,7 +1706,7 @@ def demo_info():
         return {"available": False, "job": None}
     d = OUT / did
     try:
-        job = {"status": "done", "report": json.loads((d / "report.json").read_text(encoding="utf-8"))}
+        job = {"status": "done", "report": _public_report(json.loads((d / "report.json").read_text(encoding="utf-8")))}
         if (d / "copy.json").exists():
             job["copy"] = json.loads((d / "copy.json").read_text(encoding="utf-8"))
         job["transcript"] = _transcript(d, job["report"])
@@ -1700,9 +1836,13 @@ def admin_resolve(fid: str, request: Request):
     _admin(request)
     with feedback_lock:
         items = _read_feedback()
+        found = False
         for it in items:
             if it.get("id") == fid:
                 it["status"] = "resolved"
+                found = True
+        if not found:
+            raise HTTPException(404, "That item isn't there any more.")
         FEEDBACK_LOG.write_text("".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items), encoding="utf-8")
     return {"ok": True}
 

@@ -88,9 +88,9 @@ def _run(page, ctx, out, made):
     check("My videos: a single video has a plain Download", page.locator(".row", has_text="Seed Alpha tour").locator("a[download]").all_inner_texts() == ["Download"])
     row_a = page.locator(".row", has_text="Seed Alpha tour").first
     chips = row_a.locator(".chip").all_inner_texts()
-    check("My videos: plain chips (Notes, Version 2, Draft)", "Notes" in chips and "Version 2" in chips and "Draft" in chips
+    check("My videos: plain chips (Things to check, Version 2, Draft)", "Things to check" in chips and "Version 2" in chips and "Draft" in chips
           and not any("heads-up" in c or " of 2" in c for c in chips), chips)
-    check("My videos: the keep-on-this-computer note", "kept on this computer until you delete them" in page.locator(".note").inner_text())
+    check("My videos: the saved-here note", "saved here until you delete them" in page.locator(".note").inner_text())
     page.screenshot(path=SH / "screens-1-list.png", full_page=True)
 
     page.click("#older")
@@ -140,7 +140,7 @@ def _run(page, ctx, out, made):
     seen = []
     page.once("dialog", lambda d: (seen.append(d.message), d.dismiss()))
     page.locator(".row", has_text="Seed Parts talk").locator("[data-del]").click()
-    check("Delete: plain confirm text", seen and seen[0] == "This removes the video and its saved clips from this computer. It can't be undone.", seen)
+    check("Delete: plain confirm text", seen and seen[0] == "This removes the video and its saved clips. It can't be undone.", seen)
     check("Delete: cancelling keeps the video", api.get(f"{BASE}/api/jobs/scr-p1").ok)
     page.once("dialog", lambda d: d.accept())
     page.locator(".row", has_text="Seed Parts talk").locator("[data-del]").click()

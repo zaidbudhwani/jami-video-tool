@@ -118,7 +118,7 @@ def split_points(words, total):
 # ---------- retakes: she says a line, stumbles, and says it again ----------
 
 RETAKE_MIN_WORDS = 6      # shorter lines repeat on purpose ("location, location, location")
-RETAKE_SIMILAR = 0.85     # how alike the two takes read
+RETAKE_SIMILAR = 0.85     # how alike the two takes read (letters); the words must also be 90% the same and differ in no number or content word
 RETAKE_WITHIN = 45.0      # seconds between the start of the first take and the start of the repeat
 SENTENCE_GAP = 0.8        # a pause this long also ends a sentence when Whisper wrote no full stop
 TERMINAL = (".", "?", "!")
@@ -141,13 +141,53 @@ def sentences(words):
     return out
 
 
+# Words that can differ between two takes of the same sentence without changing what it says
+_SMALL = {"a", "an", "the", "and", "or", "but", "so", "then", "of", "to", "in", "on", "at", "it", "its", "is", "are", "was",
+          "that", "this", "i", "you", "we", "just", "really", "very", "actually", "basically", "like", "well", "now", "also"}
+_NUMBER_WORDS = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+                 "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty",
+                 "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million", "half",
+                 "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+                 "single", "double", "triple", "once", "twice"}
+
+
+def _is_number(tok):
+    return any(ch.isdigit() for ch in tok) or tok in _NUMBER_WORDS
+
+
+def _same_content(ta, tb):
+    """True when two token lists say the same thing: they differ only by small words, a spelling or ending
+    ('gutter'/'gutters') or a stutter, never by a number or a different word. 'check the roof' and 'check the
+    gutters', or 'three bedrooms' and 'four bedrooms', are parallel lines, not one line said twice."""
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        x, y = ta[i1:i2], tb[j1:j2]
+        if any(_is_number(t) for t in x + y):
+            return False
+        if op in ("delete", "insert"):
+            if not all(t in _SMALL for t in x + y):
+                return False
+        elif len(x) == len(y):
+            if not all(u == v or difflib.SequenceMatcher(None, u, v).ratio() >= 0.8 for u, v in zip(x, y)):
+                return False
+        elif not all(t in _SMALL for t in x + y):
+            return False
+    return True
+
+
 def _alike(a, b):
+    """Is b a second take of a? Near-identical wording with no differing content word or number, or the first take
+    is a sentence that broke off (no full stop) and the repeat carries on from the same words."""
     ta, tb = _norm(a), _norm(b)
     if len(ta) < RETAKE_MIN_WORDS or len(tb) < RETAKE_MIN_WORDS:
         return False
     chars = difflib.SequenceMatcher(None, " ".join(ta), " ".join(tb)).ratio()
     toks = difflib.SequenceMatcher(None, ta, tb).ratio()
-    return chars >= RETAKE_SIMILAR and toks >= 0.7
+    if chars >= RETAKE_SIMILAR and toks >= 0.9 and _same_content(ta, tb):
+        return True
+    # a stumble: the first take stops part-way (no full stop) and the repeat starts with exactly the same words
+    return (not a.rstrip().endswith(TERMINAL) and len(tb) > len(ta) and ta == tb[:len(ta)]) and len(ta) >= RETAKE_MIN_WORDS
 
 
 def find_retakes(words):

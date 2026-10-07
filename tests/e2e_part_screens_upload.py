@@ -277,7 +277,7 @@ def _run(page, ctx):
           page.get_attribute("#hints", "maxlength") == "400" and "names or places" in page.locator("#list").inner_text().lower())
     priv = page.locator("#private").locator("xpath=..").inner_text()
     check("su: the privacy box says plainly what is sent to Claude and why",
-          "Keep my pictures on this computer" in priv and "sent to Claude" in priv and "match your clips to your words" in priv, priv.replace("\n", " "))
+          "Don't share any pictures from my clips" in priv and "AI helper" in priv and "match your clips to your words" in priv and "Claude" not in priv and "computer" not in priv, priv.replace("\n", " "))
     page.evaluate("clearAll()")
 
     # ---------------------------------------------------------------- 6. failure screen + working screen text
@@ -382,7 +382,7 @@ def _run(page, ctx):
     browser2 = page.context.browser.browser_type.launch(args=[
         "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", f"--use-file-for-fake-audio-capture={wav}"])
     try:
-        c4 = browser2.new_context(viewport=PHONE, permissions=["microphone"])
+        c4 = browser2.new_context(viewport=PHONE, permissions=["microphone"], bypass_csp=True)
         c4.request.post(f"{BASE}/api/login", data=json.dumps({"username": "tester", "password": ctx.PASSWORD}), headers=J)
         p6 = c4.new_page()
         errs6, bodies, puts = [], [], []

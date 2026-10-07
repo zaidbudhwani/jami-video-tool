@@ -44,9 +44,16 @@ _PEOPLE = (r"(?:famil\w*|kids?|children|couples?|retire\w*|seniors?|professional
            r"growing|empty|entertainers?|investors?|people|someone|buyers?|those|anyone|everyone|the right)")
 _CONTEXT = {t: re.compile(rf"(?<![A-Za-z0-9]){t}\s+(?:[\w'-]+\s+){{0,2}}{_PEOPLE}(?![A-Za-z0-9])", re.I)
             for t in ("perfect for", "ideal for")}
+# "the safe at the back" is a box; "a safe place to live" is a claim about the area
+_CONTEXT["safe"] = re.compile(r"(?<![A-Za-z0-9])safe\s+(?:place|places|town|city|street|streets|spot|part|haven|living|location|"
+                              r"home|house|neighbou?rhood|community|enough|to\s+(?:live|raise|walk)|and\s+(?:quiet|secure|sound))"
+                              r"(?![A-Za-z0-9])", re.I)
 _FH_RX = [(w, _CONTEXT.get(w) or term_regex(w)) for w in FAIR_HOUSING]
 _HYPE_RX = [(w, term_regex(w)) for w in HYPE]
 _ALLOW_RX = [term_regex(w) for w in FH_ALLOW]
+# A real street name is not a claim about the neighbours: "220 Church St", "School Rd" (capitalised, then a street word)
+_STREET_RX = re.compile(r"\b(?:Church|School|Safe|Senior|Exclusive|Chapel|Prestige)\s+(?:St|Street|Rd|Road|Ave|Avenue|Dr|Drive|"
+                        r"Ln|Lane|Ct|Court|Blvd|Boulevard|Way|Pkwy|Parkway|Hwy|Highway|Cir|Circle|Pl|Place|Trl|Trail)\b\.?")
 
 
 def hashtag_words(text):
@@ -66,7 +73,7 @@ def fh_regex(term):
 
 def fh_hits(text):
     """Fair Housing risk words in text: whole words only, hashtags unpacked, a tiny allow-list for 'schoolhouse'."""
-    t = hashtag_words(text)
+    t = _STREET_RX.sub(" ", hashtag_words(text))
     for rx in _ALLOW_RX:
         t = rx.sub(" ", t)
     out, seen = [], set()
@@ -168,9 +175,10 @@ def looks_like_property(transcript):
 
 
 def is_property(fmt, topic, transcript):
-    """Fair Housing wording rules apply? A recipe never; a house tour or market update always; else the words decide."""
+    """Fair Housing wording rules apply? A recipe only when nothing says it is about a home (a wrong guess or choice of
+    "recipe" must not switch the check off for a house tour); a house tour or market update always; else the words decide."""
     if fmt == "recipe":
-        return False
+        return topic == "property_or_location" or looks_like_property(transcript)
     return bool(formats.FORMATS[fmt]["property"] or topic == "property_or_location" or looks_like_property(transcript))
 
 
@@ -482,7 +490,8 @@ def apply_disclosure(copy, disc=None):
 
 def checklist(prop, fmt=None):
     """The fixed 'Before you post' list. Always present, plain words."""
-    lines = ["Your brokerage name is on it",
+    # The brokerage line is only on the list while a disclosure is set (it is off at her request; nothing adds the name then)
+    lines = (["Your brokerage name is on it"] if disclosure_text() else []) + [
              "The home is still for sale" if fmt == "house_tour" else "Anything you mention is still true",
              "Phone number and website are right",
              "Nobody identifiable, no license plates, no mail or family photos in the video"]

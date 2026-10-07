@@ -5,20 +5,44 @@
 ## Three steps
 
 1. **Add your clips.** Tap the box and pick the videos from your phone (or drag them in on a computer).
-   Got a voice-over you recorded separately? Add that too. If you're just talking to the camera, no voice-over is needed.
+   Got a voice-over? Add that too, or tap **Record my voice-over** and talk right there. If you're just talking to the camera, no voice-over is needed.
 2. **Tap "Make my video."** It takes a few minutes. You can close the page: your video will be waiting under **My videos**.
-3. **Watch it, copy your captions, save it to your phone.** Each platform has its own caption, ready to copy.
+3. **Watch it, copy your captions, save it to your phone.** Each platform (YouTube Shorts, TikTok, Instagram Reels, Facebook Reels) has its own caption and tab, ready to copy.
 
 You always look at it first. Nothing is ever posted for you.
+
+Want to see one before you start? Tap **See an example of a finished video**.
+
+## Optional boxes on the first page
+
+- **Names or places I should know:** type a street, a town or a name (like "Ellis Park Dr, Shellsburg") so the captions spell it right.
+- **What kind of video is this?** House tour, recipe, tips, market update or questions and answers. It shapes the titles and captions. Leave it alone and the tool guesses.
+- **Remove background noise:** turns down wind, fans and traffic. Your voice stays natural.
+- **Don't share any pictures from my clips:** normally a few small pictures from your clips go to an AI helper to line them up with what you say. Tick this and none do (the clips then play evenly instead).
+- **What should I film this week?** Gives you a few ideas and what to film for each. You can ignore them.
 
 ## Getting the best result
 
 - **Start recording on the thing you're about to show,** not the floor. The first second of each clip is what viewers see.
 - **Hold the phone steady, tap the screen to focus, and film where it's bright.** It will tell you if a clip looks shaky, blurry or dark.
 - **Say numbers and addresses slowly and clearly.** The captions are written from what you say, so the phone number in your video
-  appears exactly as it was heard. The page lists numbers to double-check.
+  appears exactly as it was heard. The page lists words and numbers to double-check.
 - **Name the town.** If you say "Solon" or "Tiffin," the captions and hashtags use it. They never add a town you didn't say.
 - **Keep the voice-over under a minute** (about 55 seconds once the long pauses are cut). Talking-to-camera videos longer than that are split into parts.
+
+## What you'll see when your video is ready
+
+- **Your video**, then a "Next:" line: save it, copy a caption, post it yourself.
+- **Captions for each platform** and three title ideas, with a Copy button on each.
+- **Before you post:** a short checklist (phone number and website right, the home still for sale, nobody identifiable in the video).
+- **Which clip is where** and **What the captions say**, so you can see how it was put together.
+- **What I did:** plain notes such as pauses I cut, a clip that was shaky so I used a steadier part, or a clip I moved to match your words.
+- **Check these words:** a few words I wasn't sure I heard right. Fix any that are wrong and the video is made again.
+- **You mention things I couldn't show:** something you talked about that none of your clips shows, with an idea of what to film.
+- **Repeated lines I cut:** if you said a line twice in a row, I kept your last take. If I got it wrong, tap **Keep both takes**.
+- **Start at the hook?** If your video opens with a greeting before your real first line, you can start at the real line instead. It only happens if you tap it.
+- **Post pack:** one download with your video, a captions file, a cover picture and your captions as text, so you have everything in one place to post by hand.
+- **Posted it?** Tap it after you post, so **My videos** keeps track of this week against your goal of 3 to 5. You can also set a reminder on your calendar.
 
 ## If something looks off
 
@@ -28,11 +52,16 @@ You always look at it first. Nothing is ever posted for you.
 - **Captions too big, too small, too high:** the same box. You can tick "use these for all my future videos."
 - **"Check before posting" notes:** things *you said* that are worth a second look (a phone number, or a phrase like "close to
   schools" that Fair Housing guidance says to avoid). Re-record that line if you want it gone.
+- **Something went wrong:** the page says what happened in plain words and keeps your clips. Tap **Make it again**.
 
 ## Saving to your phone
 
 On a phone, tap **Save to my phone**, then **Save Video**. It goes into Photos, ready to post from the app.
 On a computer, tap **Download video.**
+
+## My videos
+
+Your videos are listed under **My videos**, newest first. Open one to see it again, **Delete** one you don't want, or change your password under **Account**.
 
 ## Stuck?
 
@@ -52,3 +81,4 @@ After the computer restarts or its Wi-Fi drops you may get a **new link**: use t
 2. Double-click **Start Website.bat**; wait for the banner with the link.
 3. On a phone using **cellular** (Wi-Fi off), open the link, sign in and upload **one 150 MB clip**.
 4. Send Jami the link. Once a month do the 10-minute check in HANDOVER.md.
+5. Before a demo, follow DEMO-DAY.md.

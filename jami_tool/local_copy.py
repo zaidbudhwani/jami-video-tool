@@ -77,6 +77,9 @@ def places_said(transcript, hints=None):
     return found
 
 
+_SENT_SPLIT = re.compile(r"(?<=[.!?])\s+")   # after a full stop
+
+
 def platform_captions(title, hook, desc, cta, prop, transcript="", fmt=None, hints=None):
     """No-AI version: the same words reshaped to each platform's habits. Hashtags only name places she said."""
     fmt = fmt or ("house_tour" if prop else "tips")
@@ -94,7 +97,7 @@ def platform_captions(title, hook, desc, cta, prop, transcript="", fmt=None, hin
         "tiktok": f"{hook.rstrip('.')} {' '.join(tags[:4])}",
         # dict.fromkeys drops the hook when it is the same sentence as the first line
         "instagram_reels": "\n".join(dict.fromkeys(([] if first.startswith(hook.rstrip(".?!")) else [hook.rstrip(".") + "."]) + [first, cta])) + "\n\n" + " ".join(tags[:5]),
-        "facebook_reels": f"{desc} {cta} {tags[0]}",
+        "facebook_reels": f"{' '.join(_SENT_SPLIT.split(desc.strip())[:2])} {cta} {tags[0]}",
     }
 
 
@@ -117,6 +120,23 @@ def without_schools(sents):
     return out or [s for s in sents if not _SCHOOL.search(s)]
 
 
+# Telling a story ("He goes, can I tell you exactly...", "I'm like, no way"): the words are somebody else's, so they make
+# a poor title or hook once taken out of the story
+QUOTED = re.compile(r"^(?:and |so |then |but )?(?:he|she|they|i|we|you)(?:'m| am| was| were)?\s+(?:goes|go|like|says|say|said|asked|asks)\b", re.I)
+
+
+def usable_sentences(sents, unsure=()):
+    """Sentences fit to be a title or a hook: not a quote out of a story, and without a word the speech-to-text was
+    unsure about (a misheard word in a title is easy to miss). Falls back to all of them when nothing is left."""
+    bad = {re.sub(r"\W+", "", w).lower() for w in unsure if re.sub(r"\W+", "", str(w))}
+
+    def has_bad(sentence):
+        return any(re.sub(r"\W+", "", t).lower() in bad for t in sentence.split())
+
+    good = [x for x in sents if not QUOTED.match(x) and not has_bad(x)]
+    return good or [x for x in sents if not QUOTED.match(x)] or sents
+
+
 def _pick_hook(sents):
     """A hook of 8 words or fewer that is a whole thought when she has one, else a clean cut of her first line."""
     short = [s for s in sents[:6] if 3 <= len(s.rstrip(".!?").split()) <= 8 and not re.search(r"\d{3}", s)]
@@ -126,21 +146,25 @@ def _pick_hook(sents):
     first_q = next((s for s in sents if s.endswith("?")), None)
     if first_q:
         return shorten(first_q, 8)
+    if short:
+        return short[0].rstrip(".!")   # a whole sentence beats a cut one
     if sents and len(sents[0].rstrip(".!?").split()) <= 8:
         return sents[0].rstrip(".!")
     return shorten(sents[0], 8)
 
 
-def make_copy(transcript, fmt=None, hints=None):
+def make_copy(transcript, fmt=None, hints=None, unsure=()):
+    """unsure: words the speech-to-text was not sure it heard; sentences with them stay out of the title and the hook."""
     sents = sentences(transcript) or [transcript.strip()]
     fmt = fmt if fmt in formats.FORMATS else formats.resolve(transcript, settings_format())
     prop = is_property(fmt, None, transcript)
     if prop:
         sents = without_schools(sents) or sents
 
-    questions = [s for s in sents if s.endswith("?")]
+    pool = usable_sentences(sents, unsure)
+    questions = [s for s in pool if s.endswith("?")]
     # phone numbers and addresses make poor titles
-    title_src = [s for s in sents if not re.search(r"\d{3}", s)] or sents
+    title_src = [s for s in pool if not re.search(r"\d{3}", s)] or pool
     picks = []
     place = (places_said(transcript, hints) or [None])[0]
     if fmt == "house_tour" and place:
@@ -154,11 +178,15 @@ def make_copy(transcript, fmt=None, hints=None):
     while len(titles) < 3:
         titles.append(titles[0])
 
-    hook = _pick_hook(sents)
+    hook = _pick_hook(pool)
     desc = " ".join(sents[:3])
     cta = formats.FORMATS[fmt]["cta"]
 
     notes = []
+    for t in titles[:1] if titles else []:
+        shaky = [w for w in unsure if re.search(rf"(?<![A-Za-z0-9]){re.escape(str(w))}(?![A-Za-z0-9])", " ".join([*titles, hook]), re.I)]
+        if shaky:
+            notes.append(f"I wasn't sure I heard \"{shaky[0]}\" right and it's in the title or hook. Please check it before posting.")
     text = " ".join([*titles, hook, desc])
     notes += [f"Hype word in her transcript: {w!r}. Consider rewording." for w in hype_hits(text)]
     if prop:
@@ -249,7 +277,7 @@ def part_title(title, n, total):
     return base + suffix
 
 
-def add_part_copy(job_dir, outputs, use_ai):
+def add_part_copy(job_dir, outputs, use_ai, unsure=()):
     """A long talking video is posted as Part 1, Part 2... and each part needs its own title and captions, written from
     what is said in THAT part. Adds copy["parts"]; the top-level copy stays for the whole video. Each part has a
     "label" ('Part 2 of 3') and its titles end with it."""
@@ -270,7 +298,8 @@ def add_part_copy(job_dir, outputs, use_ai):
             finally:
                 shutil.rmtree(sub_dir, ignore_errors=True)
         if sub is None:
-            sub = make_copy(o.get("text") or "", fmt=copy.get("format"))
+            sub = make_copy(o.get("text") or "", fmt=copy.get("format"),
+                            unsure=[u["word"] for u in unsure if u.get("part") == n])
         part = {k: sub[k] for k in ("titles", "hook", "description", "cta", "captions") if k in sub}
         part["titles"] = [part_title(t, n, total) for t in part["titles"]]
         part["label"] = f"Part {n} of {total}"
@@ -305,10 +334,10 @@ def attach_review_notes(job_dir, transcript, extra=()):
     return copy["review_notes"]
 
 
-def write_local_copy(transcript, job_dir):
+def write_local_copy(transcript, job_dir, unsure=()):
     job_dir = Path(job_dir)
     fmt = formats.resolve(transcript, settings_format())
-    copy = make_copy(transcript, fmt)
+    copy = make_copy(transcript, fmt, unsure=unsure)
     path = job_dir / "copy.json"
     path.write_text(json.dumps(copy, indent=2, ensure_ascii=False), encoding="utf-8")
 
