@@ -3,94 +3,215 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Admin · Video Maker</title>
+<title>Team page · Video Maker</title>
+<meta name="theme-color" content="#2f5d46">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#f6f1ea; --card:#fffdf9; --ink:#1f2a24; --muted:#6d6a64; --line:#e5dccf; --accent:#2f5d46; --accent-ink:#fff; --warn:#8a5300; --warn-soft:#fbf0dc; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#151a17; --card:#1f2723; --ink:#eee9e1; --muted:#a39d93; --line:#313b35; --accent:#7fc19c; --accent-ink:#10231a; --warn:#e8b86a; --warn-soft:#362c1b; } }
+  :root {
+    --bg: #f6f1ea; --bg2: #efe6da; --card: #fffdf9; --ink: #1f2a24; --muted: #6d6a64; --line: #e5dccf;
+    --accent: #2f5d46; --accent-ink: #fff; --accent-soft: #e4eee7; --warn: #8a5300; --warn-soft: #fbf0dc;
+    --bad: #a3281f; --bad-soft: #fbe7e4; --shadow: 0 1px 2px rgba(40,30,20,.05), 0 8px 24px rgba(40,30,20,.06);
+    --serif: "Fraunces", Georgia, serif; --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151a17; --bg2: #1b221e; --card: #1f2723; --ink: #eee9e1; --muted: #a39d93; --line: #3a463f;
+      --accent: #7fc19c; --accent-ink: #10231a; --accent-soft: #23342b; --warn: #e8b86a; --warn-soft: #362c1b;
+      --bad: #f08a80; --bad-soft: #3a2220; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+    }
+  }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
-  main { max-width:760px; margin:0 auto; padding:24px 16px 80px; }
-  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:16px; margin:28px 0 10px; }
-  .muted { color:var(--muted); }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:10px; }
-  .meta { font-size:13px; color:var(--muted); }
-  .tag { display:inline-block; font-size:12px; font-weight:600; padding:1px 8px; border-radius:99px; background:var(--warn-soft); color:var(--warn); }
-  .tag.ok { background:transparent; border:1px solid var(--line); color:var(--muted); }
-  button { font:inherit; font-weight:600; padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:var(--accent-ink); cursor:pointer; }
-  button.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); }
-  input { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--ink); }
-  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
-  blockquote { margin:6px 0; padding-left:10px; border-left:3px solid var(--line); }
-  .pw { position:relative; }
-  .pw input { padding-right:52px; }
-  .peek { position:absolute; right:6px; top:50%; transform:translateY(-50%); width:38px; height:34px; margin:0; padding:0;
-          display:grid; place-items:center; background:transparent; color:var(--muted); border:0; border-radius:8px;
-          cursor:pointer; touch-action:none; user-select:none; -webkit-user-select:none; }
-  .peek:hover, .peek.held { color:var(--ink); background:rgba(127,127,127,.15); }
+  body { margin: 0; min-height: 100vh; color: var(--ink); font: 15px/1.5 var(--sans); background: var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 16px 64px; }
+  h1 { font: 650 28px/1.2 var(--serif); margin: 0 0 4px; }
+  h2 { font: 650 20px/1.3 var(--serif); margin: 28px 0 10px; }
+  a { color: inherit; }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; box-shadow: var(--shadow); margin-bottom: 12px; }
+  .meta { font-size: 13px; color: var(--muted); }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); }
+  .tag.ok { background: var(--accent-soft); color: var(--accent); }
+  .tag.bad { background: var(--bad-soft); color: var(--bad); }
+  .btn { font: 600 15px var(--sans); padding: 10px 16px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+  .btn.ghost { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+  .btn.small { padding: 7px 12px; font-size: 14px; }
+  .btn:disabled { opacity: .6; }
+  input, select { font: inherit; color: var(--ink); background: transparent; border: 1.5px solid var(--line); border-radius: 10px; padding: 11px 12px; width: 100%; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  select option { color: #1f2a24; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
+  label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; margin-top: 12px; }
+  label.check input { width: auto; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  blockquote { margin: 8px 0; padding-left: 10px; border-left: 3px solid var(--line); }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .fact { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .fact b { display: block; font: 650 20px/1.2 var(--serif); }
+  .fact span { font-size: 13px; color: var(--muted); }
+  .fact.warn { background: var(--warn-soft); } .fact.warn b { color: var(--warn); }
+  .msg { font-size: 14px; margin-top: 8px; min-height: 1.3em; }
+  .msg.bad { color: var(--bad); } .msg.good { color: var(--accent); }
+  details > summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--muted); }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 ui-monospace, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0 0; }
+  .pw { position: relative; }
+  .pw input { padding-right: 52px; }
+  .peek { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 38px; height: 34px; margin: 0; padding: 0;
+          display: grid; place-items: center; background: transparent; color: var(--muted); border: 0; border-radius: 8px;
+          cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .peek:hover, .peek.held { color: var(--ink); background: rgba(127,127,127,.15); }
+  .hidden { display: none !important; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Feedback &amp; accounts</h1>
-  <p class="muted"><a href="/" style="color:inherit">&larr; Back to the video maker</a></p>
+  <h1>Team page</h1>
+  <p class="muted" style="margin:0"><a href="/videos">&larr; Back to My videos</a> · <a href="/">Make a video</a></p>
 
-  <h2>Open requests <span class="muted" id="count"></span></h2>
-  <p class="muted">Things people asked for that no setting can do. Paste this list into a Claude session to have the code changed.</p>
-  <div class="row" style="margin:0 0 12px"><button id="copy" class="ghost">Copy open requests</button></div>
+  <h2>How things are</h2>
+  <div class="card">
+    <div class="facts" id="health"><span class="muted">Loading…</span></div>
+    <div class="meta" id="healthNote" style="margin-top:10px"></div>
+  </div>
+
+  <h2>Videos that didn't finish <span class="muted" id="failCount"></span></h2>
+  <div id="fails"><p class="muted">Loading…</p></div>
+
+  <h2>Requests <span class="muted" id="count"></span></h2>
+  <p class="muted" style="margin-top:0">Things people asked for that no setting can do.</p>
   <div id="open"></div>
+  <details style="margin:8px 0 12px"><summary>For the developer</summary>
+    <p class="muted">Paste this list into a Claude session to have the code changed.</p>
+    <button id="copy" class="btn ghost small" type="button">Copy open requests</button>
+  </details>
 
-  <h2>Everything else</h2>
+  <h2>Earlier requests</h2>
   <div id="rest"></div>
 
   <h2>People</h2>
   <div id="users" class="muted"></div>
-  <div class="card">
-    <div class="row" style="margin-top:0">
-      <input id="nu" placeholder="username" autocapitalize="none">
-      <div class="pw"><input id="np" type="password" placeholder="password (6+)" autocomplete="new-password"><button type="button" class="peek" data-for="np" title="Hold to see the password" aria-label="Hold to see the password"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
-      <label class="muted"><input type="checkbox" id="na"> admin</label>
-      <button id="add">Add / reset</button>
-    </div>
-    <div id="msg" class="meta" style="margin-top:8px"></div>
-  </div>
+
+  <h2>Add a person</h2>
+  <form class="card" id="addForm" autocomplete="off">
+    <label for="nu">Name to sign in with</label>
+    <input id="nu" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" required>
+    <label for="np">Their first password (at least 8 characters)</label>
+    <div class="pw"><input id="np" type="password" autocomplete="new-password" minlength="8" required><button type="button" class="peek" data-for="np" title="Hold to see the password" aria-label="Hold to see the password"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+    <label class="check"><input type="checkbox" id="na"> Can use this Team page</label>
+    <div class="msg" id="addMsg" role="status"></div>
+    <button class="btn" id="add">Add this person</button>
+  </form>
+
+  <h2>Reset a password</h2>
+  <form class="card" id="resetForm" autocomplete="off">
+    <label for="rn">Who</label>
+    <select id="rn"></select>
+    <label for="rp">Their new password (at least 8 characters)</label>
+    <div class="pw"><input id="rp" type="password" autocomplete="new-password" minlength="8" required><button type="button" class="peek" data-for="rp" title="Hold to see the password" aria-label="Hold to see the password"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+    <div class="msg" id="resetMsg" role="status"></div>
+    <button class="btn" id="reset">Save the new password</button>
+    <div class="meta" style="margin-top:8px">They will be signed out on their other phones and computers.</div>
+  </form>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-let items = [];
+let items = [], users = {};
+const day = iso => { const d = new Date(iso); return isNaN(d) ? esc(iso || "") : d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); };
+const ago = iso => {
+  if (!iso) return "No videos yet";
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  return m < 1 ? "Just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hours ago` : `${Math.round(m / 1440)} days ago`;
+};
+
 function card(it) {
-  const applied = (it.applied || []).length ? `<div class="meta">Applied: ${it.applied.map(esc).join(", ")}</div>` : "";
+  const applied = (it.applied || []).length ? `<div class="meta">Changed for them: ${it.applied.map(esc).join(", ")}</div>` : "";
   const open = it.status === "open";
-  return `<div class="card"><div class="meta">${esc(it.time)} · ${esc(it.user)} · video ${esc(it.job)} · <span class="tag ${open ? "" : "ok"}">${esc(it.status)}</span></div>
+  return `<div class="card"><div class="meta">${day(it.time)} · ${esc(it.user)} · video ${esc(it.job)} · <span class="tag ${open ? "" : "ok"}">${open ? "Waiting" : "Done"}</span></div>
     ${it.comment ? `<blockquote>${esc(it.comment)}</blockquote>` : ""}
     ${(it.unsupported || []).length && it.comment !== it.unsupported[0] ? `<div>Can't do yet: ${it.unsupported.map(esc).join("; ")}</div>` : ""}
     ${applied}
-    ${open ? `<div class="row"><button data-id="${esc(it.id)}">Mark resolved</button></div>` : ""}</div>`;
+    ${open ? `<div class="row"><button class="btn ghost small" data-id="${esc(it.id)}">Mark done</button></div>` : ""}</div>`;
 }
+
+async function loadHealth() {
+  try {
+    const r = await fetch("/api/admin/health");
+    if (!r.ok) throw 0;
+    const h = await r.json();
+    const f = (v, l, warn) => `<div class="fact${warn ? " warn" : ""}"><b>${v}</b><span>${l}</span></div>`;
+    $("health").innerHTML = [
+      f(`${h.disk_free_gb} GB`, "free on this computer", h.disk_free_gb < 10),
+      f(esc(ago(h.last_job_at)), "last video made"),
+      f(h.key_present ? "On" : "Off", h.key_present ? "AI helper has its key" : "AI helper has no key, plainer titles", !h.key_present),
+      f(h.jobs_total, "videos in total"),
+      f(h.jobs_failed, "didn't finish", h.jobs_failed > 0),
+      f(h.keep_awake ? "Yes" : "No", "computer kept awake"),
+    ].join("");
+    $("healthNote").textContent = h.help_contact_set ? "" : "No help line is set yet, so the sign-in page can't say who to ask.";
+  } catch (_) { $("health").innerHTML = '<span class="muted">Couldn\'t load this.</span>'; }
+}
+
+async function loadFails() {
+  try {
+    const r = await fetch("/api/admin/failures");
+    if (!r.ok) throw 0;
+    const f = (await r.json()).items || [];
+    $("failCount").textContent = f.length ? `(${f.length})` : "";
+    $("fails").innerHTML = f.map(x => `<div class="card"><div class="meta">${day(x.time)} · ${esc(x.user || "no account")} · video ${esc(x.job)} · <span class="tag bad">Didn't finish</span></div>
+      <div style="margin-top:6px">${esc(x.shown || "")}</div>
+      ${x.detail ? `<details style="margin-top:6px"><summary>Technical detail</summary><pre>${esc(x.detail)}</pre></details>` : ""}</div>`).join("")
+      || '<p class="muted">None. Every video has finished.</p>';
+  } catch (_) { $("fails").innerHTML = '<p class="muted">Couldn\'t load this.</p>'; }
+}
+
 async function load() {
   const r = await fetch("/api/admin/feedback");
-  if (!r.ok) { document.body.textContent = "Admins only."; return; }
+  if (!r.ok) { document.body.innerHTML = '<main><p class="muted">This page is for the team only. <a href="/videos">Back to My videos</a></p></main>'; return; }
   const d = await r.json();
-  items = d.items;
+  items = d.items; users = d.users || {};
   const open = items.filter(i => i.status === "open"), rest = items.filter(i => i.status !== "open" && (i.comment || (i.applied || []).length));
-  $("count").textContent = `(${open.length})`;
+  $("count").textContent = open.length ? `(${open.length})` : "";
   $("open").innerHTML = open.map(card).join("") || '<p class="muted">Nothing waiting.</p>';
-  $("rest").innerHTML = rest.slice(0, 40).map(card).join("") || '<p class="muted">No feedback yet.</p>';
-  $("users").textContent = Object.entries(d.users).map(([n, u]) => n + (u.admin ? " (admin)" : "")).join(", ") || "No accounts yet.";
+  $("rest").innerHTML = rest.slice(0, 40).map(card).join("") || '<p class="muted">Nothing yet.</p>';
+  const names = Object.keys(users).sort();
+  $("users").textContent = names.map(n => n + (users[n].admin ? " (team page)" : "")).join(", ") || "No accounts yet.";
+  const keep = $("rn").value;
+  $("rn").innerHTML = names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  if (names.includes(keep)) $("rn").value = keep;
+  $("reset").disabled = !names.length;
   document.querySelectorAll("button[data-id]").forEach(b => b.onclick = async () => { await fetch(`/api/admin/feedback/${b.dataset.id}/resolve`, { method: "POST" }); load(); });
 }
 $("copy").onclick = () => {
   const t = items.filter(i => i.status === "open").map(i => `- [${i.user}, video ${i.job}] ${(i.unsupported || [i.comment]).join("; ")}`).join("\n");
-  navigator.clipboard.writeText("Open feedback to fix in the Jami video tool:\n" + t).then(() => { $("copy").textContent = "Copied ✓"; setTimeout(() => $("copy").textContent = "Copy open requests", 1500); });
+  navigator.clipboard.writeText("Open feedback to fix in the Jami video tool:\n" + t).then(() => { $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy open requests", 1500); }).catch(() => {});
 };
-$("add").onclick = async () => {
-  const body = { username: $("nu").value, password: $("np").value }; if ($("na").checked) body.admin = true;
-  const r = await fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const d = await r.json().catch(() => ({}));
-  $("msg").textContent = r.ok ? `Saved ${d.user}.` : d.detail || "Failed.";
-  if (r.ok) { $("np").value = ""; load(); }
+
+async function save(body, msgEl, okText) {
+  msgEl.className = "msg";
+  msgEl.textContent = "";
+  try {
+    const r = await fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { msgEl.className = "msg bad"; msgEl.textContent = d.detail || "That didn't save. Please try again."; return false; }
+    msgEl.className = "msg good"; msgEl.textContent = okText(d.user);
+    return true;
+  } catch (_) { msgEl.className = "msg bad"; msgEl.textContent = "Can't reach the Video Maker right now."; return false; }
+}
+$("addForm").onsubmit = async e => {
+  e.preventDefault();
+  const name = $("nu").value.trim(), m = $("addMsg");
+  if (Object.keys(users).some(n => n.toLowerCase() === name.toLowerCase())) {
+    m.className = "msg bad"; m.textContent = `${name} already has an account. To change their password, use "Reset a password" below.`; return;
+  }
+  const body = { username: name, password: $("np").value }; if ($("na").checked) body.admin = true;
+  if (await save(body, m, u => `${u} can now sign in.`)) { $("addForm").reset(); load(); }
 };
-load();
+$("resetForm").onsubmit = async e => {
+  e.preventDefault();
+  if (await save({ username: $("rn").value, password: $("rp").value }, $("resetMsg"), u => `${u}'s password is changed.`)) { $("rp").value = ""; load(); }
+};
+load(); loadHealth(); loadFails();
 
 document.querySelectorAll(".peek").forEach(b => {
   const input = document.getElementById(b.dataset.for);

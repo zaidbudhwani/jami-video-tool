@@ -4,13 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · Jami's Video Maker</title>
+<meta name="theme-color" content="#2f5d46">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root { --bg:#f6f1ea; --card:#fffdf9; --ink:#1f2a24; --muted:#6d6a64; --line:#e5dccf; --accent:#2f5d46; --accent-ink:#fff; --bad:#a3281f; --good:#2f5d46; }
   @media (prefers-color-scheme: dark) { :root { --bg:#151a17; --card:#1f2723; --ink:#eee9e1; --muted:#a39d93; --line:#56635b; --accent:#7fc19c; --accent-ink:#10231a; --bad:#f08a80; --good:#7fc19c; } }
   * { box-sizing: border-box; }
-  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:16px; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:16px; background:var(--bg); color:var(--ink); font:16px/1.5 "Inter",system-ui,-apple-system,"Segoe UI",sans-serif; }
   form { width:100%; max-width:360px; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px 24px; }
-  h1 { margin:0 0 4px; font-size:22px; }
+  h1 { margin:0 0 4px; font:650 24px/1.2 "Fraunces",Georgia,serif; }
   .mark { width:46px; height:46px; margin-bottom:14px; border-radius:14px; display:grid; place-items:center; background:var(--accent); color:var(--accent-ink); }
   p { margin:0 0 20px; color:var(--muted); }
   label { display:block; font-size:13px; font-weight:600; margin:14px 0 6px; }
@@ -27,6 +31,7 @@
   button:disabled { opacity:.6; }
   .link { width:auto; margin:16px auto 0; display:block; padding:4px; background:none; color:var(--muted); text-decoration:underline; font-weight:400; font-size:14px; }
   .err { min-height:1.4em; margin-top:12px; color:var(--bad); font-size:14px; }
+  .help { margin:18px 0 0; font-size:14px; color:var(--muted); text-align:center; }
   .hint { font-size:13px; color:var(--muted); margin:6px 0 0; }
   .hidden { display:none !important; }
 </style>
@@ -37,12 +42,13 @@
   <h1>Jami's Video Maker</h1>
   <p>Sign in to make and see your videos.</p>
   <label for="u">Username</label>
-  <input id="u" autocomplete="username" autocapitalize="none" autofocus required>
+  <input id="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus required>
   <label for="p">Password</label>
   <div class="pw"><input id="p" type="password" autocomplete="current-password" required><button type="button" class="peek" data-for="p" title="Hold to see the password" aria-label="Hold to see the password"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
   <button id="b">Sign in</button>
   <div class="err" id="e" role="alert"></div>
-  <button type="button" class="link hidden" id="forgot">Forgot password?</button>
+  <p class="help" id="help">Forgot your password, or no account yet? <span id="helpText">Ask the person who set up the Video Maker for you.</span></p>
+  <button type="button" class="link hidden" id="forgot">Reset a password on this computer</button>
 </form>
 
 <form id="r" class="hidden">
@@ -80,12 +86,19 @@ $("f").onsubmit = async ev => {
     const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: $("u").value.trim(), password: $("p").value }) });
     if (r.ok) return location.href = "/" + location.search;
-    e.textContent = (await r.json().catch(() => ({}))).detail || "Couldn't sign in.";
-  } catch (_) { e.textContent = "Can't reach the server. Try again."; }
+    const d = (await r.json().catch(() => ({}))).detail;
+    e.textContent = r.status === 401 ? "That username or password isn't right. Try again." : d || "Couldn't sign in. Please try again.";
+  } catch (_) { e.textContent = "Can't reach the Video Maker right now. Check your internet and try again."; }
   b.disabled = false;
 };
 
-// "Forgot password?" appears only when the server says we're on its own computer
+// whom to ask: the public help line (nothing shows if none is set)
+fetch("/api/help").then(r => r.json()).then(d => {
+  if (d.contact) $("helpText").textContent = d.contact;
+}).catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+// "Reset a password" appears only when the server says we're on its own computer
 fetch("/api/local-reset").then(r => r.json()).then(d => {
   if (!d.available) return;
   $("forgot").classList.remove("hidden");

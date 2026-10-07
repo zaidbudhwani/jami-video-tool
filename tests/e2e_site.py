@@ -171,9 +171,11 @@ def run(page):
     print("5. My videos dashboard", flush=True)
     page.goto(BASE + "/videos")
     page.wait_for_selector(".row")
-    check("dashboard lists both versions", page.locator(".row").count() == 2, page.locator(".row").count())
-    check("a remake isn't counted as a new video", page.locator("#sTotal").inner_text() == "1", page.locator("#sTotal").inner_text())
-    check("version chips shown", "Version 2 of 2" in page.locator(".list").inner_text())
+    check("dashboard shows the newest version only", page.locator(".row").count() == 1, page.locator(".row").count())
+    page.click("#older")
+    check("'Show earlier versions' brings back the first one", page.locator(".row").count() == 2, page.locator(".row").count())
+    check("a remake isn't counted as a new video", page.locator("#sTotal").text_content() == "1", page.locator("#sTotal").text_content())
+    check("version chips shown", "Version 2" in page.locator(".list").inner_text() and "Version 1" in page.locator(".list").inner_text())
     page.wait_for_function("[...document.querySelectorAll('img.thumb')].every(i => i.complete && i.naturalWidth > 0)", timeout=30000)
     check("thumbnails load", True)
     page.screenshot(path=SHOTS / "5-my-videos.png", full_page=True)
@@ -189,9 +191,10 @@ def run(page):
     page.set_input_files("#files", [str(SAMPLE / "03.mp4"), str(broken)])
     expect(page.locator("#clips li.clip")).to_have_count(2)
     asked = []
-    page.once("dialog", lambda d: (asked.append(d.message), d.accept()))   # "no voice-over, use the clips' sound?"
+    page.once("dialog", lambda d: (asked.append(d.message), d.accept()))   # there is no browser pop-up any more
+    check("the empty voice-over row explains what happens instead of a pop-up", "sound recorded in your clips" in page.locator("#voice").inner_text())
     page.click("#go")
-    check("asks before making a video with no voice-over", asked and "voice-over" in asked[0], asked[0][:60] if asked else "no question shown")
+    check("no browser pop-up for a video with no voice-over", not asked, asked[0][:60] if asked else "")
     made = wait_for_video(page)
     msg = page.locator("#failMsg").inner_text() if not made else ""
     check("broken clip is reported, not turned into a bad video", not made)
@@ -329,7 +332,7 @@ def run_talking(page):
     page.goto(BASE)
     page.set_input_files("#files", [str(clip)])
     expect(page.locator("#clips li.clip")).to_have_count(1)
-    check("page says it will use the clip's own sound", "sound from your clips" in page.locator("#voice").inner_text())
+    check("page says it will use the clip's own sound", "sound recorded in your clips" in page.locator("#voice").inner_text())
     page.once("dialog", lambda d: d.accept())   # only shown when there are several clips; harmless otherwise
     page.click("#go")
     t0 = time.time()
