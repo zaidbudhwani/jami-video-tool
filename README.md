@@ -11,7 +11,7 @@ Group: Zaid, Joshua, Braylon
 Three things must be in place or the tool produces garbage.
 
 **1. Her clips**
-Download her Google Drive folders. Put one test set in `samples/`. Rename the clips `01.mp4`, `02.mp4`, `03.mp4` in the order they should play. Put the voice-over file in the same folder as `voice.m4a` or `voice.mp3`.
+Download her Google Drive folders. Put one test set in `samples/`. Clips can have any names: un-numbered clips play in the order they were filmed (see Clip order below). Clips named `01.mp4`, `02.mp4`, `03.mp4` play in that numbered order. Put the voice-over file in the same folder as `voice.m4a` or `voice.mp3`.
 
 **2. Her voice examples**
 Fill in `prompts/examples.md` with 10 to 15 real things she wrote. Captions, video titles, texts, emails. Do not write these yourself. The whole point is matching her, not us.
@@ -480,3 +480,21 @@ tested: `INSTALL.md`.
 
 ## Rule: no AI-generated media
 Never add AI-generated footage, voice or images to this tool; her videos are her real clips and her real voice. Before any change that could, re-check the YouTube, TikTok and Meta AI-label rules first.
+
+## Clip order (automatic)
+
+She never has to number or sort clips. A phone writes the moment it started (or finished) filming into every clip,
+and `jami_tool/clip_order.py` sorts by that moment:
+
+- **Website:** when an upload finishes, the clips are renumbered 01, 02, 03... in filming order (`web/app.py _put_in_order`),
+  unless she used the arrows herself (the page then sends `manual_order` and her order is kept exactly). The result page
+  says "Put your clips in the order you filmed them" (`report.json` `clip_order`), and a manual "change the order" remake
+  clears that note.
+- **Command line:** a folder whose clips are not numbered 01, 02... (or are named like camera timestamps) is sorted the
+  same way instead of stopping. Numbered clips keep their numbers.
+- **Never guessed:** if any clip has no time, all clips carry the same time (an export), or the times overlap in a way
+  filming can't (the check accepts times that mean either the start or the end of a clip), the order she gave is kept
+  (the page's own order: filming order by the file dates when those are trustworthy, else file-name order).
+- In voice-over mode the clip matching (`auto_order`) may then move a clip to where she talks about it.
+- Tests: `venv\Scripts\python tests\test_clip_order.py` (real tour clips shuffled + odd files) and the browser part
+  `E2E_PORT=8111 E2E_ONLY=autosort venv\Scripts\python tests\e2e_site.py`.

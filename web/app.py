@@ -739,7 +739,8 @@ async def upload_start(request: Request):
         slots.append({"slot": f"voice{_voice_slot_ext(voice['name'])}", "name": voice["name"], "size": int(voice["size"])})
     (OUT / f"{job_id}.owner").write_text(user, encoding="utf-8")
     (folder / "original_names.json").write_text(json.dumps([s["name"] for s in slots], indent=1), encoding="utf-8")
-    _save_pending(job_id, {"slots": slots, "denoise": body.get("denoise"), "extras": extras, "started": False})
+    _save_pending(job_id, {"slots": slots, "denoise": body.get("denoise"), "extras": extras, "started": False,
+                           "manual_order": body.get("manual_order") is True})
     return {"job_id": job_id, "slots": [{"slot": s["slot"], "received": 0, "size": s["size"]} for s in slots],
             "chunk": 8 * 1024 * 1024}
 
@@ -842,6 +843,7 @@ def _finish_locked(job_id, request):
     if short:
         raise HTTPException(409, "Some of your files didn't finish uploading: " + ", ".join(short))
     _check_slots(folder, pend)   # unreadable, picture-less or silent files are named before any work starts
+    _put_in_order(folder, pend)  # unless she set the order herself, the clips play in the order she filmed them
     voice = next((s for s in pend["slots"] if s["slot"].startswith("voice")), None)
     if voice:
         raw, est = _estimate_trimmed(folder / voice["slot"])
@@ -855,6 +857,43 @@ def _finish_locked(job_id, request):
     over = {**({} if denoise is None else {"denoise": bool(denoise)}), **(pend.get("extras") or {})}
     _start(job_id, folder, request.state.user, _settings_arg(job_id, over) if over else [])
     return {"job_id": job_id}
+
+
+def _put_in_order(folder, pend):
+    """Renumber the clip files 01, 02, 03... in the order they were filmed (the time the phone wrote into each file).
+    Skipped when she set the order herself with the arrows, when there is one clip, or when the files' times can't be
+    trusted (see jami_tool/clip_order.py): then her order stays exactly as she gave it. What was done is written to
+    auto_sort.json so the result page can say so."""
+    from jami_tool import clip_order
+    clip_slots = [s for s in pend["slots"] if not s["slot"].startswith("voice")]
+    if pend.get("manual_order") or len(clip_slots) < 2:
+        return
+    items = []
+    for s in clip_slots:
+        info = _loose_probe(folder / s["slot"])
+        try:
+            seconds = float(info["format"]["duration"])
+        except (TypeError, KeyError, ValueError):
+            seconds = None
+        items.append({"name": s["name"], "time": clip_order.capture_time(info=info) if info else None, "seconds": seconds})
+    order, basis = clip_order.plan_order(items)
+    if basis is None:
+        return
+    moved = [clip_slots[i]["name"] for pos, i in enumerate(order) if pos != i]
+    tmp = {}
+    for i, s in enumerate(clip_slots):                       # two steps so no file is overwritten on the way
+        tmp[i] = folder / f"reorder-{i}{Path(s['slot']).suffix}"
+        (folder / s["slot"]).replace(tmp[i])
+    new_slots = []
+    for pos, i in enumerate(order, 1):
+        s = clip_slots[i]
+        slot = f"{pos:02d}{Path(s['slot']).suffix.lower()}"
+        tmp[i].replace(folder / slot)
+        new_slots.append({**s, "slot": slot})
+    pend["slots"] = new_slots + [s for s in pend["slots"] if s["slot"].startswith("voice")]
+    _save_pending(folder.name, pend)
+    (folder / "original_names.json").write_text(json.dumps([s["name"] for s in pend["slots"]], indent=1), encoding="utf-8")
+    (folder / "auto_sort.json").write_text(json.dumps({"basis": basis, "moved": moved}, indent=1), encoding="utf-8")
 
 
 @app.post("/api/jobs/{job_id}/retry")
@@ -943,6 +982,7 @@ async def reorder_clips(job_id: str, request: Request):
     except (OSError, ValueError):
         pass
     (folder / "original_names.json").write_text(json.dumps(shown, indent=1), encoding="utf-8")
+    (folder / "auto_sort.json").unlink(missing_ok=True)   # she set this order herself now: don't say the tool chose it
     own = _own_settings(job_id)
     _start(new_id, folder, owner or request.state.user,
            [*(_settings_arg(new_id, own) if own else []), "--reuse", str(OUT / job_id)])

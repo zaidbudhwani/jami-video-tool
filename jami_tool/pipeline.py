@@ -289,6 +289,12 @@ def main(argv=None):
               "skipped_clips": skipped, "uncertain_words": sorted(unsure, key=lambda u: u["p"])[:12], **extra, **fit}
     if ai_error:
         report["ai_error"] = ai_error
+    try:   # the website put her clips in the order she filmed them before the video was made
+        sort_note = json.loads((Path(clips[0]).parent / "auto_sort.json").read_text(encoding="utf-8"))
+        if sort_note.get("moved"):
+            report["clip_order"] = {"basis": sort_note.get("basis", "filmed"), "moved": sort_note["moved"]}
+    except (OSError, ValueError, IndexError):
+        pass
     (job / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     print()

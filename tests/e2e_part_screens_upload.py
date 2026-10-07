@@ -122,7 +122,7 @@ def _run(page, ctx):
     check("su: the voice-over's length is on its row before uploading", ":" in vtxt and "voice.m4a" in vtxt, vtxt.replace("\n", " | "))
     check("su: order hint about moving a clip is shown with a voice-over", "may move it" in page.locator("#moveLine").inner_text())
     page.check("#private")
-    check("su: ...and changes when pictures stay private", "stay in the order you set" in page.locator("#moveLine").inner_text())
+    check("su: ...and changes when pictures stay private", "stay in the order shown" in page.locator("#moveLine").inner_text())
     page.uncheck("#private")
     check("su: the one-line nudge sits above the button", "Tap Make my video" in page.locator("#readyLine").inner_text())
     st = page.evaluate("""() => { const d = getComputedStyle(document.getElementById('drop')), g = getComputedStyle(document.getElementById('go'));
