@@ -140,7 +140,7 @@ def run(page):
     check("video is vertical 1080x1920", (w, h) == (1080, 1920), f"{w}x{h}")
     check("'Your video is ready' heading", page.locator(".ready-bar h2").inner_text() == "Your video is ready")
     check("titles are shown", page.locator("#copy .field.title").count() == 3)
-    check("captions for 4 platforms", page.locator("#platforms .field").count() == 4)
+    check("captions for 4 platforms (a tab for each, one caption showing)", page.locator("#platformTabs .tab").count() == 4 and page.locator("#platforms .field").count() == 1)
     dl = page.locator("#players a[download]").first.get_attribute("href")
     resp = page.request.get(BASE + dl)
     check("download link returns an MP4", resp.ok and resp.headers.get("content-type") == "video/mp4" and len(resp.body()) > 100_000,
@@ -269,6 +269,7 @@ def run_ai_tour(page):
     print("AI run: remake with the clip matching double-checked", flush=True)
     check("first video scored the clips once", cm.get("passes") == 1, cm.get("passes"))
     page.click("#fbOpen")
+    page.click("#moreOpts summary")
     check("double-check is offered and off by default", "Double-check" in page.locator("#twiceToggle").inner_text())
     page.click("#twiceToggle")
     check("the summary says what will change", "double-check clip matching" in page.locator("#summary").inner_text())
@@ -284,6 +285,7 @@ def run_ai_tour(page):
         check("every clip still appears exactly once after the remake",
               sorted(t["clip"] for t in r2.get("timeline", [])) == [c.name for c in clips])
         page.click("#fbOpen")
+        page.click("#moreOpts summary")
         check("the button now offers to switch it back", "once" in page.locator("#twiceToggle").inner_text())
 
 
@@ -313,9 +315,9 @@ def run_tour(page):
     check("tour is one video under 60 seconds", len(facts) == 1 and 20 < facts[0][0] < 60, [round(f[0], 1) for f in facts])
     check("tour is vertical 1080x1920", all((w, h) == (1080, 1920) for _, w, h in facts))
     notes = page.locator("#notes").inner_text()
-    check("says extra footage was trimmed", "Trimmed" in notes, notes.replace("\n", " | ")[:160])
+    check("says extra footage was cut", "unused footage" in notes, notes.replace("\n", " | ")[:160])
     check("tour has titles and 4 platform captions", page.locator("#copy .field.title").count() == 3
-          and page.locator("#platforms .field").count() == 4)
+          and page.locator("#platformTabs .tab").count() == 4)
     report = page.evaluate("fetch(`/api/jobs/${jobId}`).then(r => r.json()).then(j => j.report)")
     used = [t["clip"] for t in report.get("timeline", [])]
     check("every tour clip appears in the video", len(used) == len(clips), f"{len(used)} of {len(clips)} clips used")
@@ -346,8 +348,8 @@ def run_talking(page):
     check("every part is under 60 seconds", all(5 < d < 60 for d, _, _ in facts), [round(d, 1) for d, _, _ in facts])
     check("every part is vertical 1080x1920", all((w, h) == (1080, 1920) for _, w, h in facts))
     check("parts add up to about the whole clip", 120 < sum(d for d, _, _ in facts) < 155, f"{sum(d for d, _, _ in facts):.0f}s of 150s")
-    notes = page.locator("#notes").inner_text()
-    check("says it was split and used the clip's sound", "split into" in notes and "sound from your clips" in notes,
+    notes = page.locator("#splitNote").inner_text() + " " + page.locator("#notes").inner_text()
+    check("says it was split and used the clip's sound", "split it into" in notes and "sound from your clips" in notes,
           notes.replace("\n", " | ")[:160])
     check("each part has its own download button", page.locator("#players a[download]").count() == len(facts))
     report = page.evaluate("fetch(`/api/jobs/${jobId}`).then(r => r.json()).then(j => j.report)")

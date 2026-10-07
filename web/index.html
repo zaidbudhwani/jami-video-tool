@@ -114,7 +114,7 @@
   .install span { flex: 1; }
   .example-bar { background: var(--accent-soft); color: var(--accent); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
   .example-bar b { font-weight: 700; }
-  body.example .no-example, body.example #fbOpen, body.example #fbCard, body.example .save { display: none !important; }
+  body.example .no-example, body.example #panels, body.example #fbOpen, body.example #fbCard, body.example .save { display: none !important; }
   .linkbtn { background: none; border: 0; color: var(--accent); text-decoration: underline; padding: 0 4px; min-height: 44px; }
 
   button { font: inherit; color: var(--ink); border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 6px 12px; cursor: pointer; transition: background .15s, border-color .15s; }
@@ -147,7 +147,7 @@
   .player { background: #000; border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); margin-bottom: 16px; }
   video { display: block; width: 100%; max-height: 72vh; background: #000; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 4px; }
-  .chip { font-size: 14px; border-radius: 99px; padding: 4px 12px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  .chip { font-size: 14px; border-radius: 18px; padding: 4px 12px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
   .chip.warn { background: var(--warn-soft); color: var(--warn); }
   .field { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: var(--bg); }
   .field .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
@@ -190,6 +190,55 @@
   .hidden { display: none !important; }
   .fade { animation: fade .12s ease; }   /* opacity only, so a screenshot or a slow phone never catches it looking greyed out */
   @keyframes fade { from { opacity: .4; } }
+
+  /* result page: tabs, copy buttons, heads-up panels */
+  .tab { padding: 0 16px; min-height: 44px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); }
+  .tab[aria-selected="true"], .tab[aria-pressed="true"], .tab.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .opt { min-height: 44px; }
+  .copybtn { min-height: 44px; min-width: 76px; padding: 0 14px; border: 1.5px solid var(--accent); color: var(--accent); font-weight: 600; background: var(--card); }
+  .field button.copied { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .field .top { margin-bottom: 6px; }
+  .copyhint { font-size: 14px; color: var(--warn); margin-top: 6px; }
+  .copyhint:empty { display: none; }
+  a.big { text-align: center; text-decoration: none; }
+  a.big.secondary { display: block; }
+  .alt-dl { display: block; text-align: center; min-height: 44px; line-height: 44px; font-size: 15px; }
+  .next-line { margin: 12px 4px 2px; color: var(--muted); font-size: 15px; }
+  .split-note { margin: 0 4px 12px; font-size: 16px; }
+  .part-for { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+  .small-link { font-size: 14px; margin-left: 6px; }
+  details.more { margin-top: 12px; }
+  details.more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--accent); }
+  .field details.more, #copy > details.more { margin: 0 0 10px; }
+  #copy > details.more[open] > summary { margin-bottom: 6px; }
+  .quiet-row { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: center; margin-top: 8px; }
+  .quiet-row .linkbtn { color: var(--muted); font-size: 15px; }
+  #summary { font-size: 15px; color: var(--ink); margin-top: 14px; }
+  #summary:empty { display: none; }
+  .checkrow { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 8px 0; font-size: 16px; }
+  .checkrow input { width: 24px; height: 24px; margin-top: 1px; accent-color: var(--accent); flex: none; }
+  #reviewNotes .notes { margin-top: 12px; }
+  .card.heads { background: var(--warn-soft); border-color: transparent; }
+  .card.heads h2 { color: var(--ink); }
+  .seek { display: flex; gap: 12px; align-items: center; width: 100%; min-height: 44px; margin-bottom: 8px; text-align: left; background: var(--card); padding: 8px 12px; }
+  .seek b { font-variant-numeric: tabular-nums; color: var(--accent); flex: none; }
+  .seek span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .wordrow { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+  .wordrow .seek { width: auto; margin: 0; flex: none; }
+  .wordrow input { flex: 1; min-width: 0; min-height: 44px; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  .did { margin: 0; padding: 0; list-style: none; }
+  .did li { padding: 8px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; }
+  .did li span { color: var(--muted); font-size: 14px; }
+  p.trans { line-height: 1.9; margin: 0 0 12px; }
+  .tpart { display: block; font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  button.w { border: 0; background: none; padding: 2px 0; margin: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 4px; }
+  button.w:hover { background: var(--accent-soft); }
+  button.w.maybe { background: var(--warn-soft); text-decoration: underline dotted; }
+  .chipbtn { min-height: 32px; padding: 0 4px; font-size: 14px; color: inherit; }
+  .reorder .rname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .reorder li { padding: 6px 8px; }
+  .reorder li > b { width: 18px; text-align: center; color: var(--muted); }
+  .reorder .cthumb { width: 36px; height: 64px; flex: none; }
 </style>
 </head>
 <body>
@@ -294,32 +343,17 @@
       <a class="ready-link" href="/videos">My videos →</a>
     </div>
     <div id="versionTag"></div>
+    <p class="split-note hidden" id="splitNote"></p>
+    <div class="opts hidden" id="partTabs" role="tablist" aria-label="Parts of your video" style="margin-bottom:12px"></div>
     <div id="players"></div>
-    <div class="card"><div class="chips" id="notes"></div></div>
-    <div class="card" id="copyCard">
-      <h2>Titles &amp; description</h2>
-      <p class="muted" id="copySrc" style="margin-top:0"></p>
-      <div class="opts hidden" id="partTabs" style="margin-bottom:12px"></div>
-      <div id="copy"></div>
-      <div id="aiBox" class="ai hidden">
-        <h3>Want more polished titles?</h3>
-        <p>Copy this prompt, paste it into <a href="https://claude.ai" target="_blank" rel="noopener">claude.ai</a> (free), and it will write options in your voice.</p>
-        <button id="copyPrompt">Copy prompt</button>
-      </div>
-    </div>
-    <div class="card hidden" id="platformCard">
-      <h2>Captions for each platform</h2>
-      <p class="muted" style="margin-top:0">Same video, a caption written for each place you post it. Copy, paste, tweak.</p>
-      <div id="platforms"></div>
-    </div>
-    <button class="big secondary" id="fbOpen">Not quite right? Change something</button>
+    <button class="big secondary" id="fbOpen" style="margin:0 0 16px">Not quite right? Change something</button>
     <div class="card hidden" id="fbCard">
       <h2>Not quite right?</h2>
-      <p class="muted" style="margin-top:0">Tap what you'd change and we'll remake it. Your choices can be saved for every future video.</p>
+      <p class="muted" style="margin-top:0">Tap what you'd change, then tap Remake video.</p>
 
       <div class="fb-group"><div class="label">Captions</div><div class="opts">
         <button class="opt" data-k="size" data-v="-1">Smaller</button><button class="opt" data-k="size" data-v="1">Bigger</button>
-        <button class="opt" data-k="pos" data-v="1">Higher</button><button class="opt" data-k="pos" data-v="-1">Lower</button>
+        <button class="opt" data-k="pos" data-v="1">Move up</button><button class="opt" data-k="pos" data-v="-1">Move down</button>
         <button class="opt" data-k="capoff" data-v="1" id="capToggle">Turn captions off</button>
       </div></div>
 
@@ -334,53 +368,120 @@
         <button class="opt" data-k="fillers" data-v="1" id="fillerToggle">Keep the "um"s and "uh"s</button>
       </div></div>
 
-      <div class="fb-group" id="matchGroup"><div class="label">Clip timing</div><div class="opts">
-        <button class="opt" data-k="clips" data-v="1" id="matchToggle">Share time by clip length</button>
-        <button class="opt" data-k="order" data-v="1" id="orderToggle">Keep my clip order</button>
-        <button class="opt" data-k="twice" data-v="1" id="twiceToggle">Double-check the clip matching</button>
-        <button class="opt" data-k="steady" data-v="1" id="steadyToggle">Use each clip from its start</button>
-      </div></div>
-
-      <div class="fb-group" id="startGroup"><div class="label">Clip starts</div><div class="opts">
-        <button class="opt" data-k="starts" data-v="1" id="startToggle">Keep the start of each clip</button>
-      </div></div>
-
-      <div class="fb-group"><div class="label">Sound</div><div class="opts">
-        <button class="opt" data-k="noise" data-v="1" id="noiseToggle">Remove background noise</button>
-      </div></div>
-
-      <div class="fb-group" id="frameGroup"><div class="label">Framing</div><div class="opts">
-        <button class="opt" data-k="frame" data-v="auto">Fill the screen, centered on me</button>
-        <button class="opt" data-k="frame" data-v="fill">Fill the screen, centered crop</button>
-        <button class="opt" data-k="frame" data-v="fit">Show the whole frame</button>
-      </div></div>
-
-      <div class="fb-group" id="musicGroup"><div class="label">Music</div><div class="opts">
-        <button class="opt" data-k="music" data-v="-1">Quieter</button><button class="opt" data-k="music" data-v="1">Louder</button>
-        <button class="opt" data-k="music" data-v="off">No music</button>
-      </div></div>
-
-      <div class="fb-group"><div class="label">Anything else? <span style="text-transform:none;letter-spacing:0;font-weight:400">(type it your way and we'll change the video to match)</span></div>
+      <div class="fb-group"><div class="label"><label for="comment">Anything else?</label></div>
+        <p class="muted" style="margin:0 0 6px">Type it your own way and I'll change the video to match. This only changes this video.</p>
         <textarea id="comment" placeholder="e.g. The captions are too small and cut the pauses tighter"></textarea>
       </div>
 
-      <div class="fb-group" id="orderGroup"><div class="label">Clip order</div>
-        <p class="muted" style="margin:0 0 8px">Out of order? Move a clip and make the video again.</p>
-        <ol class="reorder" id="reorderList"></ol>
-        <button class="opt" id="reorderGo" disabled>Make it in this order</button>
-      </div>
+      <details class="more" id="moreOpts"><summary>More options</summary>
+        <div class="fb-group" id="matchGroup"><div class="label">Which clip goes where</div><div class="opts">
+          <button class="opt" data-k="clips" data-v="1" id="matchToggle">Give each clip equal time</button>
+          <button class="opt" data-k="order" data-v="1" id="orderToggle">Keep my clip order</button>
+          <button class="opt" data-k="twice" data-v="1" id="twiceToggle">Double-check the clip matching</button>
+          <button class="opt" data-k="steady" data-v="1" id="steadyToggle">Always start each clip at the beginning</button>
+        </div></div>
 
-      <div class="fb-group"><div class="label">Just for us <span style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></div>
-        <label class="muted" for="byHand" style="display:block;margin-bottom:6px">About how many minutes would this video have taken you to edit by hand?</label>
-        <input id="byHand" type="number" min="1" max="1440" inputmode="numeric" placeholder="minutes" style="width:140px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px">
-      </div>
+        <div class="fb-group" id="startGroup"><div class="label">Clip starts</div><div class="opts">
+          <button class="opt" data-k="starts" data-v="1" id="startToggle">Keep the start of each clip</button>
+        </div></div>
+
+        <div class="fb-group"><div class="label">Sound</div><div class="opts">
+          <button class="opt" data-k="noise" data-v="1" id="noiseToggle">Remove background noise</button>
+        </div></div>
+
+        <div class="fb-group" id="frameGroup"><div class="label">Framing</div><div class="opts">
+          <button class="opt" data-k="frame" data-v="auto">Fill the screen, centered on me</button>
+          <button class="opt" data-k="frame" data-v="fill">Fill the screen, centered crop</button>
+          <button class="opt" data-k="frame" data-v="fit">Show the whole frame</button>
+        </div></div>
+
+        <div class="fb-group" id="musicGroup"><div class="label">Music</div><div class="opts">
+          <button class="opt" data-k="music" data-v="-1">Quieter</button><button class="opt" data-k="music" data-v="1">Louder</button>
+          <button class="opt" data-k="music" data-v="off">No music</button>
+        </div></div>
+
+        <div class="fb-group" id="kindGroup"><div class="label"><label for="fmtSel">What kind of video is this?</label></div>
+          <select id="fmtSel" class="opt-field">
+            <option value="auto">Let the Video Maker decide</option><option value="house_tour">House tour</option><option value="recipe">Recipe</option>
+            <option value="tips">Tips</option><option value="market_update">Market update</option><option value="qa">Question and answer</option>
+          </select>
+        </div>
+
+        <div class="fb-group"><div class="label"><label for="hintsBox">Names or places I should know</label></div>
+          <input id="hintsBox" class="opt-field" maxlength="400" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. Ellis Park Dr, Shellsburg">
+          <p class="muted" style="margin:6px 0 0">A few street or town names help me spell them right.</p>
+        </div>
+
+        <div class="fb-group" id="orderGroup"><div class="label">Clip order</div>
+          <p class="muted" style="margin:0 0 8px">Out of order? Move a clip, then make the video again.</p>
+          <ol class="reorder" id="reorderList"></ol>
+          <button class="opt" id="reorderGo" disabled>Make it in this order</button>
+        </div>
+
+        <div class="fb-group"><div class="label"><label for="byHand">Just for us</label></div>
+          <p class="muted" style="margin:0 0 6px">Optional: roughly how long would this have taken you to edit yourself? It helps us measure time saved.</p>
+          <input id="byHand" type="number" min="1" max="1440" inputmode="numeric" placeholder="minutes" style="width:140px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px">
+        </div>
+      </details>
 
       <label class="check"><input type="checkbox" id="remember"> Use these settings for all my future videos</label>
-      <div class="summary" id="summary"></div>
-      <div class="row2">
-        <button class="big secondary" id="sendOnly" disabled>Send my note</button>
-        <button class="big" id="remake" disabled>Remake video</button>
+      <div class="summary" id="summary" role="status"></div>
+      <p id="fbErr" class="err-box" role="alert"></p>
+      <button class="big" id="remake" disabled>Remake video</button>
+      <div class="quiet-row">
+        <button class="linkbtn" id="sendOnly" disabled>Just send a note to the team</button>
+        <button class="linkbtn" id="backNormal">Back to normal settings</button>
       </div>
+      <div class="confirm-row hidden" id="normalAsk"><span>Forget the settings you saved for future videos?</span><button id="normalNo">Cancel</button><button id="normalYes">Yes, forget them</button></div>
+      <p class="muted hidden" id="normalMsg" role="status" style="text-align:center"></p>
+    </div>
+
+    <div id="panels"></div>
+
+    <div class="card" id="copyCard">
+      <h2>Titles and description</h2>
+      <p class="muted" id="copySrc" style="margin-top:0"></p>
+      <div id="copy"></div>
+      <p class="tips" style="margin:10px 0 0;text-align:left"><button class="linkbtn hidden" id="aiLink">More ways to improve these titles</button></p>
+      <div id="aiBox" class="ai hidden">
+        <h3>Want other title ideas?</h3>
+        <p>Optional. Copy this request and paste it into any chat assistant you like.</p>
+        <button id="copyPrompt" class="copybtn">Copy request</button>
+      </div>
+    </div>
+    <div class="card hidden" id="platformCard">
+      <h2>Captions for each platform</h2>
+      <p class="muted" style="margin-top:0">Same video, a caption written for each place you post it. Pick a place, copy, paste, tweak.</p>
+      <div class="opts" id="platformTabs" role="tablist" aria-label="Where you'll post" style="margin-bottom:12px"></div>
+      <div id="platforms"></div>
+    </div>
+
+    <div class="card" id="checkCard">
+      <h2>Before you post</h2>
+      <p class="muted" style="margin-top:0">A quick look before it goes out. Tick each one as you check it.</p>
+      <div id="checkList"></div>
+      <div id="reviewNotes"></div>
+    </div>
+
+    <div class="card no-example" id="postCard">
+      <h2>Posted it?</h2>
+      <p class="muted" style="margin-top:0">Tap where you posted it. This only keeps your own record. Nothing is posted for you.</p>
+      <div class="opts" id="postBtns"></div>
+      <p class="muted" id="postMsg" role="status" style="margin:10px 0 0"></p>
+    </div>
+
+    <div class="card no-example" id="packCard">
+      <h2>Post pack</h2>
+      <p class="muted" style="margin-top:0">One zip file with your video, a captions file, a cover picture, picture descriptions and your ready-to-paste text. You still post it yourself.</p>
+      <a class="big secondary" id="packLink" href="#" download style="margin-top:12px">Download post pack</a>
+      <p class="muted" id="packNote" style="margin:8px 0 0"></p>
+    </div>
+
+    <div class="card" id="didCard">
+      <h2>What I did</h2>
+      <div class="chips" id="notes"></div>
+      <details class="more" id="didBox"><summary>Which clip is where</summary><div id="didList"></div></details>
+      <details class="more" id="transBox"><summary>What the captions say</summary><div id="transcript"></div></details>
     </div>
     <button class="big" onclick="location.reload()" style="background:var(--card);color:var(--ink);border:1px solid var(--line)">Make another video</button>
   </section>
@@ -868,18 +969,77 @@ function fail(msg, again) {
   show("failed");
 }
 
-function field(label, text, cls = "") {
-  const wrap = document.createElement("div");
-  wrap.className = "field " + cls;
-  wrap.innerHTML = `<div class="top"><div class="label"></div><button>Copy</button></div><div class="text"></div>`;
+// ---------- the result page ----------
+const PLATFORMS = [["youtube_shorts", "YouTube Shorts"], ["tiktok", "TikTok"], ["instagram_reels", "Instagram Reels"], ["facebook_reels", "Facebook Reels"]];
+const FORMAT_NAMES = { house_tour: "House tour", recipe: "Recipe", tips: "Tips", market_update: "Market update", qa: "Question and answer" };
+const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
+const fileMB = x => x >= 100 ? `${Math.round(x)} MB` : x >= 10 ? `${x.toFixed(0)} MB` : `${x.toFixed(1)} MB`;
+const secs = s => s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)}s` : `${Math.round(s)}s`;
+let R = null;   // the finished video on screen: { id, r, parts }
+
+// A note for the team's records (what she copied, saved or posted). Fire and forget: it never slows or stops anything.
+function logEvent(kind, platform) {
+  if (!jobId) return;
+  try { fetch(`/api/jobs/${jobId}/event`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, platform: platform || null }) }).catch(() => {}); } catch (_) {}
+}
+
+// Copy to the clipboard. If the browser won't allow it, try the old way, and failing that select the text so she can copy it by hand.
+async function copyText(text, node) {
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; } } catch (_) {}
+  try {
+    const t = document.createElement("textarea");
+    t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy"); t.remove();
+    if (ok) return true;
+  } catch (_) {}
+  if (node) { try { const g = document.createRange(); g.selectNodeContents(node); const s = getSelection(); s.removeAllRanges(); s.addRange(g); } catch (_) {} }
+  return false;
+}
+function copyButton(b, text, node, hint, platform) {
+  b.onclick = async () => {
+    const ok = await copyText(text, node);
+    clearTimeout(b._t);
+    if (ok) { b.textContent = "Copied ✓"; b.classList.add("copied"); hint.textContent = ""; logEvent("copy", platform); }
+    else { b.textContent = "Copy"; b.classList.remove("copied"); hint.textContent = "Your phone wouldn't copy it. Press and hold the text to copy it."; }
+    b._t = setTimeout(() => { b.textContent = "Copy"; b.classList.remove("copied"); hint.textContent = ""; }, ok ? 2500 : 7000);
+  };
+}
+function field(label, text, cls = "", platform = null) {
+  const wrap = el("div", "field " + cls, `<div class="top"><div class="label"></div><button class="copybtn">Copy</button></div><div class="text"></div><div class="copyhint" role="status" aria-live="polite"></div>`);
   wrap.querySelector(".label").textContent = label;
   wrap.querySelector(".text").textContent = text;
-  const b = wrap.querySelector("button");
-  b.onclick = () => navigator.clipboard.writeText(text).then(() => {
-    b.textContent = "Copied ✓"; b.classList.add("copied");
-    setTimeout(() => { b.textContent = "Copy"; b.classList.remove("copied"); }, 1500);
-  });
+  copyButton(wrap.querySelector("button"), text, wrap.querySelector(".text"), wrap.querySelector(".copyhint"), platform);
   return wrap;
+}
+function tabs(box, items, current, onPick) {   // a row of buttons where one is chosen: [[key, label], ...]
+  box.innerHTML = "";
+  items.forEach(([k, label]) => {
+    const b = el("button", "tab"); b.textContent = label; b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(k === current)); b.dataset.k = k;
+    b.onclick = () => { box.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", String(x === b))); onPick(k); };
+    box.appendChild(b);
+  });
+}
+
+// Jump a player to a moment in the video (seconds in that part), show it and start it
+function seekTo(at, part = 1) {
+  const v = document.querySelectorAll("#players video")[Math.max(0, part - 1)];
+  if (!v) return;
+  const go = () => { try { v.currentTime = Math.max(0, at); } catch (_) {} v.scrollIntoView({ behavior: "smooth", block: "center" }); const p = v.play(); if (p && p.catch) p.catch(() => {}); };
+  if (v.readyState >= 1) go(); else { v.addEventListener("loadedmetadata", go, { once: true }); v.load(); }
+}
+
+// her clip names: the engine reports "03.mp4" for her third clip; she sees "Clip 3 (Kitchen.mov)"
+function clipNumber(name) {
+  const m = /^Clip (\d+)/.exec(name) || /^0*(\d+)\.[A-Za-z0-9]+$/.exec(name);
+  return m ? +m[1] : null;
+}
+function herName(name) {
+  if (/^Clip \d+/.test(name)) return name;
+  const n = clipNumber(name), c = n && clipNames.find(x => x.n === n);
+  return c ? `Clip ${n} (${c.name})` : n ? `Clip ${n}` : name;
 }
 
 function finish(id, r) {
@@ -887,144 +1047,417 @@ function finish(id, r) {
   jobId = r.example ? null : id;   // the example video belongs to nobody: nothing may be sent about it
   document.body.classList.toggle("example", !!r.example);
   $("exampleBar").classList.toggle("hidden", !r.example);
+  const rep = r.report, parts = rep.parts || [{ file: "final.mp4", length: rep.length }], many = parts.length > 1;
+  R = { id, r, parts, many };
   const vurl = (p, i) => r.example && r.video_urls ? r.video_urls[i] : `/api/jobs/${id}/${p.file}`;
-  resetFeedback(r.report);
-  $("sendOnly").textContent = "Send my note";
-  const rep = r.report, parts = rep.parts || [{ file: "final.mp4", length: rep.length }];
-  $("players").innerHTML = parts.map((p, i) => `
-    <div class="card" style="padding:14px">
-      ${parts.length > 1 ? `<h2 style="margin:4px 4px 12px">Part ${i + 1} of ${parts.length}</h2>` : ""}
-      <div class="player" style="margin-bottom:12px"><video controls playsinline preload="metadata" src="${vurl(p, i)}"${r.example && r.thumb_url ? ` poster="${r.thumb_url}"` : ""}></video></div>
-      <a href="${vurl(p, i)}" download><button class="big" tabindex="-1" style="margin-top:0">Download${parts.length > 1 ? ` part ${i + 1}` : " video"} (${p.length.toFixed(0)}s)</button></a>
-      ${canSave ? `<button class="big secondary save" data-file="${p.file}" data-part="${parts.length > 1 ? i + 1 : 0}" style="margin-top:8px">Save to my phone</button>` : ""}
-    </div>`).join("");
-  const slug = ((r.copy && r.copy.titles && r.copy.titles[0]) || "video").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "video";
+  resetFeedback(rep);
+  $("sendOnly").textContent = "Just send a note to the team";
+  const c = r.copy;
+
+  // --- the video(s) ---
+  const totalMb = parts.reduce((a, p) => a + (p.size_mb || 0), 0);
+  $("splitNote").textContent = many ? `Your video was long, so I split it into ${parts.length} parts, each under 60 seconds.${c && (c.parts || []).length > 1 ? " Each part has its own title and captions below." : ""}` : "";
+  $("splitNote").classList.toggle("hidden", !many);
+  $("players").innerHTML = parts.map((p, i) => {
+    const size = p.size_mb ? ` (${fileMB(p.size_mb)})` : "";
+    const name = many ? `Save part ${i + 1}` : "Save video";
+    const poster = r.example ? (r.thumb_url ? ` poster="${r.thumb_url}"` : "") : i === 0 ? ` poster="/api/jobs/${id}/thumb.jpg"` : "";
+    const next = i === 0 ? `<p class="next-line">Next: ${many ? "save each part" : "save the video"}, then copy a caption below and post it yourself. Nothing is posted for you.${ios ? " On iPhone, tap Save Video in the list that opens." : ""}${totalMb > 100 ? " These are big files, so Wi-Fi is the best way to save them." : ""}</p>` : "";
+    return `
+    <div class="card pcard" id="part${i + 1}" style="padding:14px">
+      ${many ? `<h2 style="margin:4px 4px 12px">Part ${i + 1} of ${parts.length} <span class="muted" style="font:400 15px var(--sans)">${secs(p.length)}</span></h2>` : ""}
+      <div class="player" style="margin-bottom:12px"><video controls playsinline preload="${i === 0 ? "auto" : "metadata"}" src="${vurl(p, i)}"${poster}></video></div>
+      ${canSave ? `<button class="big save" data-file="${p.file}" data-part="${many ? i + 1 : 0}" style="margin-top:0">${name}${size}</button>
+        <a class="alt-dl" href="${vurl(p, i)}" download>Download the file instead</a>`
+        : `<a class="big dl" href="${vurl(p, i)}" download style="margin-top:0">${name}${size}</a>`}
+      ${next}
+    </div>`;
+  }).join("");
+  $("players").querySelectorAll("a[download]").forEach(a => a.addEventListener("click", () => logEvent("download")));
+  const slug = ((c && c.titles && c.titles[0]) || "video").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "video";
   document.querySelectorAll(".save").forEach(b => b.onclick = async () => {
     const label = b.textContent; b.disabled = true; b.textContent = "Getting it ready…";
     try {   // the phone's share sheet: Save Video puts it in Photos, where you post from
       const blob = await (await fetch(`/api/jobs/${id}/${b.dataset.file}`)).blob();
       const f = new File([blob], `${slug}${+b.dataset.part ? "-part" + b.dataset.part : ""}.mp4`, { type: "video/mp4" });
       await navigator.share({ files: [f] });
+      logEvent("download");
     } catch (e) {
       if (e.name !== "AbortError") {   // the share sheet isn't available or failed: an ordinary download instead
         const a = document.createElement("a"); a.href = `/api/jobs/${id}/${b.dataset.file}`; a.download = ""; a.click();
+        logEvent("download");
       }
     }
     b.disabled = false; b.textContent = label;
   });
-  if (!r.example) fillReorder(id);
+  const lenText = many ? `${parts.length} parts` : secs(rep.length);
+  $("madeAt").textContent = lenText;
   if (!r.example) fetch("/api/videos").then(x => x.ok ? x.json() : null).then(v => {
     const row = v && v.videos.find(x => x.job_id === id);
     if (row && row.made_at) $("madeAt").textContent = "Made " + new Date(row.made_at).toLocaleString(undefined,
-      { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " · " + lenText;
   }).catch(() => {});
-  const chips = [`<span class="chip">Ready for TikTok, Reels and Shorts</span>`];
-  if (parts.length > 1) chips.push(`<span class="chip">Your video was long, so it was split into ${parts.length} parts, each under 60 seconds</span>`);
+
+  // part tabs: one control that scrolls to a part's video and shows its words
+  const ptabs = $("partTabs");
+  ptabs.classList.toggle("hidden", !many);
+  if (many) {
+    const words = i => { if (c && (c.parts || [])[i]) showCopy(c.parts[i], i + 1); };
+    tabs(ptabs, parts.map((_, i) => [String(i + 1), `Part ${i + 1} of ${parts.length}`]), "1", k => {
+      $("part" + k).scrollIntoView({ behavior: "smooth", block: "start" });
+      words(+k - 1);
+    });
+    document.querySelectorAll("#players video").forEach((v, i) => v.addEventListener("play", () => {   // playing a part shows its words too
+      const b = ptabs.querySelector(`.tab[data-k="${i + 1}"]`);
+      if (!b || b.getAttribute("aria-selected") === "true") return;
+      ptabs.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", String(x === b)));
+      words(i);
+    }));
+  }
+
+  // --- what I did, in plain words ---
+  const chips = [`<span class="chip">Video is the right size for TikTok, Reels and Shorts</span>`];
+  if (c && c.format_label) chips.push(`<span class="chip">Looks like a ${esc(c.format_label)} <button class="linkbtn chipbtn no-example" id="fmtChange">Not right?</button></span>`);
+  if (rep.settings && rep.settings.privacy === "private") chips.push(`<span class="chip">Pictures stayed on this computer</span>`);
   if (rep.mode === "own_audio") chips.push(`<span class="chip">Used the sound from your clips</span>`);
   if (rep.music) chips.push(`<span class="chip">Music added</span>`);
   if (rep.denoised) chips.push(`<span class="chip">Background noise removed</span>`);
-  if (rep.short_by) chips.push(`<span class="chip warn">Clips ${rep.short_by.toFixed(1)}s short, so the last frame is held. Add a clip to cover it.</span>`);
+  if (rep.short_by) chips.push(`<span class="chip warn">Your clips run ${Math.round(rep.short_by)}s shorter than your voice-over, so the last shot holds still at the end.</span>`);
   const skipped = Object.keys(rep.skipped_start || {}).length;
-  if (skipped) chips.push(`<span class="chip">Skipped a shaky start on ${skipped} clip${skipped > 1 ? "s" : ""}</span>`);
-  if (rep.cut_from_end > 1) chips.push(`<span class="chip">Trimmed ${rep.cut_from_end.toFixed(0)}s of extra footage</span>`);
+  if (skipped) chips.push(`<span class="chip">Started ${skipped} clip${skipped > 1 ? "s" : ""} a little later, where the first moments were shaky</span>`);
+  if (rep.cut_from_end > 1) chips.push(`<span class="chip">Cut about ${secs(rep.cut_from_end)} of unused footage</span>`);
+  if ((rep.skipped_clips || []).length) chips.push(`<span class="chip">Didn't need ${rep.skipped_clips.length === 1 ? "this clip" : "these clips"}, your voice-over was already covered: ${esc(rep.skipped_clips.join(", "))}</span>`);
   pendingNote.forEach(t => chips.push(`<span class="chip warn">Not changed yet, sent to the team: ${esc(t)}</span>`));
   pendingNote = [];
   (rep.moved || []).forEach(t => chips.push(`<span class="chip">✓ ${esc(t)}</span>`));
   if ((rep.steadied || []).length) chips.push(`<span class="chip">✓ Used a steadier part of ${rep.steadied.length === 1 ? "a shaky clip" : rep.steadied.length + " shaky clips"}</span>`);
-  (rep.warnings || []).forEach(w => chips.push(`<span class="chip warn">⚠ ${esc(w.message)}</span>`));
+  (rep.warnings || []).forEach(w => chips.push(`<span class="chip warn">${esc(w.message)}</span>`));
+  if (rep.ai_error && rep.ai_error.message) chips.push(`<span class="chip warn">${esc(rep.ai_error.message)}</span>`);
   $("notes").innerHTML = chips.join("");
+  const fc = $("fmtChange");
+  if (fc) fc.onclick = () => { openChange(); $("moreOpts").open = true; $("fmtSel").scrollIntoView({ behavior: "smooth", block: "center" }); $("fmtSel").focus(); };
 
-  const c = r.copy;
-  const PLATFORMS = [["youtube_shorts", "YouTube Shorts"], ["tiktok", "TikTok"], ["instagram_reels", "Instagram Reels"], ["facebook_reels", "Facebook Reels"]];
-  if (!c) { $("copyCard").classList.add("hidden"); $("platformCard").classList.add("hidden"); return; }
-  $("copySrc").textContent = c.source ? "Pulled from your own words. Pick one and tweak as you like." : "Written in your voice. Review before posting.";
-  const showCopy = (src, label) => {   // one set of titles, description and captions: the whole video, or one part of it
-    const box = $("copy");
-    box.innerHTML = "";
-    (src.titles || []).forEach((t, i) => box.appendChild(field(`Title option ${i + 1}`, t, "title")));
-    box.appendChild(field("Hook", src.hook));
-    box.appendChild(field("Description", src.description));
-    box.appendChild(field("Call to action", src.cta));
-    if (c.review_notes && c.review_notes.length) {
-      const n = document.createElement("div");
-      n.className = "notes";
-      n.innerHTML = `<div class="label" style="color:inherit;margin:0 0 4px">Check before posting</div>`;
-      c.review_notes.forEach(t => { const p = document.createElement("p"); p.textContent = t; n.appendChild(p); });
-      box.appendChild(n);
+  drawDid(); drawTranscript(r);
+  if (!r.example) fillReorder(id).then(drawDid);
+  drawPanels(rep, r);
+
+  // --- copy, platform captions, check list ---
+  $("copyCard").classList.toggle("hidden", !c);
+  $("platformCard").classList.add("hidden");
+  drawChecks(id, c);
+  if (!c) { $("checkCard").classList.remove("hidden"); } else {
+    $("copySrc").textContent = c.source ? "Pulled from your own words. Pick one and tweak it as you like." : "Written in your voice. Pick the title you like, then tweak it when you paste.";
+    showCopy(many && (c.parts || []).length > 1 ? c.parts[0] : c, many && (c.parts || []).length > 1 ? 1 : 0);
+    $("aiBox").classList.add("hidden");
+    $("aiLink").classList.toggle("hidden", !r.ai_prompt);
+    if (r.ai_prompt) {
+      $("aiBox").querySelectorAll(".copyhint").forEach(x => x.remove());
+      const hint = el("div", "copyhint"); $("aiBox").appendChild(hint);
+      $("aiLink").onclick = () => $("aiBox").classList.toggle("hidden");
+      $("copyPrompt").onclick = async () => {
+        const ok = await copyText(r.ai_prompt, null);
+        $("copyPrompt").textContent = ok ? "Copied ✓ Now paste it into a chat" : "Copy request";
+        hint.textContent = ok ? "" : "Your phone wouldn't copy it. You can skip this one, it's optional.";
+      };
     }
-    const pc = src.captions || {};
-    $("platforms").innerHTML = "";
-    PLATFORMS.filter(([k]) => pc[k]).forEach(([k, name]) => $("platforms").appendChild(field(label ? `${name} (${label})` : name, pc[k])));
-    $("platformCard").classList.toggle("hidden", !$("platforms").children.length);
-  };
-  const tabs = $("partTabs");
-  tabs.innerHTML = "";
-  if ((c.parts || []).length > 1) {   // a long video came out as parts: each has its own title and captions
-    tabs.classList.remove("hidden");
-    c.parts.forEach((p, i) => {
-      const b = document.createElement("button");
-      b.className = "opt" + (i === 0 ? " on" : ""); b.textContent = `Part ${i + 1} of ${c.parts.length}`;
-      b.onclick = () => { tabs.querySelectorAll(".opt").forEach(x => x.classList.remove("on")); b.classList.add("on"); showCopy(c.parts[i], `Part ${i + 1}`); };
-      tabs.appendChild(b);
-    });
-    showCopy(c.parts[0], "Part 1");
-  } else {
-    tabs.classList.add("hidden");
-    showCopy(c, "");
   }
-  if (r.ai_prompt) {
-    aiPrompt = r.ai_prompt;
-    $("aiBox").classList.remove("hidden");
-    $("copyPrompt").onclick = () => navigator.clipboard.writeText(aiPrompt).then(() => $("copyPrompt").textContent = "Copied ✓ Now paste it into claude.ai");
-  }
+
+  // --- posting row and post pack ---
+  drawPosting(id, r);
+  $("packLink").href = `/api/jobs/${id}/postpack`;
+  $("packNote").textContent = totalMb ? `About ${fileMB(totalMb + 1)}. It is mostly your video.` : "";
 }
 
+// one set of titles, description and captions: the whole video, or one part of it
+let platformSel = (() => { try { return localStorage.getItem("platform") || ""; } catch (_) { return ""; } })();
+function showCopy(src, part) {
+  const c = R && R.r.copy, n = R ? R.parts.length : 1;
+  const box = $("copy");
+  box.innerHTML = "";
+  const titles = src.titles || [];
+  if (titles[0]) box.appendChild(field("Title idea 1", titles[0], "title"));
+  if (titles.length > 1) {
+    const d = el("details", "more", `<summary>More title ideas</summary>`);
+    titles.slice(1).forEach((t, i) => d.appendChild(field(`Title idea ${i + 2}`, t, "title")));
+    box.appendChild(d);
+  }
+  if (src.hook) box.appendChild(field("Opening line", src.hook));
+  if (src.description) box.appendChild(field("Description", src.description));
+  if (src.cta) box.appendChild(field("Closing line", src.cta));
+  if (part && n > 1) box.insertAdjacentHTML("afterbegin", `<p class="part-for">Showing the words for Part ${part} of ${n}.</p>`);
+  const pc = src.captions || {}, avail = PLATFORMS.filter(([k]) => pc[k]);
+  $("platformCard").classList.toggle("hidden", !avail.length);
+  if (!avail.length) return;
+  const label = part && n > 1 ? `Part ${part}` : "";
+  const draw = k => {
+    $("platforms").innerHTML = "";
+    const name = avail.find(a => a[0] === k)[1];
+    $("platforms").appendChild(field(label ? `${name} (${label})` : name, pc[k], "", k));
+    platformSel = k; try { localStorage.setItem("platform", k); } catch (_) {}
+  };
+  const first = avail.some(a => a[0] === platformSel) ? platformSel : avail[0][0];
+  tabs($("platformTabs"), avail, first, draw);
+  draw(first);
+}
+
+// "Before you post": the fixed list as tick boxes (kept in this browser), then anything specific to this video
+const FALLBACK_CHECKS = ["Your brokerage name is on it", "Anything you mention is still true", "Phone number and website are right",
+  "Nobody identifiable, no license plates, no mail or family photos in the video"];
+function drawChecks(id, c) {
+  const list = (c && c.checklist && c.checklist.length ? c.checklist : FALLBACK_CHECKS);
+  const key = "chk:" + id;
+  let ticked = []; try { ticked = JSON.parse(store.get(key) || "[]"); } catch (_) {}
+  $("checkList").innerHTML = "";
+  list.forEach((t, i) => {
+    const l = el("label", "checkrow", `<input type="checkbox"><span></span>`);
+    l.querySelector("span").textContent = t;
+    const cb = l.querySelector("input"); cb.checked = ticked.includes(i);
+    cb.onchange = () => {
+      try { ticked = JSON.parse(store.get(key) || "[]"); } catch (_) { ticked = []; }
+      ticked = cb.checked ? [...new Set([...ticked, i])] : ticked.filter(x => x !== i);
+      store.set(key, JSON.stringify(ticked));
+    };
+    $("checkList").appendChild(l);
+  });
+  const notes = (c && c.review_notes) || [], box = $("reviewNotes");
+  box.innerHTML = "";
+  if (!notes.length) return;
+  const n = el("div", "notes", `<div class="label" style="color:inherit;margin:0 0 4px">Worth a second look</div>`);
+  notes.forEach((t, i) => { const p = el("p"); p.textContent = t; if (i >= 2) p.className = "extra hidden"; n.appendChild(p); });
+  if (notes.length > 2) {
+    const more = el("button", "linkbtn", `Show all ${notes.length}`);
+    more.style.color = "inherit";
+    more.onclick = () => { const open = n.querySelector(".extra").classList.contains("hidden"); n.querySelectorAll(".extra").forEach(p => p.classList.toggle("hidden", !open)); more.textContent = open ? "Show fewer" : `Show all ${notes.length}`; };
+    n.appendChild(more);
+  }
+  box.appendChild(n);
+}
+
+// "Posted it?": her own record, kept on the server. Nothing is posted anywhere.
+async function drawPosting(id, r) {
+  const box = $("postBtns"); box.innerHTML = ""; $("postMsg").textContent = "";
+  if (r.example) return;
+  let state = { posted: [] };
+  try { const x = await fetch(`/api/jobs/${id}/posting`); if (x.ok) state = await x.json(); } catch (_) {}
+  const say = () => {
+    const names = (state.posted || []).map(p => (PLATFORMS.find(a => a[0] === p.platform) || [0, p.platform || "somewhere"])[1]);
+    $("postMsg").innerHTML = names.length ? `Marked as posted on ${esc(names.join(", "))}. <button class="linkbtn" id="postUndo" style="min-height:44px">Not posted yet</button>` : "";
+    box.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-pressed", String((state.posted || []).some(p => p.platform === b.dataset.k))));
+    const u = $("postUndo");
+    if (u) u.onclick = async () => {
+      try { const x = await fetch(`/api/jobs/${id}/posting`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "draft" }) }); if (x.ok) state = await x.json(); } catch (_) {}
+      say();
+    };
+  };
+  PLATFORMS.forEach(([k, name]) => {
+    const b = el("button", "tab"); b.textContent = name; b.dataset.k = k;
+    b.onclick = async () => {
+      try {
+        const x = await fetch(`/api/jobs/${id}/posting`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "posted", platform: k }) });
+        if (x.ok) { state = await x.json(); logEvent("posted", k); } else $("postMsg").textContent = "I couldn't save that just now. Please try again.";
+      } catch (_) { $("postMsg").textContent = "I couldn't save that just now. Please try again."; return; }
+      say();
+    };
+    box.appendChild(b);
+  });
+  say();
+}
+
+// What we did: each clip, where it sits in the video and for how long
+function drawDid() {
+  if (!R) return;
+  const { r } = R, tl = r.report.timeline || [], box = $("didList");
+  $("didBox").classList.toggle("hidden", !tl.length);
+  if (!tl.length) return;
+  box.innerHTML = `<p class="muted" style="margin:0 0 8px">${r.report.mode === "own_audio" ? "Your clips, joined in the order you gave them." : "Where each clip ended up in your video."}</p>`;
+  const ol = el("ol", "did");
+  tl.forEach(t => {
+    const li = el("li"), len = Math.max(0, t.end - t.start);
+    li.innerHTML = `<b></b><span>${mmss(t.start)} to ${mmss(t.end)} (${len < 10 ? len.toFixed(1) : Math.round(len)} s)${t.skipped_start > 0.2 ? `, starting ${t.skipped_start.toFixed(1)} s in` : ""}</span>`;
+    li.querySelector("b").textContent = herName(t.clip);
+    ol.appendChild(li);
+  });
+  box.appendChild(ol);
+}
+
+// The words burned into the picture. Tapping a word starts a fix for it (not on the example).
+function drawTranscript(r) {
+  const t = r.transcript || {}, box = $("transcript");
+  const texts = (t.parts || []).filter(x => x && x.trim());
+  $("transBox").classList.toggle("hidden", !t.burned_in || !texts.length);
+  box.innerHTML = "";
+  if (!texts.length) return;
+  const maybe = new Set(((r.report.uncertain_words || [])).map(u => String(u.word).toLowerCase().replace(/[^\p{L}\p{N}'’-]/gu, "")));
+  box.innerHTML = `<p class="muted" style="margin:0 0 8px">${r.example ? "The words shown on the video." : "The words shown on the video. Tap a word to fix it."}</p>`;
+  (t.parts || []).forEach((txt, i) => {
+    if (!txt) return;
+    const p = el("p", "trans");
+    if ((t.parts || []).length > 1) p.insertAdjacentHTML("beforeend", `<b class="tpart">Part ${i + 1} of ${t.parts.length}</b>`);
+    txt.split(/(\s+)/).forEach(tok => {
+      const w = (tok.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/u) || [""])[0];
+      if (!tok.trim() || !w || r.example) { p.appendChild(document.createTextNode(tok)); return; }
+      const b = el("button", "w" + (maybe.has(w.toLowerCase()) ? " maybe" : "")); b.textContent = tok;
+      b.onclick = () => startFix(w);
+      p.appendChild(b);
+    });
+    box.appendChild(p);
+  });
+}
+
+// ---- panels that only appear when there is something to look at ----
+function heads(title, explain, cls = "") {
+  const card = el("div", "card heads " + cls);
+  card.innerHTML = `<h2></h2><p class="muted" style="margin:4px 0 10px"></p><div class="body"></div>`;
+  card.querySelector("h2").textContent = title; card.querySelector("p").textContent = explain;
+  $("panels").appendChild(card);
+  return card.querySelector(".body");
+}
+function panelButton(text, cls, fn) {
+  const b = el("button", cls); b.textContent = text;
+  b.onclick = async () => { b.disabled = true; try { await fn(); } finally { b.disabled = false; } };
+  return b;
+}
+function seekRow(at, text, part) {
+  const row = el("button", "seek", `<b>${mmss(at)}</b><span></span>`);
+  row.querySelector("span").textContent = text;
+  row.onclick = () => seekTo(at, part || 1);
+  return row;
+}
+function drawPanels(rep, r) {
+  $("panels").innerHTML = "";
+  if (r.example) return;
+  const errBox = () => { const e = el("p", "err-box"); e.setAttribute("role", "alert"); return e; };
+  const remakeWith = (changes, remember, err) => { err.textContent = ""; return askRemake({ changes, remember: !!remember, comment: "", remake: true }, err); };
+  // 1. said, never shown
+  if ((rep.not_shown || []).length) {
+    const b = heads("You mention things I couldn't show", "You talk about these, but none of your clips seem to show them. Tap one to see where in the video you say it. You could film a few seconds of each, add it, and make the video again.");
+    rep.not_shown.forEach(n => b.appendChild(seekRow(n.at, `You say "${n.said}"` + (n.idea ? `. Idea: ${n.idea}` : ""))));
+    const go = el("button", "big secondary", "Add a clip and make it again");
+    go.style.marginTop = "12px";
+    go.onclick = () => {
+      notes = [clips.length ? "Add your new clip, then tap Make my video. Your other clips are still here." : "Add all your clips again, plus the new one, then tap Make my video."];
+      show("pick"); render();
+    };
+    b.appendChild(go);
+  }
+  // 2. repeated lines that were cut
+  if ((rep.retakes || []).length) {
+    const b = heads("Repeated lines I cut", "You said these lines twice in a row. I kept the last time and cut the first. If I got it wrong, you can keep both.");
+    rep.retakes.forEach(t => b.appendChild(seekRow(t.at, `"${t.said}"`)));
+    const err = errBox();
+    const keep = panelButton("Keep both takes", "big secondary", () => remakeWith({ cut_retakes: false }, false, err));
+    keep.style.marginTop = "12px"; b.appendChild(keep); b.appendChild(err);
+  } else if (rep.settings && rep.settings.cut_retakes === false && rep.mode === "own_audio") {
+    const b = heads("Repeated lines", "Both takes of a repeated line are kept, the way you asked.");
+    const err = errBox();
+    b.appendChild(panelButton("Cut the repeats again", "big secondary", () => remakeWith({ cut_retakes: true }, false, err))); b.appendChild(err);
+  }
+  // 3. start at the hook
+  const op = rep.opening;
+  if (op && !store.get("hook-ok:" + R.id)) {
+    const said = op.said ? `"${op.said}"` : "a greeting";
+    const err = errBox();
+    if (op.applied) {
+      const b = heads("Starting at your first real line", `I started your video at ${mmss(op.hook_at)}, skipping the first ${Math.round(op.greeting_seconds)} seconds (${said}). If you want the greeting, you can keep it.`);
+      b.appendChild(panelButton("Keep the greeting", "big secondary", () => remakeWith({ start_at_hook: false }, false, err))); b.appendChild(err);
+    } else {
+      const b = heads("Start at the hook?", `Your video opens with ${Math.round(op.greeting_seconds)} seconds of ${said}. Your first real line starts at ${mmss(op.hook_at)}. The first few seconds are what make people keep watching.`);
+      const row = el("div", "opts");
+      const start = panelButton("Start there", "tab primary", () => remakeWith({ start_at_hook: true }, false, err));
+      const keep = el("button", "tab", "Keep it"); keep.onclick = () => { store.set("hook-ok:" + R.id, "1"); b.parentElement.remove(); };
+      const see = el("button", "tab", "Watch the start"); see.onclick = () => seekTo(0);
+      row.append(start, keep, see); b.appendChild(row); b.appendChild(err);
+    }
+  }
+  // 4. words I wasn't sure of
+  const seen = new Set(), words = (rep.uncertain_words || []).filter(u => { const k = String(u.word).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+  if (words.length) {
+    const b = heads("Check these words", "I wasn't sure I heard these right. Fix any that are wrong, then tap Fix these words and I'll remake the video. I'll remember the fixes for next time.");
+    const inputs = [], err = errBox();
+    const go = el("button", "big", "Fix these words"); go.disabled = true; go.style.marginTop = "12px";
+    words.forEach(u => {
+      const row = el("div", "wordrow", `<button class="seek"><b></b></button><input aria-label="What it should say" autocomplete="off" autocapitalize="off" spellcheck="false">`);
+      row.querySelector("b").textContent = mmss(u.at);
+      row.querySelector(".seek").onclick = () => seekTo(u.at, u.part || 1);
+      const inp = row.querySelector("input"); inp.value = u.word; inp.dataset.was = u.word;
+      inp.oninput = () => { go.disabled = !inputs.some(i => i.value.trim() && i.value.trim() !== i.dataset.was); };
+      inputs.push(inp); b.appendChild(row);
+    });
+    go.onclick = async () => {
+      const fix = {};
+      inputs.forEach(i => { if (i.value.trim() && i.value.trim() !== i.dataset.was) fix[i.dataset.was] = i.value.trim(); });
+      go.disabled = true; if (!await remakeWith({ caption_fixes: fix }, true, err)) go.disabled = false;
+    };
+    b.appendChild(go); b.appendChild(err);
+  }
+}
 
 // ---------- feedback ----------
 let cur = {}, pick = {}, jobId = null, version = 1;
 const STEP = { size: 10, pos: 0.06, pause: 0.25, music: 4 };
+const MARGIN = [0.33, 0.6];   // the safe zone the captions stay inside
 const NAMES = {
   size: v => v > 0 ? "bigger captions" : "smaller captions",
-  pos: v => v > 0 ? "captions higher" : "captions lower",
+  pos: v => v > 0 ? "captions moved up" : "captions moved down",
   capoff: () => cur.captions_on === false ? "captions on" : "captions off",
   pause: v => v < 0 ? "cut more pauses" : "keep more pauses",
   fillers: () => cur.remove_fillers === false ? "cut ums" : "keep ums",
   order: () => cur.auto_order === false ? "fix clip order for me" : "keep my clip order",
   twice: () => cur.match_twice ? "check clip matching once" : "double-check clip matching",
-  steady: () => cur.stabilize === false ? "pick the steadiest part of shaky clips" : "use each clip from its start",
-  clips: () => cur.match_clips === false ? "match clips to my words" : "share time by clip length",
+  steady: () => cur.stabilize === false ? "pick the steadiest part of shaky clips" : "start each clip at the beginning",
+  clips: () => cur.match_clips === false ? "match clips to my words" : "give each clip equal time",
   starts: () => cur.skip_dead_start === false ? "skip shaky starts" : "keep clip starts",
   noise: () => cur.denoise ? "keep original sound" : "remove background noise",
   frame: v => ({ auto: "center on me", fill: "centered crop", fit: "show whole frame" })[v],
   music: v => v === "off" ? "no music" : v > 0 ? "louder music" : "quieter music",
+  format: v => `treat it as: ${(v === "auto" ? "let the Video Maker decide" : FORMAT_NAMES[v] || v).toLowerCase()}`,
+  hints: () => "names and places",
 };
 document.querySelectorAll(".opt").forEach(b => b.onclick = () => {
   const k = b.dataset.k, v = b.dataset.v;
+  if (!k) return;
   pick[k] = pick[k] === v ? undefined : v;   // tap again to undo
   document.querySelectorAll(`.opt[data-k="${k}"]`).forEach(x => x.classList.toggle("on", pick[k] === x.dataset.v));
   updateSummary();
 });
-function addFixRow() {
+$("fmtSel").onchange = () => { pick.format = $("fmtSel").value === (cur.format || "auto") ? undefined : $("fmtSel").value; updateSummary(); };
+$("hintsBox").oninput = () => { const v = $("hintsBox").value.trim(); pick.hints = v === (cur.hints || "") ? undefined : v; updateSummary(); };
+function addFixRow(wrong, right) {
   const row = document.createElement("div");
   row.className = "fix";
-  row.innerHTML = `<input placeholder="Wrong, e.g. Jamie"><span>&rarr;</span><input placeholder="Right, e.g. Jami"><button class="icon-btn" aria-label="Remove">${ICON.x}</button>`;
+  row.innerHTML = `<input aria-label="Wrong word" placeholder="Wrong, e.g. Jamie"><span>&rarr;</span><input aria-label="Right word" placeholder="Right, e.g. Jami"><button class="icon-btn" aria-label="Remove">${ICON.x}</button>`;
+  const [a, b] = row.querySelectorAll("input");
+  if (wrong) a.value = wrong;
+  if (right) b.value = right;
   row.querySelectorAll("input").forEach(i => i.oninput = updateSummary);
   row.querySelector("button").onclick = () => { row.remove(); updateSummary(); };
   $("fixes").appendChild(row);
+  return row;
 }
 $("addFix").onclick = () => addFixRow();
 function fixes() {
   const out = {};
   document.querySelectorAll("#fixes .fix").forEach(r => {
     const [a, b] = r.querySelectorAll("input");
-    if (a.value.trim() && b.value.trim()) out[a.value.trim()] = b.value.trim();
+    if (a.value.trim() && b.value.trim() && a.value.trim() !== b.value.trim()) out[a.value.trim()] = b.value.trim();
   });
   return out;
+}
+function openChange() { $("fbCard").classList.remove("hidden"); $("fbOpen").classList.add("hidden"); }
+// A word tapped in the captions text: open the change box with a fix started for it
+function startFix(word) {
+  openChange();
+  let row = [...document.querySelectorAll("#fixes .fix")].find(r => [...r.querySelectorAll("input")].every(i => !i.value.trim()));
+  if (!row) row = addFixRow();
+  const [a, b] = row.querySelectorAll("input");
+  a.value = word; b.value = word;
+  updateSummary();
+  b.scrollIntoView({ behavior: "smooth", block: "center" }); b.focus(); b.select();
 }
 function changes() {
   const c = {};
   if (pick.size) c.caption_size = cur.caption_size + STEP.size * pick.size;
-  if (pick.pos) c.caption_margin = +(cur.caption_margin + STEP.pos * pick.pos).toFixed(3);
+  if (pick.pos) c.caption_margin = +Math.min(MARGIN[1], Math.max(MARGIN[0], cur.caption_margin + STEP.pos * pick.pos)).toFixed(3);
   if (pick.capoff) c.captions_on = cur.captions_on === false;
   if (pick.pause) c.pause_gap = +(cur.pause_gap + STEP.pause * pick.pause).toFixed(2);
   if (pick.frame) c.framing = pick.frame;
@@ -1037,31 +1470,58 @@ function changes() {
   if (pick.noise) c.denoise = !cur.denoise;
   if (pick.music === "off") c.music_on = false;
   else if (pick.music) c.music_db = cur.music_db + STEP.music * pick.music;
+  if (pick.format) c.format = pick.format;
+  if (pick.hints !== undefined) c.hints = pick.hints;
   const f = fixes();
   if (Object.keys(f).length) c.caption_fixes = f;
   return c;
 }
 function updateSummary() {
-  const list = Object.entries(pick).filter(([, v]) => v !== undefined).map(([k, v]) => NAMES[k](isNaN(+v) ? v : +v));
+  const list = Object.entries(pick).filter(([, v]) => v !== undefined).map(([k, v]) => NAMES[k](isNaN(+v) || v === "" ? v : +v));
   const f = Object.entries(fixes()).map(([a, b]) => `"${a}" → "${b}"`);
   const all = [...list, ...f];
-  $("summary").textContent = all.length ? "Changes: " + all.join(", ") : "";
+  $("summary").textContent = all.length ? "Will change: " + all.join(", ") : "";
   $("remake").disabled = !all.length && !$("comment").value.trim();
 }
 const canSave = !!(navigator.canShare && (() => { try { return navigator.canShare({ files: [new File(["x"], "x.mp4", { type: "video/mp4" })] }); } catch (_) { return false; } })());
-let order = [], clipNames = [];
+let order = [], clipNames = [], thumbs = {};
 async function fillReorder(id) {
   let list = [];
   try { list = (await (await fetch(`/api/jobs/${id}/clips`)).json()).clips || []; } catch (_) {}
-  clipNames = list; order = list.map(c => c.n);
+  clipNames = list; order = list.map(c => c.n); thumbs = {};
   $("orderGroup").classList.toggle("hidden", list.length < 2);
   drawReorder();
 }
+// A small picture for each clip, taken from the finished video at the moment that clip starts. Only done when she opens More options.
+let thumbsFor = null;
+async function loadThumbs() {
+  if (!R || R.r.example || thumbsFor === R.id || order.length < 2) return;
+  thumbsFor = R.id;
+  const tl = R.r.report.timeline || [], first = R.parts[0];
+  const todo = tl.map(t => ({ n: clipNumber(t.clip), at: t.start + Math.min(0.6, Math.max(0, (t.end - t.start) / 2)) }))
+    .filter(x => x.n && x.at < (first.length || 0) - 0.1);
+  if (!todo.length) return;
+  const v = document.createElement("video");
+  v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = `/api/jobs/${R.id}/${first.file}`;
+  const wait = (ev, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error("slow")), ms); v.addEventListener(ev, () => { clearTimeout(t); ok(); }, { once: true }); });
+  try { await wait("loadedmetadata", 15000); } catch (_) { return; }
+  const cv = document.createElement("canvas"); cv.width = 60; cv.height = 106;
+  for (const x of todo) {
+    try {
+      v.currentTime = Math.min(x.at, (v.duration || x.at) - 0.05); await wait("seeked", 8000);
+      cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height);
+      thumbs[x.n] = cv.toDataURL("image/jpeg", 0.7); drawReorder();
+    } catch (_) {}
+  }
+  v.removeAttribute("src"); v.load();
+}
+$("moreOpts").addEventListener("toggle", () => { if ($("moreOpts").open) loadThumbs(); });
 function drawReorder() {
   const ol = $("reorderList"); ol.innerHTML = "";
   order.forEach((n, i) => {
     const li = document.createElement("li");
-    li.innerHTML = `<b>${i + 1}</b><span>${esc(clipNames.find(c => c.n === n).name)}</span>
+    const nm = clipNames.find(c => c.n === n);
+    li.innerHTML = `<b>${i + 1}</b>${thumbs[n] ? `<img class="cthumb" alt="" src="${thumbs[n]}">` : `<span class="cthumb" aria-hidden="true">${ICON.vid}</span>`}<span class="rname">${esc(nm ? nm.name : "Clip " + n)}</span>
       <button class="icon-btn" aria-label="Move up" ${i ? "" : "disabled"}>${ICON.up}</button>
       <button class="icon-btn" aria-label="Move down" ${i < order.length - 1 ? "" : "disabled"}>${ICON.down}</button>`;
     const [up, down] = li.querySelectorAll("button");
@@ -1075,32 +1535,33 @@ $("reorderGo").onclick = async () => {
   $("reorderGo").disabled = true;
   const res = await fetch(`/api/jobs/${jobId}/reorder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order }) });
   const r = await res.json().catch(() => ({}));
-  if (!res.ok) { $("reorderGo").disabled = false; return fail(r.detail || "I couldn't change the order. Please try again."); }
+  if (!res.ok) { $("reorderGo").disabled = false; $("fbErr").textContent = r.detail || "I couldn't change the order. Please try again."; return; }
   version += 1;
   show("working"); setStep(1, "Making it in the new order");
   try { localStorage.setItem("lastJob", r.job_id); } catch (_) {}
   poll(r.job_id);
 };
-$("fbOpen").onclick = () => { $("fbCard").classList.remove("hidden"); $("fbOpen").classList.add("hidden"); $("fbCard").scrollIntoView({ behavior: "smooth" }); };
+$("fbOpen").onclick = () => { openChange(); $("fbCard").scrollIntoView({ behavior: "smooth" }); };
 const syncSend = () => { $("sendOnly").disabled = !($("comment").value.trim() || $("byHand").value); };
 $("byHand").oninput = syncSend;
 function resetFeedback(report) {
   $("fbCard").classList.add("hidden"); $("fbOpen").classList.remove("hidden");   // the posting kit comes first; changes are one tap away
-  $("byHand").value = "";
-  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.36, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, match_twice: false, stabilize: true, denoise: false, music_db: -22, framing: "auto" }, report.settings);
+  $("moreOpts").open = false; thumbsFor = null;
+  $("byHand").value = ""; $("fbErr").textContent = ""; $("normalAsk").classList.add("hidden"); $("normalMsg").classList.add("hidden");
+  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.36, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, match_twice: false, stabilize: true, denoise: false, music_db: -22, framing: "auto", hints: "", format: "auto" }, report.settings);
   // asked for but it didn't happen (program missing or failed): the video has its original sound
   if (report.denoised === false) cur.denoise = false;
   pick = {};
-  document.querySelectorAll(".opt").forEach(x => x.classList.remove("on"));
+  document.querySelectorAll("#fbCard .opt").forEach(x => x.classList.remove("on"));
   $("fillerToggle").textContent = cur.remove_fillers === false ? 'Cut the "um"s and "uh"s' : 'Keep the "um"s and "uh"s';
-  $("matchToggle").textContent = cur.match_clips === false ? "Match clips to what I say" : "Share time by clip length";
+  $("matchToggle").textContent = cur.match_clips === false ? "Match clips to what I say" : "Give each clip equal time";
   $("matchGroup").classList.toggle("hidden", report.mode === "own_audio");
   $("matchToggle").classList.toggle("hidden", !report.clip_match);
   $("orderToggle").classList.toggle("hidden", !report.clip_match);
   $("orderToggle").textContent = cur.auto_order === false ? "Fix my clip order for me" : "Keep my clip order";
   $("twiceToggle").classList.toggle("hidden", !report.clip_match || cur.match_clips === false);
-  $("twiceToggle").textContent = cur.match_twice ? "Check the clip matching once (cheaper)" : "Double-check the clip matching (steadier, about 8 cents more)";
-  $("steadyToggle").textContent = cur.stabilize === false ? "Pick the steadiest part of shaky clips" : "Use each clip from its start";
+  $("twiceToggle").textContent = cur.match_twice ? "Check the clip matching once" : "Double-check the clip matching";
+  $("steadyToggle").textContent = cur.stabilize === false ? "Pick the steadiest part of shaky clips" : "Always start each clip at the beginning";
   $("startToggle").textContent = cur.skip_dead_start === false ? "Skip shaky starts" : "Keep the start of each clip";
   // voice-over mode only, and only when a start was skipped (or she already turned skipping off)
   const skippedAny = Object.keys(report.skipped_start || {}).length > 0;
@@ -1109,32 +1570,61 @@ function resetFeedback(report) {
   $("capToggle").textContent = cur.captions_on === false ? "Turn captions on" : "Turn captions off";
   $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio");
   $("musicGroup").classList.toggle("hidden", !report.music);
+  document.querySelector('.opt[data-k="pos"][data-v="-1"]').disabled = cur.caption_margin <= MARGIN[0] + 0.001;
+  document.querySelector('.opt[data-k="pos"][data-v="1"]').disabled = cur.caption_margin >= MARGIN[1] - 0.001;
+  $("fmtSel").value = FORMAT_NAMES[cur.format] ? cur.format : "auto";
+  $("hintsBox").value = cur.hints || "";
   $("fixes").innerHTML = ""; addFixRow();
   $("comment").value = ""; syncSend();
-  $("versionTag").innerHTML = version > 1 ? `<span class="version">Version ${version}</span>` : "";
+  $("versionTag").innerHTML = version > 1 ? `<span class="version">Version ${version}</span> <a class="small-link" href="/videos">See earlier versions</a>` : "";
   updateSummary();
 }
 $("comment").oninput = () => { updateSummary(); syncSend(); };
 let pendingNote = [];
-async function sendFeedback(remake) {
-  const body = { changes: remake ? changes() : {}, remember: $("remember").checked, comment: $("comment").value, remake,
-                 by_hand_minutes: +$("byHand").value || null };
-  const res = await fetch(`/api/jobs/${jobId}/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const r = await res.json().catch(() => ({}));
-  if (!res.ok) return fail(r.detail || "Couldn't send feedback.");
-  if (!remake) { $("sendOnly").textContent = "Thanks! Sent ✓"; $("comment").value = ""; $("byHand").value = ""; syncSend(); return; }
+
+// Ask for a remake. On a problem the reason shows in plain words right where she is (errEl) and nothing is lost.
+async function askRemake(body, errEl) {
+  let res, r;
+  try {
+    res = await fetch(`/api/jobs/${jobId}/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    r = await res.json().catch(() => ({}));
+  } catch (_) {
+    if (errEl) errEl.textContent = "The Video Maker computer isn't answering right now. Nothing was lost. Try again in a minute. " + helpSentence();
+    return false;
+  }
+  if (!res.ok) { if (errEl) errEl.textContent = r.detail || "I couldn't send that. Please try again."; return false; }
+  if (!body.remake) return r;
   if (!r.job_id) {  // her note didn't map to anything the video can change
-    $("summary").textContent = "We couldn't turn that into a change yet. We've sent it to the team: " + (r.unsupported || []).join("; ");
-    return;
+    if (errEl) errEl.textContent = "I couldn't turn that into a change yet. I've sent it to the team: " + (r.unsupported || []).join("; ");
+    return false;
   }
   version += 1;
   pendingNote = r.unsupported || [];
   show("working"); setStep(1, "Remaking with your changes");
   try { localStorage.setItem("lastJob", r.job_id); } catch (_) {}
   poll(r.job_id);
+  return true;
+}
+async function sendFeedback(remake) {
+  const body = { changes: remake ? changes() : {}, remember: $("remember").checked, comment: $("comment").value, remake,
+                 by_hand_minutes: +$("byHand").value || null };
+  $("fbErr").textContent = "";
+  const r = await askRemake(body, $("fbErr"));
+  if (r && !remake) { $("sendOnly").textContent = "Thanks! Sent ✓"; $("comment").value = ""; $("byHand").value = ""; syncSend(); }
 }
 $("remake").onclick = () => sendFeedback(true);
 $("sendOnly").onclick = () => sendFeedback(false);
+// "Back to normal": forget what she saved for future videos (only her own)
+$("backNormal").onclick = () => { $("normalAsk").classList.remove("hidden"); $("normalMsg").classList.add("hidden"); };
+$("normalNo").onclick = () => $("normalAsk").classList.add("hidden");
+$("normalYes").onclick = async () => {
+  $("normalAsk").classList.add("hidden");
+  let ok = false;
+  try { ok = (await fetch("/api/prefs", { method: "DELETE" })).ok; } catch (_) {}
+  $("normalMsg").textContent = ok ? "Done. Your next videos start from the normal settings." : "I couldn't do that just now. Please try again.";
+  $("normalMsg").classList.remove("hidden");
+};
+
 
 // ---------- the example video ----------
 // showExample() opens the example result read-only. It uses the SAME finish() as a real video: finish() sees
