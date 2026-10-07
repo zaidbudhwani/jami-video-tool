@@ -15,6 +15,22 @@ def has_key():
     return os.getenv("ANTHROPIC_API_KEY", "") not in ("", "your_key_here")
 
 
+QWEN_MODEL = "qwen/qwen3.8-omni-flash"
+QWEN_PRICE = (0.15, 0.47)   # $ per million tokens (input, output): only the fallback when OpenRouter sends no cost
+
+
+def has_openrouter_key():
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(ROOT) / ".env")
+    return os.getenv("OPENROUTER_API_KEY", "").strip() not in ("", "your_key_here", "your_openrouter_key_here")
+
+
+def openrouter_key():
+    """The key, or "". Never log or print it."""
+    return os.getenv("OPENROUTER_API_KEY", "").strip() if has_openrouter_key() else ""
+
+
 def client(timeout=60.0, max_retries=1):
     """None when there's no key. Keys not tied to one workspace need it named on every request."""
     if not has_key():
@@ -36,7 +52,7 @@ def is_ai_error(exc):
     import json as _json
 
     root = type(exc).__module__.split(".")[0]
-    return (root in ("anthropic", "httpx", "httpcore") or isinstance(exc, _json.JSONDecodeError)
+    return (type(exc).__name__ == "QwenError" or root in ("anthropic", "httpx", "httpcore") or isinstance(exc, _json.JSONDecodeError)
             or (isinstance(exc, (RuntimeError, ValueError)) and str(exc).startswith("Claude")))
 
 

@@ -31,6 +31,7 @@ DEFAULTS = {
     "cut_retakes": True,         # talking mode: when she says a sentence twice in a row, keep the last take (the report lists each cut)
     "start_at_hook": False,      # talking mode: drop a greeting before the real first line ("Hi everybody, it's Jami") when asked to
     "match_twice": False,        # opt-in: Claude scores the clips twice and the two are averaged (steadier, twice the cost)
+    "match_engine": "claude",    # experiment, not in any web page: claude | qwen | qwen_video (who scores the clip matching)
     "stabilize": True,           # shaky clip: use a steadier part of the same clip
     "framing": "auto",           # auto (face-centred crop, else bars) | fill (centre crop) | fit (bars)
     "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
@@ -38,6 +39,7 @@ DEFAULTS = {
     "music_db": -22.0,
 }
 
+ENGINES = ("claude", "qwen", "qwen_video")
 FORMAT_KEYS = ("auto", "house_tour", "recipe", "tips", "market_update", "qa")
 
 # Guard rails so a button can't break the brief's rules
@@ -60,6 +62,8 @@ def clamp(s):
     s["start_at_hook"] = s["start_at_hook"] is True
     s["cut_retakes"] = s["cut_retakes"] is not False   # on unless she explicitly keeps both takes
     s["hints"] = " ".join(str(s["hints"] or "").split())[:400]
+    if s.get("match_engine") not in ENGINES:
+        s["match_engine"] = "claude"
     if s["format"] not in FORMAT_KEYS:
         s["format"] = "auto"
     if s["framing"] not in ("auto", "fill", "fit"):

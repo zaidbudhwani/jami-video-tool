@@ -20,12 +20,15 @@ from pathlib import Path
 
 import numpy as np
 
-from . import ai, ff, settings
+from . import ai, ff, qwen, settings
 from .config import CLAUDE_MODEL, TONEMAP
 
 VERSION = 1                  # bump when the prompt or frame plan changes (invalidates cached scores)
 OFFSETS = (0.5, 2, 4, 7, 11, 16, 23)   # seconds into the usable part of a clip; only clip starts are ever shown
-FRAME_VF = "scale=288:512:force_original_aspect_ratio=increase,crop=288:512,format=yuvj420p"
+CROP_VF = "scale=288:512:force_original_aspect_ratio=increase,crop=288:512"
+FRAME_VF = CROP_VF + ",format=yuvj420p"
+VIDEO_CAP = 8_000_000        # qwen_video: all shots together stay under this many bytes in one request
+VIDEO_LADDER = ((12, 30, 1.2), (10, 34, 1.2), (8, 36, 1.0), (6, 38, 0.8), (5, 42, 0.6))   # (fps, crf, segment seconds)
 MIN_SLOT = 1.5
 LONG_PHRASE = 2.0            # sentences longer than this are split at commas
 DT = 0.05
@@ -49,6 +52,20 @@ Phrases:
 {phrases}
 
 Return one row per frame (shot number, frame number, and a list of exactly {m} integer scores in phrase order)."""
+
+VIDEO_PROMPT = """Above are {n} short phone video shots, in the order they will be played. Each shot is a short video made
+of consecutive segments (segment 1, segment 2, ...), each taken from a different moment of the original clip. Below are
+the numbered phrases of the voice-over that will play over them.
+
+For EVERY segment of every shot, score how well that segment would illustrate each phrase, from 0 to 10:
+10 = the phrase names exactly what is on screen; 5 = neutral (the phrase doesn't describe anything visible,
+e.g. a greeting or call to action, so any shot is fine); 0 = the segment clearly shows something different
+from what the phrase describes. Judge only from what is visible.
+
+Phrases:
+{phrases}
+
+Return one row per segment (shot number, segment number as "frame", and a list of exactly {m} integer scores in phrase order)."""
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["rows"],
           "properties": {"rows": {"type": "array", "items": {
@@ -117,35 +134,65 @@ def extract_frames(checked, per_clip, out_dir):
     return grid
 
 
-def cache_key(checked, per_clip, phr):
+def cache_key(checked, per_clip, phr, engine="claude"):
     h = hashlib.sha1(f"{VERSION}|{CLAUDE_MODEL}".encode())
+    if engine != "claude":
+        h.update(f"|{engine}|{ai.QWEN_MODEL}".encode())   # claude's key is unchanged, so saved scores still match
     for (clip, _, _, skip), ts in zip(checked, per_clip):
         h.update(f"{Path(clip).stat().st_size}|{skip:.2f}|{ts}".encode())   # size, not name: remakes keep the key
     h.update("|".join(p["text"].lower() for p in phr).encode())
     return h.hexdigest()
 
 
-def ask_claude(frames, per_clip, phr):
-    client = ai.client(timeout=90.0)
+def _listing(phr):
+    return "\n".join(f"{i + 1}. {p['text']}" for i, p in enumerate(phr))
+
+
+def build_parts(frames, per_clip, phr, fmt="claude"):
+    """The request content: 'Shot k, frame j (t s in):' + the still, then the prompt. fmt: claude | openrouter."""
     content = []
     for k, (paths, ts) in enumerate(zip(frames, per_clip), 1):
         for j, (p, t) in enumerate(zip(paths, ts), 1):
+            data = base64.standard_b64encode(Path(p).read_bytes()).decode("ascii")
             content.append({"type": "text", "text": f"Shot {k}, frame {j} ({t:.1f}s in):"})
-            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                            "data": base64.standard_b64encode(Path(p).read_bytes()).decode("ascii")}})
-    listing = "\n".join(f"{i + 1}. {p['text']}" for i, p in enumerate(phr))
-    content.append({"type": "text", "text": PROMPT.format(n=len(frames), phrases=listing, m=len(phr))})
+            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}
+                           if fmt == "claude" else
+                           {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + data}})
+    content.append({"type": "text", "text": PROMPT.format(n=len(frames), phrases=_listing(phr), m=len(phr))})
+    return content
+
+
+def build_video_parts(videos, per_clip, phr):
+    """qwen_video: one video per shot (segment j = frame j), then the segment prompt."""
+    content = []
+    for k, (v, ts) in enumerate(zip(videos, per_clip), 1):
+        data = base64.standard_b64encode(Path(v).read_bytes()).decode("ascii")
+        content.append({"type": "text", "text": f"Shot {k} ({len(ts)} segments, played one after another):"})
+        content.append({"type": "video_url", "video_url": {"url": "data:video/mp4;base64," + data}})
+    content.append({"type": "text", "text": VIDEO_PROMPT.format(n=len(videos), phrases=_listing(phr), m=len(phr))})
+    return content
+
+
+def scores_from(data, per_clip, phr):
+    """Rows -> scores[clip][frame] = list of 0-10 per phrase, or None where the model skipped one."""
+    scores = [[None] * len(ts) for ts in per_clip]
+    for r in data["rows"]:
+        k, j = r["shot"] - 1, r["frame"] - 1
+        if 0 <= k < len(scores) and 0 <= j < len(scores[k]) and len(r["scores"]) == len(phr):
+            scores[k][j] = [min(10, max(0, int(x))) for x in r["scores"]]
+    return scores
+
+
+def ask_claude(frames, per_clip, phr):
+    client = ai.client(timeout=90.0)
+    content = build_parts(frames, per_clip, phr)
     msg = client.messages.create(
         model=CLAUDE_MODEL, max_tokens=16000, messages=[{"role": "user", "content": content}],
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}})
     if msg.stop_reason in ("refusal", "max_tokens"):
         raise RuntimeError(f"Claude stopped early ({msg.stop_reason})")
     data = json.loads(next(b.text for b in msg.content if b.type == "text"))
-    scores = [[None] * len(ts) for ts in per_clip]
-    for r in data["rows"]:
-        k, j = r["shot"] - 1, r["frame"] - 1
-        if 0 <= k < len(scores) and 0 <= j < len(scores[k]) and len(r["scores"]) == len(phr):
-            scores[k][j] = [min(10, max(0, int(x))) for x in r["scores"]]
+    scores = scores_from(data, per_clip, phr)
     if any(x is None for row in scores for x in row):
         raise ValueError("Claude's scores came back incomplete")
     usage = {"input_tokens": msg.usage.input_tokens, "output_tokens": msg.usage.output_tokens,
@@ -153,16 +200,93 @@ def ask_claude(frames, per_clip, phr):
     return scores, usage
 
 
+def ask_qwen(engine, frames, per_clip, phr, videos=None):
+    """Same job through OpenRouter: still frames (qwen) or one video per shot (qwen_video)."""
+    if engine == "qwen_video":
+        if not videos:
+            raise qwen.QwenError("No shot videos were made for Qwen")
+        parts = build_video_parts(videos, per_clip, phr)
+    else:
+        parts = build_parts(frames, per_clip, phr, "openrouter")
+    data, usage = qwen.chat(parts, SCHEMA, timeout=180.0)
+    try:
+        scores = scores_from(data, per_clip, phr)
+    except (KeyError, TypeError, ValueError):
+        raise qwen.QwenError("Qwen's scores were not in the expected shape") from None
+    if any(x is None for row in scores for x in row):
+        raise qwen.QwenError("Qwen's scores came back incomplete")
+    return scores, usage
+
+
+def ask_model(engine, frames, per_clip, phr, videos=None):
+    """Score every frame x phrase with the chosen engine -> (scores, usage)."""
+    if engine in ("qwen", "qwen_video"):
+        return ask_qwen(engine, frames, per_clip, phr, videos)
+    return ask_claude(frames, per_clip, phr)
+
+
+def extract_videos(checked, per_clip, out_dir, notes=None):
+    """qwen_video: out_dir/NN.mp4 per shot = one short segment at each sampled time (segment j = frame j).
+
+    Same times, HDR tone-mapping and crop as extract_frames; 288x512, no audio, H.264. All shots together are kept
+    under VIDEO_CAP bytes by lowering fps/quality or shortening segments; `notes` (a dict) gets what was used.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    meta = out_dir / "videos.json"
+    sig = hashlib.sha1(json.dumps([[Path(c).stat().st_size, round(skip, 2), ts, hdr]
+                                   for (c, _, hdr, skip), ts in zip(checked, per_clip)]).encode()).hexdigest()
+    paths = [out_dir / f"{i + 1:02d}.mp4" for i in range(len(checked))]
+    try:
+        old = json.loads(meta.read_text(encoding="utf-8"))
+        if old.get("sig") == sig and all(p.exists() for p in paths):
+            if notes is not None:
+                notes.update(old["notes"])
+            return paths
+    except (OSError, ValueError, KeyError):
+        pass
+
+    def build(i, fps, crf, seg):
+        clip, usable, hdr, skip = checked[i]
+        args, chain = [], []
+        for j, t in enumerate(per_clip[i]):
+            length = max(0.2, min(seg, usable - t))        # never past the end of the clip
+            args += ["-ss", f"{skip + t:.2f}", "-t", f"{length:.2f}", "-i", clip]
+            vf = ("scale=576:-2," + TONEMAP if hdr else "") + CROP_VF + f",fps={fps},format=yuv420p,setpts=PTS-STARTPTS"
+            chain.append(f"[{j}:v]{vf}[v{j}]")
+        n = len(per_clip[i])
+        fc = ";".join(chain) + ";" + "".join(f"[v{j}]" for j in range(n)) + f"concat=n={n}:v=1:a=0[out]"
+        ff.run([*args, "-filter_complex", fc, "-map", "[out]", "-an", "-c:v", "libx264", "-preset", "veryfast",
+                "-crf", crf, "-pix_fmt", "yuv420p", "-movflags", "+faststart", paths[i]],
+               file=clip, what="Making a short video of a shot")
+
+    total = 0
+    for level, (fps, crf, seg) in enumerate(VIDEO_LADDER):
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(lambda i: build(i, fps, str(crf), seg), range(len(checked))))
+        total = sum(p.stat().st_size for p in paths)
+        if total <= VIDEO_CAP:
+            break
+    else:
+        raise ValueError(f"The shot videos are too big to send ({total // 1_000_000} MB)")
+    got = {"video_fps": fps, "video_crf": crf, "video_segment_s": seg, "video_bytes": total,
+           "video_shrunk": level > 0}
+    meta.write_text(json.dumps({"sig": sig, "notes": got}), encoding="utf-8")
+    if notes is not None:
+        notes.update(got)
+    return paths
+
+
 # ---------- choosing the cuts ----------
 
-def ask_claude_times(passes, frames, per_clip, phr):
+def ask_claude_times(passes, frames, per_clip, phr, engine="claude", videos=None):
     """Score the clips `passes` times at once and average. One failed pass is fine; all failing raises."""
     if passes <= 1:
-        return ask_claude(frames, per_clip, phr) + (1,)
+        return ask_model(engine, frames, per_clip, phr, videos) + (1,)
 
     def one(_):
         try:
-            return ask_claude(frames, per_clip, phr)
+            return ask_model(engine, frames, per_clip, phr, videos)
         except Exception as e:
             return e
     with ThreadPoolExecutor(passes) as ex:
@@ -317,10 +441,13 @@ def now_on_its_words(S, phr, before, after, order):
 def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
     """Returns (slots or None, info for report.json, warnings). Never raises."""
     t0 = time.time()
-    info = {"used": False, "model": CLAUDE_MODEL}
+    engine = settings.get("match_engine")
+    qwen_engine = engine in ("qwen", "qwen_video")
+    info = {"used": False, "model": ai.QWEN_MODEL if qwen_engine else CLAUDE_MODEL, "engine": engine}
     try:
-        if not ai.has_key():
-            return None, {**info, "reason": "no API key"}, []
+        # The user chose the engine: never quietly use another one (and never send anything without its key)
+        if not (ai.has_openrouter_key() if qwen_engine else ai.has_key()):
+            return None, {**info, "reason": "no OpenRouter key" if qwen_engine else "no API key"}, []
         usable = [d for _, d, _, _ in checked]
         phr = phrases(words, target_len)
         per_clip = [frame_times(u) for u in usable]
@@ -328,7 +455,7 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
             per_clip = [t[:-1] if len(t) > 2 else t for t in per_clip]   # drop the latest frames first
         mdir = Path(job_dir) / "match"
         mdir.mkdir(exist_ok=True)
-        key = cache_key(checked, per_clip, phr)
+        key = cache_key(checked, per_clip, phr, engine)
         passes, done = (2 if settings.get("match_twice") else 1), 1
 
         cached = None
@@ -343,10 +470,15 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
             scores, usage = cached, {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
             info["cached"] = True
         else:
-            frames = extract_frames(checked, per_clip, mdir / "frames")
-            scores, usage, done = ask_claude_times(passes, frames, per_clip, phr)
+            videos = None
+            if engine == "qwen_video":
+                frames, videos = None, extract_videos(checked, per_clip, mdir / "videos", info)
+            else:
+                frames = extract_frames(checked, per_clip, mdir / "frames")
+            scores, usage, done = (ask_claude_times(passes, frames, per_clip, phr, engine, videos) if qwen_engine
+                                   else ask_claude_times(passes, frames, per_clip, phr))
         info["passes"] = done
-        (mdir / "scores.json").write_text(json.dumps({"key": key, "passes": done, "phrases": [p["text"] for p in phr],
+        (mdir / "scores.json").write_text(json.dumps({"key": key, "engine": engine, "passes": done, "phrases": [p["text"] for p in phr],
                                                       "phrase_times": [[round(p["start"], 2), round(p["end"], 2)] for p in phr],
                                                       "frame_times": per_clip, "scores": scores}), encoding="utf-8")
         info.update(usage)
