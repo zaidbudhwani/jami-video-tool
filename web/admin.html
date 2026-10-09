@@ -81,6 +81,10 @@
     <div class="meta" id="healthNote" style="margin-top:10px"></div>
   </div>
 
+  <h2>Results for the class report</h2>
+  <div class="card" id="results"><span class="muted">Loading…</span></div>
+  <p class="meta" style="margin:8px 0 0"><a href="/api/admin/results.csv" download>Download these numbers as a spreadsheet</a></p>
+
   <h2>Videos that didn't finish <span class="muted" id="failCount"></span></h2>
   <div id="fails"><p class="muted">Loading…</p></div>
 
@@ -218,7 +222,30 @@ $("resetForm").onsubmit = async e => {
   e.preventDefault();
   if (await save({ username: $("rn").value, password: $("rp").value }, $("resetMsg"), u => `${u}'s password is changed.`)) { $("rp").value = ""; load(); }
 };
-load(); loadHealth(); loadFails();
+async function loadResults() {
+  const box = $("results");
+  try {
+    const r = await fetch("/api/admin/results");
+    if (!r.ok) throw 0;
+    const groups = (await r.json()).groups.filter(g => g.videos > 0);
+    if (!groups.length) { box.innerHTML = '<span class="muted">No finished videos yet.</span>'; return; }
+    const vids = k => k === 1 ? "1 video" : `${k} videos`;
+    box.innerHTML = groups.map(g => `<div style="margin-bottom:16px">
+      <b>${g.user === "All" ? "Everyone" : esc(g.user)}</b>
+      <div class="facts" style="margin-top:8px">
+        <div class="fact"><b>${g.videos}</b><span>${g.videos === 1 ? "video" : "videos"} made (${g.remakes === 1 ? "1 remake" : g.remakes + " remakes"})</span></div>
+        <div class="fact"><b>${g.posted}</b><span>she marked as posted</span></div>
+        <div class="fact"><b>${g.best_week_made}</b><span>most videos in one week (goal 3 to 5)</span></div>
+        <div class="fact"><b>${g.avg_build_min == null ? "–" : g.avg_build_min + " min"}</b><span>the tool takes, on average</span></div>
+        <div class="fact"><b>${g.median_review_min == null ? "–" : g.median_review_min + " min"}</b><span>from ready to her first copy, download or posted tap (${vids(g.review_counted)})</span></div>
+        <div class="fact"><b>${g.avg_by_hand_min == null ? "–" : g.avg_by_hand_min + " min"}</b><span>her estimate of editing by hand (${vids(g.by_hand_counted)})</span></div>
+        <div class="fact"><b>${g.avg_saved_min == null ? "–" : g.avg_saved_min + " min"}</b><span>saved per video (${g.saved_counted === 1 ? "1 video has" : g.saved_counted + " videos have"} all three numbers)</span></div>
+      </div>
+      <div class="meta" style="margin-top:6px">${g.weeks.length ? "By week: " + g.weeks.map(w => `${esc(w.week)}: made ${w.made}, posted ${w.posted}`).join(" · ") : ""}</div></div>`).join("") +
+      '<div class="meta">How this is worked out: "the tool takes" is its own clock. "From ready to first tap" only counts when she acted within 4 hours of the video being ready, because a video she opens the next day says nothing about how long review took. "Her estimate" is her answer to the minutes question on the result page. "Saved" is her estimate minus the tool time minus the review time, only where all three exist, so treat it as an estimate and quote how many videos it rests on.</div>';
+  } catch (_) { box.innerHTML = '<span class="muted">Couldn' + String.fromCharCode(39) + 't load this.</span>'; }
+}
+load(); loadHealth(); loadFails(); loadResults();
 
 document.querySelectorAll(".peek").forEach(b => {
   const input = document.getElementById(b.dataset.for);

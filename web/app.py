@@ -1864,6 +1864,37 @@ def admin_health(request: Request):
             "keep_awake": KEEP_AWAKE["on"], "help_contact_set": bool(_help_contact())}
 
 
+def _all_video_rows():
+    """Every finished or failed video's dashboard row, for the class report (never her words: see jami_tool/results.py)."""
+    rows, demo = [], _demo_id()
+    for d in OUT.iterdir():
+        if not d.is_dir() or d.name.startswith("_") or not JOB_RE.match(d.name) or d.name == demo:
+            continue
+        if not (d / "report.json").exists() and not _read(OUT / f"{d.name}.owner"):
+            continue   # half-made test folders from before accounts
+        rows.append(_video_row(d.name))
+    return rows
+
+
+@app.get("/api/admin/results")
+def admin_results(request: Request):
+    """Did the tool save her time and is she posting more? Videos, remakes, build / review / by-hand / saved minutes and
+    videos per week, per person and overall. Admin only."""
+    _admin(request)
+    from jami_tool import results
+    return results.summarise(_all_video_rows(), _read_jsonl(EVENTS_LOG))
+
+
+@app.get("/api/admin/results.csv")
+def admin_results_csv(request: Request):
+    """The same numbers, one row per video, for a spreadsheet (no titles, captions or file names). Admin only."""
+    _admin(request)
+    from jami_tool import results
+    body = results.to_csv(results.summarise(_all_video_rows(), _read_jsonl(EVENTS_LOG))["videos"])
+    return Response(body, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="video-maker-results.csv"'})
+
+
 @app.get("/api/admin/failures")
 def admin_failures(request: Request):
     """The last 20 failed videos with the technical detail (newest first). Admin only."""

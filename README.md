@@ -498,3 +498,12 @@ and `jami_tool/clip_order.py` sorts by that moment:
 - In voice-over mode the clip matching (`auto_order`) may then move a clip to where she talks about it.
 - Tests: `venv\Scripts\python tests\test_clip_order.py` (real tour clips shuffled + odd files) and the browser part
   `E2E_PORT=8111 E2E_ONLY=autosort venv\Scripts\python tests\e2e_site.py`.
+
+## Results for the class report
+
+The Team page (`/admin`, admin accounts) has a **Results for the class report** card and a spreadsheet download
+(`/api/admin/results`, `/api/admin/results.csv`). From the videos and the copy/download/posted taps (never her words) it shows
+videos and remakes, how many she marked as posted, videos per week against her goal of 3 to 5, the tool's build time,
+the time from "ready" to her first tap (only when within 4 hours), her own estimate of editing by hand, and the
+minutes saved per video, each with how many videos it rests on. The maths is `jami_tool/results.py`
+(`venv\Scripts\python tests\test_results.py`); the browser part is `E2E_ONLY=results`.
