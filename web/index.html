@@ -239,6 +239,29 @@
   .reorder li { padding: 6px 8px; }
   .reorder li > b { width: 18px; text-align: center; color: var(--muted); }
   .reorder .cthumb { width: 36px; height: 64px; flex: none; }
+
+  /* shorts from a long video */
+  fieldset.modecard { margin: 0 0 16px; min-width: 0; }
+  fieldset.modecard legend { padding: 0; float: left; width: 100%; margin: 0 0 8px; }
+  .modeopt { display: flex; gap: 12px; align-items: flex-start; clear: both; padding: 12px 14px; margin-bottom: 8px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--bg); cursor: pointer; min-height: 44px; }
+  .modeopt input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+  .modeopt b { display: block; font-size: 17px; }
+  .modeopt small { display: block; color: var(--muted); font-size: 14px; line-height: 1.4; }
+  .modeopt.on { border-color: var(--accent); background: var(--accent-soft); }
+  .long-only { display: none; }
+  body.long .long-only { display: block; }
+  body.long .clips-only { display: none !important; }
+  body.long #clips .icon-btn[aria-label^="Move"] { display: none; }
+  .long-only.hidden { display: none !important; }
+  .shorts-n { width: 110px; }
+  .short-from { margin: 0 4px 10px; font-size: 15px; }
+  .short-from .why { display: block; color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .field .desc { white-space: normal; }
+  .field .desc p { margin: 0 0 10px; white-space: pre-wrap; }
+  .chapters { list-style: none; margin: 0 0 10px; padding: 0; }
+  .chapters li { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .chapters li b { flex: none; min-width: 52px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .chapters li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -263,23 +286,29 @@
 
   <section id="pick" class="fade">
     <p id="pickNote" class="note-box hidden" role="status"></p>
+    <fieldset class="card modecard" id="modeCard">
+      <legend class="label">What are you making?</legend>
+      <label class="modeopt on" id="modeClipsL"><input type="radio" name="mode" value="clips" checked><span><b>A video from my clips</b><small>Your phone clips joined into one video, under 60 seconds.</small></span></label>
+      <label class="modeopt" id="modeLongL"><input type="radio" name="mode" value="long"><span><b>Shorts from a long video</b><small>One finished long video in. The best moments come out as Shorts.</small></span></label>
+      <p class="help-line long-only" id="longExplain">Pick your finished long video. I'll find the best moments and cut them into Shorts, and write the title, chapters and description for the long video. Your long video itself isn't changed.</p>
+    </fieldset>
     <ol class="how" id="how">
-      <li>Add your clips. Add your voice-over too if you recorded one.</li>
-      <li>Tap <b>Make my video</b>. It takes a few minutes.</li>
-      <li>Watch it, copy the captions, save it to your phone.</li>
+      <li id="how1">Add your clips. Add your voice-over too if you recorded one.</li>
+      <li id="how2">Tap <b>Make my video</b>. It takes a few minutes.</li>
+      <li id="how3">Watch it, copy the captions, save it to your phone.</li>
     </ol>
     <label id="drop">
       <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg></div>
       <b id="dropTitle"><span class="phone-only">Add your clips</span><span class="wide-only">Drop your files here</span></b>
-      <span class="hint muted"><span class="phone-only">Tap to pick videos from your phone. You can also add a voice-over, a voice memo, if you recorded one.</span><span class="wide-only">or click to choose your video clips, plus a voice-over if you recorded one</span></span>
+      <span class="hint muted" id="dropHint"><span class="phone-only">Tap to pick videos from your phone. You can also add a voice-over, a voice memo, if you recorded one.</span><span class="wide-only">or click to choose your video clips, plus a voice-over if you recorded one</span></span>
       <input id="files" type="file" multiple accept="video/*,audio/*,.m4a" hidden>
     </label>
     <ul class="tips" id="tips">
-      <li>Phone clips are fine.</li><li>Any order: I sort them for you.</li><li>Long videos get split into parts.</li>
+      <li>Phone clips are fine.</li><li>Any order: I sort them for you.</li><li id="tipLong">Long videos get split into parts.</li>
     </ul>
     <p class="tips hidden" id="exampleWrap" style="margin-top:6px"><button class="linkbtn" id="exampleBtn">See an example of a finished video</button></p>
 
-    <div class="card hidden" id="kindCard" style="margin-top:16px">
+    <div class="card hidden clips-only" id="kindCard" style="margin-top:16px">
       <label class="label" for="kind">What kind of video?</label>
       <select id="kind" class="opt-field"><option value="auto">Let the Video Maker decide</option></select>
       <details class="film hidden" id="film"><summary>What should I film?</summary><div id="filmList"></div></details>
@@ -291,24 +320,33 @@
     </div>
 
     <div id="list" class="card hidden" style="margin-top:16px">
-      <div class="label">Clips, in play order</div>
+      <div class="label" id="listLabel">Clips, in play order</div>
       <p class="help-line" style="margin:-4px 0 10px" id="orderHelp">I'll put your clips in the order you filmed them, so you don't need to number or sort them. Use the arrows only if you want a different order.</p>
       <ol id="clips"></ol>
-      <p class="help-line hidden" id="lenLine" role="status"></p>
+      <p class="help-line hidden clips-only" id="lenLine" role="status"></p>
       <p class="help-line hidden" id="moveLine"></p>
-      <div class="label">Voice-over</div>
-      <p class="help-line" style="margin:-4px 0 10px">Optional. A recording of you talking, to play over the clips.</p>
-      <div id="voice" class="voice"></div>
-      <p class="help-line hidden" id="voiceLine" role="status"></p>
+      <div class="long-only" id="longBox">
+        <div class="label"><label for="shortsN">How many Shorts?</label></div>
+        <input id="shortsN" class="opt-field shorts-n" type="number" min="1" max="5" step="1" value="3" inputmode="numeric">
+        <p class="help-line">A number from 1 to 5. I pick the best moments, up to this many. Each one is under 60 seconds.</p>
+        <p class="help-line" id="longTime" role="status"></p>
+        <p class="help-line hidden" id="longVoiceNote">Your voice-over isn't used for Shorts from a long video, so I left it out.</p>
+      </div>
+      <div class="label clips-only">Voice-over</div>
+      <p class="help-line clips-only" style="margin:-4px 0 10px">Optional. A recording of you talking, to play over the clips.</p>
+      <div id="voice" class="voice clips-only"></div>
+      <p class="help-line hidden clips-only" id="voiceLine" role="status"></p>
       <input id="voiceFile" type="file" accept="audio/*,.m4a,.webm,.ogg,.mp3,.wav" hidden>
 
       <div class="label section-gap"><label for="hints">Names or places I should know</label></div>
       <input id="hints" class="opt-field" maxlength="400" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. Ellis Park Dr, Shellsburg">
       <p class="help-line">Optional. A few street or town names help me spell them right in the captions.</p>
 
-      <label class="check top"><input type="checkbox" id="private"><span>Don't share any pictures from my clips<br><span class="muted">Normally a few small pictures from your clips go to an AI helper so it can match your clips to your words. Tick this to keep them private. Your clips then stay in the order you set.</span></span></label>
+      <p class="help-line long-only">To write the titles, only the words you say are shared with an AI helper. Pictures from your video are never shared.</p>
+      <label class="check top clips-only"><input type="checkbox" id="private"><span>Don't share any pictures from my clips<br><span class="muted">Normally a few small pictures from your clips go to an AI helper so it can match your clips to your words. Tick this to keep them private. Your clips then stay in the order you set.</span></span></label>
       <label class="check top"><input type="checkbox" id="denoise"><span>Remove background noise (wind, fans, traffic)</span></label>
-      <p id="pickErr" class="err-box"></p>
+      <p id="pickErr" class="err-box" role="alert"></p>
+      <button class="linkbtn long-only hidden" id="toClips" style="margin:8px auto 0">Use A video from my clips instead</button>
       <p class="help-line" id="readyLine" style="text-align:center;margin-top:14px">Tap Make my video when your clips are in order.</p>
       <button id="go" class="big" style="margin-top:8px">Make my video</button>
       <button class="ghost" id="reset">Start over</button>
@@ -339,7 +377,7 @@
   <section id="done" class="hidden fade">
     <div class="example-bar hidden" id="exampleBar"><span><b>Example.</b> This is a sample video, not yours. Nothing here can be changed.</span><button class="linkbtn" id="exampleLeave">Make my own video</button></div>
     <div class="ready-bar">
-      <div><h2 style="margin:0">Your video is ready</h2><div class="muted" id="madeAt"></div></div>
+      <div><h2 style="margin:0" id="readyTitle">Your video is ready</h2><div class="muted" id="madeAt"></div></div>
       <a class="ready-link" href="/videos">My videos →</a>
     </div>
     <div id="versionTag"></div>
@@ -350,6 +388,11 @@
     <div class="card hidden" id="fbCard">
       <h2>Not quite right?</h2>
       <p class="muted" style="margin-top:0">Tap what you'd change, then tap Remake video.</p>
+
+      <div class="fb-group hidden" id="shortsGroup"><div class="label"><label for="shortsBox">How many Shorts?</label></div>
+        <input id="shortsBox" class="opt-field shorts-n" type="number" min="1" max="5" step="1" inputmode="numeric">
+        <p class="muted" style="margin:6px 0 0">A number from 1 to 5. I pick the best moments again, up to this many.</p>
+      </div>
 
       <div class="fb-group"><div class="label">Captions</div><div class="opts">
         <button class="opt" data-k="size" data-v="-1">Smaller</button><button class="opt" data-k="size" data-v="1">Bigger</button>
@@ -456,6 +499,14 @@
       <div id="platforms"></div>
     </div>
 
+    <div class="card hidden" id="ytCard">
+      <h2>For your long video on YouTube</h2>
+      <p class="muted" style="margin-top:0" id="ytSrc"></p>
+      <div id="ytBody"></div>
+      <a class="big secondary" id="srtLink" href="#" download style="margin-top:12px">Download captions file (.srt)</a>
+      <p class="muted" style="margin:8px 0 0">Upload this with your long video in YouTube Studio so it has captions. Your long video itself isn't changed.</p>
+    </div>
+
     <div class="card" id="checkCard">
       <h2>Before you post</h2>
       <p class="muted" style="margin-top:0">A quick look before it goes out. Tick each one as you check it.</p>
@@ -472,7 +523,7 @@
 
     <div class="card no-example" id="packCard">
       <h2>Post pack</h2>
-      <p class="muted" style="margin-top:0">One zip file with your video, a captions file, a cover picture, picture descriptions and your ready-to-paste text. You still post it yourself.</p>
+      <p class="muted" style="margin-top:0" id="packText">One zip file with your video, a captions file, a cover picture, picture descriptions and your ready-to-paste text. You still post it yourself.</p>
       <a class="big secondary" id="packLink" href="#" download style="margin-top:12px">Download post pack</a>
       <p class="muted" id="packNote" style="margin:8px 0 0"></p>
     </div>
@@ -503,6 +554,8 @@ const ICON = {
   vid: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg>',
 };
 let clips = [], voice = null, aiPrompt = "";
+let longMode = false;      // "Shorts from a long video" instead of "A video from my clips"
+const MIN_LONG_SECONDS = 75;   // a video this short or shorter is already a Short
 let manualOrder = false;   // true once she uses the arrows: then the order on the page is used exactly as it is
 let help = "";   // whom to ask, from /api/me (empty when nobody set it)
 let demoJob = null;   // the example video from /api/demo, when there is one
@@ -583,6 +636,7 @@ function addFiles(list) {
     if (f.name.startsWith(".")) continue;   // hidden system files that come along with a folder
     if (isVideo(f) && f.size === 0 || isAudio(f) && f.size === 0) { notes.push(`${f.name} is empty (0 bytes). Check that it opens on your phone, then add it again.`); continue; }
     if (isAudio(f) && !isVideo(f)) {
+      if (longMode) { notes.push(`${f.name} is a voice recording. It isn't used for Shorts from a long video, so I left it out.`); continue; }
       if (voice && !(voice.name === f.name && voice.size === f.size)) notes.push(`Only one voice-over is used, so ${f.name} replaced ${voice.name}.`);
       recState = "idle"; setVoice(f);
     } else if (isVideo(f)) {
@@ -621,7 +675,62 @@ function updateLength() {
   line.textContent = text; line.classList.toggle("hidden", !text); line.classList.toggle("warn", warn);
   const vtxt = voice && voiceSecs > 55 ? `Videos are 60 seconds at most. Your voice-over is ${lenWords(voiceSecs)}. I trim the pauses, but it may still be too long.` : "";
   vline.textContent = vtxt; vline.classList.toggle("hidden", !vtxt); vline.classList.toggle("warn", !!vtxt);
+  refreshGate();
 }
+
+// ---- Shorts from a long video: the number, the time, and what stops her ----
+function shortsValue(raw) {
+  const t = String(raw ?? "").trim();
+  if (!/^\d+$/.test(t)) return null;
+  const n = +t;
+  return n >= 1 && n <= 5 ? n : null;
+}
+const shortsCount = () => shortsValue($("shortsN").value);
+function longProblem() {
+  if (clips.length > 1) return ["Pick just one long video for this. Take the others out with the X, or use A video from my clips.", true];
+  const s = clips.length === 1 ? clipSecs.get(clips[0]) : undefined;
+  if (s !== undefined && s >= 0 && s <= MIN_LONG_SECONDS) return ["This video is short enough to be a Short already. Use A video from my clips.", true];
+  if (shortsCount() === null) return ["How many Shorts? Pick a number from 1 to 5.", false];
+  return ["", false];
+}
+// seconds = 0.22 x the video's length + 60 per Short + 20 (measured on this computer)
+const longMinutes = (len, n) => Math.max(2, Math.ceil((0.22 * len + 60 * n + 20) / 60));
+function longTimeText() {
+  const n = shortsCount() || 3, s = clips.length === 1 ? clipSecs.get(clips[0]) : undefined;
+  const m = x => `${x} minute${x === 1 ? "" : "s"}`;
+  if (s > 0) return `Your video is ${lenWords(s)} long, so this takes about ${m(longMinutes(s, n))}, plus the time to upload it. You can leave this page and come back.`;
+  return `A 10 minute video takes about ${m(longMinutes(600, n))}. You can leave this page and come back.`;
+}
+function refreshGate() {
+  let msg = !clips.length ? "Add at least one video clip." : "", toClips = false;
+  if (longMode) {
+    $("longTime").textContent = longTimeText();
+    $("longVoiceNote").classList.toggle("hidden", !voice);
+    if (!clips.length) msg = "Add your long video.";
+    else { const [m, sw] = longProblem(); msg = m; toClips = sw; }
+  }
+  $("pickErr").textContent = msg;
+  $("toClips").classList.toggle("hidden", !(longMode && toClips));
+  $("go").disabled = !clips.length || recState === "recording" || (longMode && !!longProblem()[0]);
+}
+function setMode(long) {
+  longMode = !!long;
+  document.body.classList.toggle("long", longMode);
+  $("modeClipsL").classList.toggle("on", !longMode);
+  $("modeLongL").classList.toggle("on", longMode);
+  document.querySelector(`input[name="mode"][value="${longMode ? "long" : "clips"}"]`).checked = true;
+  $("how1").innerHTML = longMode ? "Add your finished long video." : "Add your clips. Add your voice-over too if you recorded one.";
+  $("how2").innerHTML = longMode ? "Tap <b>Make my Shorts</b>. A long video takes a few minutes." : "Tap <b>Make my video</b>. It takes a few minutes.";
+  $("how3").innerHTML = longMode ? "Watch the Shorts, copy the titles and the YouTube post, save them to your phone." : "Watch it, copy the captions, save it to your phone.";
+  $("tipLong").textContent = longMode ? "One video, a few minutes or longer." : "Long videos get split into parts.";
+  $("go").textContent = longMode ? "Make my Shorts" : "Make my video";
+  $("readyLine").textContent = longMode ? "Tap Make my Shorts when your long video is in." : "Tap Make my video when your clips are in order.";
+  $("listLabel").textContent = longMode ? "Your long video" : "Clips, in play order";
+  render();
+}
+document.querySelectorAll('input[name="mode"]').forEach(r => r.onchange = () => setMode(r.value === "long"));
+$("toClips").onclick = () => setMode(false);
+$("shortsN").oninput = refreshGate;
 
 function render() {
   const any = clips.length || voice;
@@ -633,13 +742,15 @@ function render() {
   $("ideasWrap").classList.toggle("hidden", !!any);
   $("exampleWrap").classList.toggle("hidden", !!any || !demoJob);
   $("drop").classList.toggle("compact", !!any);
-  $("dropTitle").innerHTML = any ? "+ Add more clips" : '<span class="phone-only">Add your clips</span><span class="wide-only">Drop your files here</span>';
+  $("dropTitle").innerHTML = longMode ? (any ? "Change the video" : '<span class="phone-only">Add your long video</span><span class="wide-only">Drop your long video here</span>')
+    : any ? "+ Add more clips" : '<span class="phone-only">Add your clips</span><span class="wide-only">Drop your files here</span>';
+  $("dropHint").classList.toggle("hidden", longMode);
   $("clips").innerHTML = "";
   clips.forEach((f, i) => {
     const li = document.createElement("li");
     li.className = "clip";
     li.innerHTML = `<div class="cthumb" aria-hidden="true">${ICON.vid}</div>
-      <div class="who"><b>Clip ${i + 1}</b><div class="sub"><span class="fname">${esc(f.name)}</span><span class="dur"></span></div></div>
+      <div class="who"><b>${longMode ? "Your long video" : "Clip " + (i + 1)}</b><div class="sub"><span class="fname">${esc(f.name)}</span><span class="dur"></span></div></div>
       <button class="icon-btn" aria-label="Move clip ${i + 1} up" ${i ? "" : "disabled"}>${ICON.up}</button>
       <button class="icon-btn" aria-label="Move clip ${i + 1} down" ${i < clips.length - 1 ? "" : "disabled"}>${ICON.down}</button>
       <button class="icon-btn" aria-label="Remove clip ${i + 1}">${ICON.x}</button>`;
@@ -669,8 +780,7 @@ function render() {
   mv.classList.toggle("hidden", !(voice && clips.length > 1));
   if (recState !== "recording") drawVoice();
   updateLength();
-  $("pickErr").textContent = !clips.length ? "Add at least one video clip." : "";
-  $("go").disabled = !clips.length || recState === "recording";
+  refreshGate();
 }
 
 // ---- voice-over: a file she picks, or one she records right here ----
@@ -679,7 +789,7 @@ let recState = "idle", recorder = null, recStream = null, recChunks = [], recTic
 const recMime = () => { for (const t of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]) { try { if (MediaRecorder.isTypeSupported(t)) return t; } catch (_) {} } return ""; };
 function drawVoice() {
   const box = $("voice");
-  box.className = "voice" + (voice || recState === "recording" ? "" : " missing");
+  box.className = "voice clips-only" + (voice || recState === "recording" ? "" : " missing");
   if (recState === "recording") {
     box.innerHTML = `<div class="rec"><span class="dot" aria-hidden="true"></span><span class="time" id="recTime">0:00</span><button id="recStop" class="big" style="margin:0;width:auto;padding:0 20px;min-height:44px">Stop</button></div><div class="vtext" id="recNote" role="status"></div>`;
     $("recStop").onclick = () => stopRecording(false);
@@ -807,16 +917,30 @@ function show(id) {
   window.scrollTo({ top: 0 });
 }
 
-const STEPS = [
+const STEPS_CLIPS = [
   ["upload", "Uploading your files"], ["1/6", "Listening to what you say"], ["2/6", "Trimming the pauses"],
   ["3/6", "Lining up your clips"], ["4/6", "Adding captions"], ["5/6", "Adding music"],
   ["Rendering", "Putting it all together"], ["6/6", "Writing titles"],
 ];
-$("steps").innerHTML = STEPS.map(([, t]) => `<li><span class="dot"></span>${t}</li>`).join("");
-function setStep(idx, label) {
+// Shorts from a long video: the engine's own six stages, named for what happens to her long video
+const STEPS_LONG = [
+  ["upload", "Uploading your files"], ["1/6", "Listening to your whole video"], ["2/6", "Choosing the best moments"],
+  ["3/6", "Cutting your Shorts out"], ["4/6", "Making your Shorts"], ["5/6", "Gathering your Shorts"],
+  ["6/6", "Writing the YouTube post"],
+];
+let STEPS = STEPS_CLIPS;
+function useSteps(list) {
+  if (STEPS === list && $("steps").children.length) return;
+  STEPS = list;
+  $("steps").innerHTML = STEPS.map(([, t]) => `<li><span class="dot"></span>${t}</li>`).join("");
+}
+useSteps(STEPS_CLIPS);
+function setStep(idx, label, fraction) {
+  idx = Math.max(0, Math.min(idx, STEPS.length - 1));
   [...$("steps").children].forEach((li, i) => li.className = i < idx ? "done" : i === idx ? "active" : "");
   $("step").textContent = (label || STEPS[idx][1]) + "…";
-  $("barFill").style.width = Math.round((idx / STEPS.length) * 100) + "%";
+  const f = typeof fraction === "number" ? fraction : idx / STEPS.length;
+  $("barFill").style.width = Math.round(Math.max(0, Math.min(1, f)) * 100) + "%";
 }
 
 // ---- resumable upload: small pieces, each retried on its own, the screen kept awake ----
@@ -887,17 +1011,19 @@ $("go").onclick = async () => {
   show("working");
   $("safeLine").classList.add("hidden");
   $("waitNote").textContent = "Keep this page open until the upload is finished.";
+  useSteps(longMode ? STEPS_LONG : STEPS_CLIPS);
   setStep(0, "Checking your files");
   uploading = true; keepAwake(true);
   try {
     const file = f => ({ name: f.name, size: f.size });
     const start = await postJSON("/api/uploads", {
-      clips: clips.map(file), voice: voice ? file(voice) : null, denoise: $("denoise").checked, manual_order: manualOrder,
-      hints: $("hints").value.trim() || null, format: $("kind").value || "auto", private: $("private").checked,
+      clips: clips.map(file), voice: voice && !longMode ? file(voice) : null, denoise: $("denoise").checked, manual_order: manualOrder,
+      hints: $("hints").value.trim() || null, format: longMode ? "auto" : $("kind").value || "auto", private: longMode ? false : $("private").checked,
+      highlights: longMode ? shortsCount() : null,
     });
     if (!start.ok) return fail(start.json.detail || "I couldn't start the upload. Please try again.");
     const { job_id, slots, chunk } = start.json;
-    const files = [...clips, ...(voice ? [voice] : [])];
+    const files = [...clips, ...(voice && !longMode ? [voice] : [])];
     const total = files.reduce((a, f) => a + f.size, 0);
     let done = 0;
     for (let i = 0; i < files.length; i++) {
@@ -931,17 +1057,34 @@ async function poll(id, misses = 0) {
   }
   if (r.status === "failed") return fail(r.error, r.can_retry ? id : null);
   if (r.status !== "done") {
-    const idx = STEPS.findIndex(([k]) => (r.step || "").includes(k));
-    setStep(idx > 0 ? idx : 1, idx > 0 ? null : r.status === "queued" ? "Waiting for the last video to finish" : null);
-    document.title = "Making your video… · " + TITLE;
+    useSteps(r.long ? STEPS_LONG : STEPS_CLIPS);
+    const L = r.long;
+    const ahead = r.ahead > 0
+      ? `${r.ahead} other video${r.ahead > 1 ? "s are" : " is"} being made first. Yours starts as soon as ${r.ahead > 1 ? "they're" : "it's"} done.` : "";
+    if (L) {   // Shorts from a long video: a long wait that must never look stuck
+      const queued = r.status === "queued";
+      const idx = Math.max(1, Math.min(L.stage || 1, STEPS.length - 1));
+      const left = L.minutes_left || L.estimate_minutes || 3;
+      let label = queued ? "Waiting for the last video to finish" : STEPS[idx][1];
+      if (!queued && !L.stage) label = "Getting your video ready";
+      else if (!queued && L.stage === 1 && L.heard && L.heard_of) label = `Listening to your whole video (${mmss(L.heard)} of ${mmss(L.heard_of)})`;
+      else if (!queued && L.stage === 4 && L.short) label = `Making Short ${L.short} of ${L.of}`;
+      setStep(queued ? 1 : idx, label, queued ? 0 : L.progress);
+      $("waitNote").textContent = ahead || `About ${left} minute${left > 1 ? "s" : ""} to go. A long video takes a while. You can leave this page and come back.`;
+      $("safeLine").innerHTML = `<b>Safe to close this page.</b> Your Shorts will be in <a href="/videos">My videos</a>.`;
+      document.title = "Making your Shorts… · " + TITLE;
+    } else {
+      const idx = STEPS.findIndex(([k]) => (r.step || "").includes(k));
+      setStep(idx > 0 ? idx : 1, idx > 0 ? null : r.status === "queued" ? "Waiting for the last video to finish" : null);
+      document.title = "Making your video… · " + TITLE;
+      $("safeLine").innerHTML = `<b>Safe to close this page.</b> Your video will be in <a href="/videos">My videos</a>.`;
+      $("waitNote").textContent = ahead || `Usually about ${r.eta_minutes || 3} minutes (a rough guess).`;
+    }
     $("safeLine").classList.remove("hidden");
-    $("waitNote").textContent = r.ahead > 0
-      ? `${r.ahead} other video${r.ahead > 1 ? "s are" : " is"} being made first. Yours starts as soon as ${r.ahead > 1 ? "they're" : "it's"} done.`
-      : `Usually about ${r.eta_minutes || 3} minutes (a rough guess).`;
     return setTimeout(() => poll(id), 2000);
   }
   store.del("lastJob");
-  document.title = "✓ Your video is ready · " + TITLE;
+  document.title = (r.report && r.report.mode === "highlights" ? "✓ Your Shorts are ready · " : "✓ Your video is ready · ") + TITLE;
   finish(id, r);
 }
 
@@ -952,7 +1095,8 @@ function fail(msg, again) {
   $("helpLine").textContent = helpSentence();
   // Nothing she picked is thrown away: her clips, their order and her voice-over are still in the list
   const kept = clips.length > 0, hadVideo = !kept && !!jobId;
-  $("failKept").textContent = kept ? `Your ${clips.length} clip${clips.length > 1 ? "s" : ""}${voice ? " and voice-over" : ""} are still here, in the order you set.`
+  $("failKept").textContent = kept && longMode ? "Your long video is still here."
+    : kept ? `Your ${clips.length} clip${clips.length > 1 ? "s" : ""}${voice ? " and voice-over" : ""} ${clips.length > 1 || voice ? "are" : "is"} still here, in the order you set.`
     : hadVideo ? "Your last video is still here." : "";
   $("retry").textContent = kept ? "Back to my clips" : hadVideo ? "Back to my video" : "Start again";
   $("retry").onclick = () => kept ? show("pick") : hadVideo ? show("done") : location.reload();
@@ -1051,7 +1195,13 @@ function finish(id, r) {
   document.body.classList.toggle("example", !!r.example);
   $("exampleBar").classList.toggle("hidden", !r.example);
   const rep = r.report, parts = rep.parts || [{ file: "final.mp4", length: rep.length }], many = parts.length > 1;
-  R = { id, r, parts, many };
+  const hl = rep.mode === "highlights";   // one long video cut into Shorts (not a long video split in parts)
+  R = { id, r, parts, many, hl };
+  $("readyTitle").textContent = hl ? "Your Shorts are ready" : "Your video is ready";
+  $("packText").textContent = hl
+    ? "One zip file with your Shorts, a captions file, cover picture and ready-to-paste text for each one, plus the title ideas, description and captions file (.srt) for your long video. You still post it yourself."
+    : "One zip file with your video, a captions file, a cover picture, picture descriptions and your ready-to-paste text. You still post it yourself.";
+  $("remake").textContent = hl ? "Remake my Shorts" : "Remake video";
   const vurl = (p, i) => r.example && r.video_urls ? r.video_urls[i] : `/api/jobs/${id}/${p.file}`;
   resetFeedback(rep);
   $("sendOnly").textContent = "Just send a note to the team";
@@ -1059,17 +1209,28 @@ function finish(id, r) {
 
   // --- the video(s) ---
   const totalMb = parts.reduce((a, p) => a + (p.size_mb || 0), 0);
-  $("splitNote").textContent = many ? `Your video was long, so I split it into ${parts.length} parts, each under 60 seconds.${c && (c.parts || []).length > 1 ? " Each part has its own title and captions below." : ""}` : "";
-  $("splitNote").classList.toggle("hidden", !many);
+  const noteText = hl ? `I cut ${parts.length} Short${parts.length > 1 ? "s" : ""} from your ${rep.original ? mmss(rep.original) + " " : ""}video, each under 60 seconds.${parts.length > 1 ? " Each Short has its own title and captions below." : ""}`
+    : many ? `Your video was long, so I split it into ${parts.length} parts, each under 60 seconds.${c && (c.parts || []).length > 1 ? " Each part has its own title and captions below." : ""}` : "";
+  $("splitNote").textContent = noteText;
+  $("splitNote").classList.toggle("hidden", !noteText);
+  const seenWhy = new Set();
   $("players").innerHTML = parts.map((p, i) => {
     const size = p.size_mb ? ` (${fileMB(p.size_mb)})` : "";
-    const name = many ? `Save part ${i + 1}` : "Save video";
+    const name = hl ? (many ? `Save Short ${i + 1}` : "Save Short") : many ? `Save part ${i + 1}` : "Save video";
+    const head = hl ? `Short ${i + 1}${many ? " of " + parts.length : ""}` : many ? `Part ${i + 1} of ${parts.length}` : "";
+    let from = "";
+    if (hl && Number.isFinite(+p.start_at) && Number.isFinite(+p.end_at)) {
+      const why = p.why && !seenWhy.has(p.why) ? String(p.why) : "";   // the same sentence on every Short says nothing
+      if (why) seenWhy.add(why);
+      from = `<p class="short-from">From ${mmss(p.start_at)} to ${mmss(p.end_at)} of your video${why ? `<span class="why">${esc(why)}</span>` : ""}</p>`;
+    }
     const poster = r.example ? (r.thumb_url ? ` poster="${r.thumb_url}"` : "") : i === 0 ? ` poster="/api/jobs/${id}/thumb.jpg"` : "";
-    const next = i === 0 ? `<p class="next-line">Next: ${many ? "save each part" : "save the video"}, then copy a caption below and post it yourself. Nothing is posted for you.${ios ? " On iPhone, tap Save Video in the list that opens." : ""}${totalMb > 100 ? " These are big files, so Wi-Fi is the best way to save them." : ""}</p>` : "";
+    const next = i === 0 ? `<p class="next-line">Next: ${hl ? (many ? "save each Short" : "save the Short") : many ? "save each part" : "save the video"}, then copy a caption below and post it yourself. Nothing is posted for you.${ios ? " On iPhone, tap Save Video in the list that opens." : ""}${totalMb > 100 ? " These are big files, so Wi-Fi is the best way to save them." : ""}</p>` : "";
     return `
     <div class="card pcard" id="part${i + 1}" style="padding:14px">
-      ${many ? `<h2 style="margin:4px 4px 12px">Part ${i + 1} of ${parts.length} <span class="muted" style="font:400 15px var(--sans)">${secs(p.length)}</span></h2>` : ""}
+      ${head ? `<h2 style="margin:4px 4px 12px">${head} <span class="muted" style="font:400 15px var(--sans)">${secs(p.length)}</span></h2>` : ""}
       <div class="player" style="margin-bottom:12px"><video controls playsinline preload="${i === 0 ? "auto" : "metadata"}" src="${vurl(p, i)}"${poster}></video></div>
+      ${from}
       ${canSave ? `<button class="big save" data-file="${p.file}" data-part="${many ? i + 1 : 0}" style="margin-top:0">${name}${size}</button>
         <a class="alt-dl" href="${vurl(p, i)}" download>Download the file instead</a>`
         : `<a class="big dl" href="${vurl(p, i)}" download style="margin-top:0">${name}${size}</a>`}
@@ -1082,7 +1243,7 @@ function finish(id, r) {
     const label = b.textContent; b.disabled = true; b.textContent = "Getting it ready…";
     try {   // the phone's share sheet: Save Video puts it in Photos, where you post from
       const blob = await (await fetch(`/api/jobs/${id}/${b.dataset.file}`)).blob();
-      const f = new File([blob], `${slug}${+b.dataset.part ? "-part" + b.dataset.part : ""}.mp4`, { type: "video/mp4" });
+      const f = new File([blob], `${slug}${+b.dataset.part ? (hl ? "-short" : "-part") + b.dataset.part : ""}.mp4`, { type: "video/mp4" });
       await navigator.share({ files: [f] });
       logEvent("download");
     } catch (e) {
@@ -1093,7 +1254,7 @@ function finish(id, r) {
     }
     b.disabled = false; b.textContent = label;
   });
-  const lenText = many ? `${parts.length} parts` : secs(rep.length);
+  const lenText = hl && many ? `${parts.length} Shorts` : many ? `${parts.length} parts` : secs(rep.length);
   $("madeAt").textContent = lenText;
   if (!r.example) fetch("/api/videos").then(x => x.ok ? x.json() : null).then(v => {
     const row = v && v.videos.find(x => x.job_id === id);
@@ -1106,7 +1267,8 @@ function finish(id, r) {
   ptabs.classList.toggle("hidden", !many);
   if (many) {
     const words = i => { if (c && (c.parts || [])[i]) showCopy(c.parts[i], i + 1); };
-    tabs(ptabs, parts.map((_, i) => [String(i + 1), `Part ${i + 1} of ${parts.length}`]), "1", k => {
+    ptabs.setAttribute("aria-label", hl ? "Shorts from your video" : "Parts of your video");
+    tabs(ptabs, parts.map((_, i) => [String(i + 1), `${hl ? "Short" : "Part"} ${i + 1} of ${parts.length}`]), "1", k => {
       $("part" + k).scrollIntoView({ behavior: "smooth", block: "start" });
       words(+k - 1);
     });
@@ -1120,7 +1282,8 @@ function finish(id, r) {
 
   // --- what I did, in plain words ---
   const chips = [`<span class="chip">Video is the right size for TikTok, Reels and Shorts</span>`];
-  if (c && c.format_label) chips.push(`<span class="chip">Looks like a ${esc(c.format_label)} <button class="linkbtn chipbtn no-example" id="fmtChange">Not right?</button></span>`);
+  if (hl) chips.push(`<span class="chip">Cut ${parts.length} Short${parts.length > 1 ? "s" : ""} from your ${rep.original ? mmss(rep.original) + " " : ""}video</span>`);
+  if (c && c.format_label && !hl) chips.push(`<span class="chip">Looks like a ${esc(c.format_label)} <button class="linkbtn chipbtn no-example" id="fmtChange">Not right?</button></span>`);
   if (rep.settings && rep.settings.privacy === "private") chips.push(`<span class="chip">Your pictures were not shared</span>`);
   if (rep.mode === "own_audio") chips.push(`<span class="chip">Used the sound from your clips</span>`);
   if (rep.music) chips.push(`<span class="chip">Music added</span>`);
@@ -1144,6 +1307,7 @@ function finish(id, r) {
   drawDid(); drawTranscript(r);
   if (!r.example) fillReorder(id).then(drawDid);
   drawPanels(rep, r);
+  drawLong(id, rep, r);
 
   // --- copy, platform captions, check list ---
   $("copyCard").classList.toggle("hidden", !c);
@@ -1188,11 +1352,12 @@ function showCopy(src, part) {
   if (src.hook) box.appendChild(field("Opening line", src.hook));
   if (src.description) box.appendChild(field("Description", src.description));
   if (src.cta) box.appendChild(field("Closing line", src.cta));
-  if (part && n > 1) box.insertAdjacentHTML("afterbegin", `<p class="part-for">Showing the words for Part ${part} of ${n}.</p>`);
+  const unit = R && R.hl ? "Short" : "Part";
+  if (part && n > 1) box.insertAdjacentHTML("afterbegin", `<p class="part-for">Showing the words for ${unit} ${part} of ${n}.</p>`);
   const pc = src.captions || {}, avail = PLATFORMS.filter(([k]) => pc[k]);
   $("platformCard").classList.toggle("hidden", !avail.length);
   if (!avail.length) return;
-  const label = part && n > 1 ? `Part ${part}` : "";
+  const label = part && n > 1 ? `${unit} ${part}` : "";
   const draw = k => {
     $("platforms").innerHTML = "";
     const name = avail.find(a => a[0] === k)[1];
@@ -1296,7 +1461,7 @@ function drawTranscript(r) {
   (t.parts || []).forEach((txt, i) => {
     if (!txt) return;
     const p = el("p", "trans");
-    if ((t.parts || []).length > 1) p.insertAdjacentHTML("beforeend", `<b class="tpart">Part ${i + 1} of ${t.parts.length}</b>`);
+    if ((t.parts || []).length > 1) p.insertAdjacentHTML("beforeend", `<b class="tpart">${r.report.mode === "highlights" ? "Short" : "Part"} ${i + 1} of ${t.parts.length}</b>`);
     txt.split(/(\s+)/).forEach(tok => {
       const w = (tok.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/u) || [""])[0];
       if (!tok.trim() || !w || r.example) { p.appendChild(document.createTextNode(tok)); return; }
@@ -1306,6 +1471,46 @@ function drawTranscript(r) {
     });
     box.appendChild(p);
   });
+}
+
+// ---- the YouTube post for the whole long video (Shorts from a long video) ----
+function descriptionField(text) {
+  const wrap = el("div", "field", `<div class="top"><div class="label">Description</div><button class="copybtn">Copy</button></div><div class="text desc"></div><div class="copyhint" role="status" aria-live="polite"></div>`);
+  const body = wrap.querySelector(".desc"), CH = /^(\d{1,2}(?::\d{2}){1,2})\s+(\S.*)$/;
+  String(text || "").split(/\n\s*\n/).forEach(block => {
+    const lines = block.split("\n").map(l => l.trim()).filter(Boolean);
+    if (!lines.length) return;
+    if (lines.every(l => CH.test(l))) {   // the chapter lines, as a readable list
+      const ol = el("ol", "chapters");
+      lines.forEach(l => { const m = CH.exec(l), li = el("li", null, "<b></b><span></span>"); li.querySelector("b").textContent = m[1]; li.querySelector("span").textContent = m[2]; ol.appendChild(li); });
+      body.appendChild(ol);
+    } else { const p = el("p"); p.textContent = lines.join("\n"); body.appendChild(p); }
+  });
+  copyButton(wrap.querySelector("button"), String(text || ""), body, wrap.querySelector(".copyhint"));
+  return wrap;
+}
+async function drawLong(id, rep, r) {
+  const card = $("ytCard"), box = $("ytBody");
+  card.classList.add("hidden"); box.innerHTML = "";
+  if (!rep.longform || r.example) return;
+  let kit = null;
+  try { const x = await fetch(`/api/jobs/${id}/longform`); if (x.ok) kit = await x.json(); } catch (_) {}
+  if (!kit || !R || R.id !== id) return;
+  const titles = (kit.titles || []).filter(Boolean);
+  if (titles[0]) box.appendChild(field("Title idea 1", titles[0], "title"));
+  if (titles.length > 1) {
+    const d = el("details", "more", "<summary>More title ideas</summary>");
+    titles.slice(1).forEach((t, i) => d.appendChild(field(`Title idea ${i + 2}`, t, "title")));
+    box.appendChild(d);
+  }
+  if (kit.description) box.appendChild(descriptionField(kit.description));
+  const tags = (kit.tags || []).filter(Boolean);
+  if (tags.length) box.appendChild(field("Tags", tags.join(", ")));
+  $("ytSrc").textContent = kit.source === "ai" ? "Written in your voice from what you say in the video. Change anything you like, then paste it into YouTube."
+    : "Pulled from your own words. Change anything you like, then paste it into YouTube.";
+  $("srtLink").href = `/api/jobs/${id}/long.srt`;
+  $("srtLink").onclick = () => logEvent("download");
+  card.classList.remove("hidden");
 }
 
 // ---- panels that only appear when there is something to look at ----
@@ -1347,7 +1552,7 @@ function drawPanels(rep, r) {
   // 2. repeated lines that were cut
   if ((rep.retakes || []).length) {
     const b = heads("Repeated lines I cut", "You said these lines twice in a row. I kept the last time and cut the first. If I got it wrong, you can keep both.");
-    rep.retakes.forEach(t => b.appendChild(seekRow(t.at, `"${t.said}"`)));
+    rep.retakes.forEach(t => b.appendChild(seekRow(t.at, `"${t.said}"`, t.part)));
     const err = errBox();
     const keep = panelButton("Keep both takes", "big secondary", () => remakeWith({ cut_retakes: false }, false, err));
     keep.style.marginTop = "12px"; b.appendChild(keep); b.appendChild(err);
@@ -1416,6 +1621,7 @@ const NAMES = {
   music: v => v === "off" ? "no music" : v > 0 ? "louder music" : "quieter music",
   format: v => `treat it as: ${(v === "auto" ? "let the Video Maker decide" : FORMAT_NAMES[v] || v).toLowerCase()}`,
   hints: () => "names and places",
+  highlights: v => `${v} Short${+v === 1 ? "" : "s"}`,
 };
 document.querySelectorAll(".opt").forEach(b => b.onclick = () => {
   const k = b.dataset.k, v = b.dataset.v;
@@ -1425,6 +1631,12 @@ document.querySelectorAll(".opt").forEach(b => b.onclick = () => {
   updateSummary();
 });
 $("fmtSel").onchange = () => { pick.format = $("fmtSel").value === (cur.format || "auto") ? undefined : $("fmtSel").value; updateSummary(); };
+$("shortsBox").oninput = () => {
+  const n = shortsValue($("shortsBox").value), bad = n === null;
+  pick.highlights = bad || n === (cur.highlights || 3) ? undefined : String(n);
+  $("fbErr").textContent = bad ? "How many Shorts has to be a whole number from 1 to 5." : "";
+  updateSummary();
+};
 $("hintsBox").oninput = () => { const v = $("hintsBox").value.trim(); pick.hints = v === (cur.hints || "") ? undefined : v; updateSummary(); };
 function addFixRow(wrong, right) {
   const row = document.createElement("div");
@@ -1476,6 +1688,7 @@ function changes() {
   else if (pick.music) c.music_db = cur.music_db + STEP.music * pick.music;
   if (pick.format) c.format = pick.format;
   if (pick.hints !== undefined) c.hints = pick.hints;
+  if (pick.highlights) c.highlights = +pick.highlights;
   const f = fixes();
   if (Object.keys(f).length) c.caption_fixes = f;
   return c;
@@ -1493,7 +1706,7 @@ async function fillReorder(id) {
   let list = [];
   try { list = (await (await fetch(`/api/jobs/${id}/clips`)).json()).clips || []; } catch (_) {}
   clipNames = list; order = list.map(c => c.n); thumbs = {};
-  $("orderGroup").classList.toggle("hidden", list.length < 2);
+  $("orderGroup").classList.toggle("hidden", list.length < 2 || !!(R && R.hl));
   drawReorder();
 }
 // A small picture for each clip, taken from the finished video at the moment that clip starts. Only done when she opens More options.
@@ -1552,14 +1765,17 @@ function resetFeedback(report) {
   $("fbCard").classList.add("hidden"); $("fbOpen").classList.remove("hidden");   // the posting kit comes first; changes are one tap away
   $("moreOpts").open = false; thumbsFor = null;
   $("byHand").value = ""; $("fbErr").textContent = ""; $("normalAsk").classList.add("hidden"); $("normalMsg").classList.add("hidden");
-  cur = Object.assign({ captions_on: true, caption_size: 78, caption_margin: 0.36, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, match_twice: false, stabilize: true, denoise: false, music_db: -22, framing: "auto", hints: "", format: "auto" }, report.settings);
+  cur = Object.assign({ highlights: 3, captions_on: true, caption_size: 78, caption_margin: 0.36, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, match_twice: false, stabilize: true, denoise: false, music_db: -22, framing: "auto", hints: "", format: "auto" }, report.settings);
   // asked for but it didn't happen (program missing or failed): the video has its original sound
   if (report.denoised === false) cur.denoise = false;
   pick = {};
   document.querySelectorAll("#fbCard .opt").forEach(x => x.classList.remove("on"));
   $("fillerToggle").textContent = cur.remove_fillers === false ? 'Cut the "um"s and "uh"s' : 'Keep the "um"s and "uh"s';
   $("matchToggle").textContent = cur.match_clips === false ? "Match clips to what I say" : "Give each clip equal time";
-  $("matchGroup").classList.toggle("hidden", report.mode === "own_audio");
+  const hl = report.mode === "highlights";   // Shorts from a long video: no clip matching, clip starts or clip order
+  $("shortsGroup").classList.toggle("hidden", !hl);
+  $("shortsBox").value = hl ? (report.settings && report.settings.highlights) || 3 : "";
+  $("matchGroup").classList.toggle("hidden", report.mode === "own_audio" || hl);
   $("matchToggle").classList.toggle("hidden", !report.clip_match);
   $("orderToggle").classList.toggle("hidden", !report.clip_match);
   $("orderToggle").textContent = cur.auto_order === false ? "Fix my clip order for me" : "Keep my clip order";
@@ -1569,10 +1785,10 @@ function resetFeedback(report) {
   $("startToggle").textContent = cur.skip_dead_start === false ? "Skip shaky starts" : "Keep the start of each clip";
   // voice-over mode only, and only when a start was skipped (or she already turned skipping off)
   const skippedAny = Object.keys(report.skipped_start || {}).length > 0;
-  $("startGroup").classList.toggle("hidden", report.mode === "own_audio" || (!skippedAny && cur.skip_dead_start !== false));
+  $("startGroup").classList.toggle("hidden", report.mode === "own_audio" || hl || (!skippedAny && cur.skip_dead_start !== false));
   $("noiseToggle").textContent = cur.denoise ? "Keep the original sound" : "Remove background noise";
   $("capToggle").textContent = cur.captions_on === false ? "Turn captions on" : "Turn captions off";
-  $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio");
+  $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio" && !hl);
   $("musicGroup").classList.toggle("hidden", !report.music);
   document.querySelector('.opt[data-k="pos"][data-v="-1"]').disabled = cur.caption_margin <= MARGIN[0] + 0.001;
   document.querySelector('.opt[data-k="pos"][data-v="1"]').disabled = cur.caption_margin >= MARGIN[1] - 0.001;

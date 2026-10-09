@@ -5,6 +5,7 @@ page and the CLI always behave the same. One video renders at a time.
 """
 import importlib
 import json
+import math
 import os
 import re
 import shutil
@@ -419,10 +420,41 @@ def _log_failure(job_id, user, shown, text):
 
 
 RENDER_TIMEOUT = 30 * 60   # a render that takes longer than this is stuck
+RENDER_TIMEOUT_LONG = 120 * 60   # Shorts from a long video: listening alone is about a fifth of the video's length
+
+# Measured on this computer (see the engine notes): seconds = 0.22 x the video's length + 60 per Short + 20
+LONG_LISTEN = 0.22
+LONG_PER_SHORT = 60
+LONG_FIXED = 20
+LONG_MIN_SECONDS = 75.0   # a video this short or shorter is already a Short (jami_tool.highlights.MIN_LONG)
 
 
-def _eta_minutes(folder):
+def _long_estimate(video_seconds, shorts):
+    """(total seconds, seconds of listening) for Shorts from a long video."""
+    listen = LONG_LISTEN * max(0.0, float(video_seconds))
+    return listen + LONG_PER_SHORT * max(1, int(shorts)) + LONG_FIXED, listen
+
+
+def _long_video_seconds(folder):
+    """How long the one long video in an upload folder is (None when it can't be read)."""
+    clips, _ = _source_files(folder)
+    if not clips:
+        return None
+    info = _loose_probe(clips[0])
+    try:
+        return float(info["format"]["duration"])
+    except (TypeError, KeyError, ValueError):
+        return None
+
+
+def _eta_minutes(folder, highlights=0):
     """A rough 'usually about N minutes', from how much footage there is. Talking videos take longer."""
+    if highlights:
+        length = _long_video_seconds(folder)
+        if length:
+            return max(2, math.ceil(_long_estimate(length, highlights)[0] / 60))
+        mb = sum(f.stat().st_size for f in Path(folder).glob("*") if f.is_file()) / 1048576
+        return max(3, round(2.0 + mb / 28))   # unreadable: the footage-size guess
     mb = sum(f.stat().st_size for f in Path(folder).glob("*") if f.is_file()) / 1048576
     has_voice = any(f.stem == "voice" for f in Path(folder).glob("voice.*"))
     return max(2, round(1.0 + mb / 70)) if has_voice else max(3, round(2.0 + mb / 28))
@@ -443,6 +475,7 @@ def _run(job_id, folder, user, extra=()):
 
 def _run_inner(job_id, folder, user, extra=()):
     log = OUT / f"{job_id}.log"
+    limit = RENDER_TIMEOUT_LONG if jobs[job_id].get("highlights") else RENDER_TIMEOUT
     # The pipeline reads this person's saved settings, nobody else's
     env = {**os.environ, "JAMI_PREFS_FILE": str(_prefs_file(user))}
     with render_lock, open(log, "w", encoding="utf-8") as fh:
@@ -450,9 +483,9 @@ def _run_inner(job_id, folder, user, extra=()):
         try:
             p = subprocess.run([sys.executable, "-u", "-W", "ignore", "-m", "jami_tool.pipeline", str(folder),
                                 "--job-id", job_id, *extra], cwd=ROOT, env=env, stdout=fh, stderr=subprocess.STDOUT,
-                               timeout=RENDER_TIMEOUT)
+                               timeout=limit)
         except subprocess.TimeoutExpired:
-            fh.write("\nTimed out after %d minutes\n" % (RENDER_TIMEOUT // 60))
+            fh.write("\nTimed out after %d minutes\n" % (limit // 60))
             p = types.SimpleNamespace(returncode=1)
     text = log.read_text(encoding="utf-8", errors="replace")
     if p.returncode == 0 and (OUT / job_id / "report.json").exists():
@@ -497,12 +530,21 @@ def reset_prefs(request: Request):
 @app.post("/api/jobs")
 def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Optional[UploadFile] = File(None),
                denoise: Optional[bool] = Form(None), hints: Optional[str] = Form(None),
-               format: Optional[str] = Form(None), private: Optional[bool] = Form(None)):
+               format: Optional[str] = Form(None), private: Optional[bool] = Form(None),
+               highlights: Optional[str] = Form(None)):
     """Clips arrive in the order she set on the page and are saved as 01, 02, 03...
 
     denoise is the "Remove background noise" checkbox: a choice for this video only.
     """
-    extras = _clean_extras({"hints": hints, "format": format, "private": private})
+    shorts = None
+    if highlights not in (None, ""):
+        try:
+            shorts = int(str(highlights).strip())
+        except ValueError:
+            shorts = -1
+    extras = _clean_extras({"hints": hints, "format": format, "private": private, "highlights": shorts})
+    if extras.get("highlights"):
+        _check_long_upload(len(clips), bool(voice))
     if voice and Path(voice.filename).suffix.lower() not in AUDIO_EXT:
         raise HTTPException(400, f"Voice-over must be an audio file (.m4a, .mp3, .wav). Got: {voice.filename}")
     bad = [c.filename for c in clips if Path(c.filename).suffix.lower() not in VIDEO_EXT]
@@ -603,7 +645,22 @@ def _clean_extras(body):
             raise HTTPException(400, "The private-pictures choice has to be on or off.")
         if private:
             out.update(match_clips=False, privacy="private")
+    shorts = body.get("highlights")
+    if shorts is not None and shorts != 0:   # 0 / missing = the ordinary video
+        ok = isinstance(shorts, int) and not isinstance(shorts, bool) or (isinstance(shorts, float) and shorts.is_integer())
+        if not ok or not 1 <= int(shorts) <= 5:
+            raise HTTPException(400, "How many Shorts has to be a whole number from 1 to 5.")
+        out["highlights"] = int(shorts)
     return out
+
+
+def _check_long_upload(n_clips, has_voice):
+    """Shorts from a long video: exactly one long video, no voice-over. Plain 400s in her words."""
+    if n_clips != 1:
+        raise HTTPException(400, "Pick just one long video for this. For several clips, use A video from my clips.")
+    if has_voice:
+        raise HTTPException(400, "A voice-over isn't used for Shorts from a long video. Take it off, "
+                                 "or use A video from my clips.")
 
 
 def _loose_probe(path):
@@ -713,6 +770,8 @@ async def upload_start(request: Request):
     if voice and not _voice_slot_ext(voice.get("name")):
         raise HTTPException(400, f"I can't use {voice.get('name')} as a voice-over. Use a voice recording (.m4a, .mp3, .wav).")
     extras = _clean_extras(body)
+    if extras.get("highlights"):
+        _check_long_upload(len(clips), bool(voice))
     try:
         raw_sizes = [c.get("size") or 0 for c in clips] + ([voice.get("size") or 0] if voice else [])
         if any(isinstance(x, bool) for x in raw_sizes):
@@ -843,6 +902,8 @@ def _finish_locked(job_id, request):
     if short:
         raise HTTPException(409, "Some of your files didn't finish uploading: " + ", ".join(short))
     _check_slots(folder, pend)   # unreadable, picture-less or silent files are named before any work starts
+    if (pend.get("extras") or {}).get("highlights"):
+        _check_long_video(folder, pend)
     _put_in_order(folder, pend)  # unless she set the order herself, the clips play in the order she filmed them
     voice = next((s for s in pend["slots"] if s["slot"].startswith("voice")), None)
     if voice:
@@ -857,6 +918,20 @@ def _finish_locked(job_id, request):
     over = {**({} if denoise is None else {"denoise": bool(denoise)}), **(pend.get("extras") or {})}
     _start(job_id, folder, request.state.user, _settings_arg(job_id, over) if over else [])
     return {"job_id": job_id}
+
+
+def _check_long_video(folder, pend):
+    """Shorts from a long video need ONE video that is longer than a Short already is."""
+    clip_slots = [s for s in pend["slots"] if not s["slot"].startswith("voice")]
+    _check_long_upload(len(clip_slots), any(s["slot"].startswith("voice") for s in pend["slots"]))
+    info = _loose_probe(folder / clip_slots[0]["slot"])
+    try:
+        length = float(info["format"]["duration"])
+    except (TypeError, KeyError, ValueError):
+        return
+    if length <= LONG_MIN_SECONDS:
+        raise HTTPException(400, f"This video is short enough to be a Short already ({int(length)} seconds). "
+                                 "Use A video from my clips.")
 
 
 def _put_in_order(folder, pend):
@@ -1005,10 +1080,25 @@ def _settings_arg(job_id, overrides):
     return ["--settings", str(over)]
 
 
+def _highlights_of(extra):
+    """How many Shorts the pipeline arguments ask for (0 for an ordinary video)."""
+    extra = list(extra)
+    try:
+        over = json.loads(Path(extra[extra.index("--settings") + 1]).read_text(encoding="utf-8"))
+        n = over.get("highlights")
+        return int(n) if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 5 else 0
+    except (ValueError, IndexError, OSError, AttributeError):
+        return 0
+
+
 def _start(job_id, folder, user, extra=()):
     if job_id in jobs or (OUT / job_id).exists():
         return   # this video is already being made (or was): never start it twice
-    jobs[job_id] = {"status": "queued", "queued_at": time.time(), "eta_minutes": _eta_minutes(folder)}
+    shorts = _highlights_of(extra)
+    jobs[job_id] = {"status": "queued", "queued_at": time.time(), "eta_minutes": _eta_minutes(folder, shorts)}
+    if shorts:
+        jobs[job_id]["highlights"] = shorts
+        jobs[job_id]["video_seconds"] = _long_video_seconds(folder)
     (OUT / f"{job_id}.owner").write_text(user, encoding="utf-8")
     (OUT / f"{job_id}.source").write_text(str(folder), encoding="utf-8")  # remakes survive a restart
     threading.Thread(target=_run, args=(job_id, folder, user, extra), daemon=True).start()
@@ -1033,6 +1123,17 @@ def _log_feedback(entry):
     with feedback_lock, open(FEEDBACK_LOG, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return entry["id"]
+
+
+def _job_is_long(job_id):
+    """Was this video made as Shorts from a long video?"""
+    try:
+        rep_ = json.loads((OUT / job_id / "report.json").read_text(encoding="utf-8"))
+        if rep_.get("mode") == "highlights":
+            return True
+    except (OSError, ValueError, AttributeError):
+        pass
+    return bool(_own_settings(job_id).get("highlights"))
 
 
 def _job_settings(job_id):
@@ -1088,7 +1189,17 @@ async def feedback(job_id: str, request: Request):
     hit = next(iter([*fh_hits(said), *hype_hits(said)]), None)
     if hit:
         raise HTTPException(400, f"I can't put \"{hit}\" into the captions: it breaks the Fair Housing / no-hype rules for your posts.")
+    # "How many Shorts?" only means something for a video made from a long video, and only 1 to 5
+    if "highlights" in merged:
+        n = merged["highlights"]
+        long_job = _job_is_long(job_id)
+        if not long_job or isinstance(n, bool) or not isinstance(n, (int, float)) or not 1 <= int(n) <= 5:
+            merged.pop("highlights")
+        else:
+            merged["highlights"] = int(n)
     applied = describe(merged)
+    if merged.get("highlights"):
+        applied.append(f"{merged['highlights']} Short{'' if merged['highlights'] == 1 else 's'}")
 
     status = "open" if unsupported else ("applied" if merged else "noted")
     _log_feedback({"job": job_id, "user": user, "comment": comment, "button_changes": changes,
@@ -1183,8 +1294,16 @@ def job_status(job_id: str, request: Request):
                            and o.get("queued_at", 0) < job["queued_at"])
     log = OUT / f"{job_id}.log"
     if log.exists():
-        steps = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if STEP_LINE.match(l)]
+        text = log.read_text(encoding="utf-8", errors="replace")
+        steps = [l for l in text.splitlines() if STEP_LINE.match(l)]
         out["step"] = _plain_step(steps[-1]) if steps else "Starting..."
+    else:
+        text = ""
+    if job["status"] in ("queued", "running"):
+        n = job.get("highlights") or _own_settings(job_id).get("highlights")
+        if isinstance(n, int) and 1 <= n <= 5:
+            out["long"] = _long_status(job, n, text)
+            out["highlights"] = n
     d = OUT / job_id
     if job["status"] == "done":
         out["report"] = _public_report(json.loads((d / "report.json").read_text(encoding="utf-8")))
@@ -1194,6 +1313,54 @@ def job_status(job_id: str, request: Request):
             out["ai_prompt"] = (d / "ai_prompt.txt").read_text(encoding="utf-8")
         out["transcript"] = _transcript(d, out["report"])
     return out
+
+
+HEARD = re.compile(r"heard\s+(?:(\d+):)?(\d+):(\d\d)\s+of\s+(?:(\d+):)?(\d+):(\d\d)")
+MAKING = re.compile(r"4/6 Making Short (\d+) of (\d+)")
+
+
+def _clock_seconds(h, m, s):
+    return int(h or 0) * 3600 + int(m) * 60 + int(s)
+
+
+def _long_status(job, shorts, log_text):
+    """Where Shorts-from-a-long-video work is, for a page that must never look stuck: which stage, how much of the
+    video has been listened to, which Short is being made, how far along (0..0.97) and about how many minutes are left.
+    The stage names come from the engine's progress lines."""
+    video = job.get("video_seconds")
+    heard = of = None
+    for m in HEARD.finditer(log_text):
+        heard, of = _clock_seconds(*m.group(1, 2, 3)), _clock_seconds(*m.group(4, 5, 6))
+    if of and not video:
+        video = of
+    est, listen = _long_estimate(video or 0, shorts)
+    stage = 0
+    for key, n in (("0/6", 0), ("1/6", 1), ("2/6", 2), ("3/6", 3), ("4/6", 4), ("5/6", 5), ("6/6", 6)):
+        if re.search(rf"^\s*{key} ", log_text, re.M):
+            stage = n
+    made = MAKING.findall(log_text)
+    short_i = int(made[-1][0]) if made else None
+    short_of = int(made[-1][1]) if made else shorts
+    if job.get("status") == "queued" or stage == 0:
+        done = 0.0
+    elif stage == 1:
+        done = listen * (min(1.0, heard / of) if heard and of else 0.0)
+    elif stage == 2:
+        done = listen + 3
+    elif stage == 3:
+        done = listen + 8
+    elif stage == 4:
+        done = listen + 10 + LONG_PER_SHORT * ((short_i or 1) - 1)
+    else:
+        done = est - (15 if stage == 5 else 8)
+    done = max(0.0, min(done, est * 0.97))
+    started = job.get("status") == "running" and stage > 0
+    left = max(0.0, est - done)
+    return {"shorts": shorts, "video_seconds": round(video) if video else None, "stage": stage,
+            "heard": heard, "heard_of": of, "short": short_i, "of": short_of,
+            "progress": round(done / est, 3) if est else 0.0,
+            "minutes_left": max(1, math.ceil(left / 60)) if started or job.get("status") == "queued" else None,
+            "estimate_minutes": max(2, math.ceil(est / 60))}
 
 
 # ---------- delete ----------
@@ -1371,6 +1538,7 @@ def _video_row(job_id):
         "length": (rep or {}).get("length"), "parts": len(parts) or (1 if rep else 0),
         "files": [p["file"] for p in parts] or (["final.mp4"] if rep else []),
         "mode": (rep or {}).get("mode"), "clips": len((rep or {}).get("timeline") or []) or None,
+        "shorts": len(parts) if (rep or {}).get("mode") == "highlights" else None,   # one long video, N Shorts: still one video
         "build_seconds": (rep or {}).get("seconds_to_build"),
         "music": (rep or {}).get("music"), "denoised": (rep or {}).get("denoised"),
         "warnings": len((rep or {}).get("warnings") or []),
@@ -1783,6 +1951,38 @@ def demo_video(part: str):
     return FileResponse(OUT / did / files[n - 1], media_type="video/mp4")
 
 
+# ---- the YouTube post for the long video (Shorts from a long video) ----
+def _longform_kit(job_id):
+    try:
+        kit = json.loads((OUT / job_id / "longform.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return kit if isinstance(kit, dict) else None
+
+
+@app.get("/api/jobs/{job_id}/longform")
+def job_longform(job_id: str, request: Request):
+    """The YouTube post for the whole long video: {titles, description, chapters, tags, source}. Owner or admin only."""
+    _mine(request, job_id)
+    kit = _longform_kit(job_id)
+    if kit is None:
+        raise HTTPException(404, "This video doesn't have a YouTube post for a long video.")
+    return kit
+
+
+@app.get("/api/jobs/{job_id}/long.srt")
+def job_long_srt(job_id: str, request: Request):
+    """The captions file (.srt) for the whole long video. Owner or admin only."""
+    _mine(request, job_id)
+    f = OUT / job_id / "long.srt"
+    if not f.is_file():
+        raise HTTPException(404, "This video doesn't have a captions file for a long video.")
+    kit = _longform_kit(job_id) or {}
+    title = (kit.get("titles") or [""])[0]
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", str(title)).strip("-")[:70] or "long-video"
+    return FileResponse(f, media_type="application/x-subrip", filename=f"{slug}-captions.srt")
+
+
 # ---- install on the phone (home-screen app) ----
 @app.get("/manifest.webmanifest")
 def web_manifest():
@@ -1812,7 +2012,8 @@ def _download_name(job_id, name):
         title = ""
     slug = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-")[:70] or job_id
     part = re.search(r"_part(\d+)", name)
-    return f"{slug}{'-part' + part.group(1) if part else ''}.mp4"
+    word = "-short" if part and _job_is_long(job_id) else "-part"
+    return f"{slug}{word + part.group(1) if part else ''}.mp4"
 
 
 THUMBS = threading.Semaphore(2)   # opening My videos for the first time must not start 100 ffmpegs at once

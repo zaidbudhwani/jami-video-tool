@@ -272,7 +272,7 @@ function rowHtml(r, older) {
       : st === "reviewed" ? `<span class="chip">Reviewed</span>` : `<span class="chip plain">Draft</span>`);
   }
   [r.mode === "own_audio" ? "Talking to camera" : r.mode === "voice" ? "Voice-over" : null,
-   r.parts > 1 ? `${r.parts} parts` : null, r.clips ? `${r.clips} clips` : null,
+   r.shorts ? `${r.shorts} Short${r.shorts > 1 ? "s" : ""} from a long video` : r.parts > 1 ? `${r.parts} parts` : null, r.clips ? `${r.clips} clips` : null,
    r.versions > 1 ? `Version ${versionNo(r)}` : null,
    r.music ? "Music" : null, r.denoised ? "Noise removed" : null, r.private ? "Your pictures were not shared" : null,
   ].filter(Boolean).forEach(t => chips.push(`<span class="chip plain">${esc(t)}</span>`));
@@ -280,7 +280,7 @@ function rowHtml(r, older) {
   if (r.status === "failed") chips.push(`<span class="chip bad">Didn't finish</span>`);
   if (r.status === "running" || r.status === "queued") chips.push(`<span class="chip warn">Still making…</span>`);
   const n = (r.files || []).length;
-  const dl = done ? (r.files || []).map((f, i) => `<a class="btn ghost" data-dl="${esc(r.job_id)}" href="/api/jobs/${r.job_id}/${f}" download>${n > 1 ? `Download Part ${i + 1} of ${n}` : "Download"}</a>`).join("") : "";
+  const dl = done ? (r.files || []).map((f, i) => `<a class="btn ghost" data-dl="${esc(r.job_id)}" href="/api/jobs/${r.job_id}/${f}" download>${n > 1 ? `Download ${r.shorts ? "Short" : "Part"} ${i + 1} of ${n}` : "Download"}</a>`).join("") : "";
   const form = openForm[r.job_id] ? `<div class="form" data-form="${esc(r.job_id)}">
       <label>Where <select data-plat>${PLATFORMS.map(x => `<option value="${x[0]}">${x[1]}</option>`).join("")}</select></label>
       <label>Day <input type="date" data-day value="${today()}" max="${iso(new Date(Date.now() + 864e5))}"></label>
