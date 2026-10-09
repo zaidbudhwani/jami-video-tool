@@ -145,6 +145,25 @@ check("ladder: second request made", len(SEEN) == 2, len(SEEN))
 check("ladder: retry has no response_format", "response_format" not in SEEN[1]["payload"])
 check("ladder: data_collection deny is NEVER dropped", all(s["payload"]["provider"].get("data_collection") == "deny" for s in SEEN))
 check("ladder: JSON extracted from prose", parsed == GOOD, parsed)
+# Real Qwen reply seen on the first live run: a bare list of rows with no {"rows": ...} wrapper
+ROWS3 = [{"shot": 1, "frame": 1, "scores": [3, 4]}, {"shot": 1, "frame": 2, "scores": [5, 6]}, {"shot": 2, "frame": 1, "scores": [7, 8]}]
+for label, content in (("bare list", json.dumps(ROWS3)),
+                       ("list in a code fence", "```json\n" + json.dumps(ROWS3) + "\n```"),
+                       ("list after prose", "Here are the scores: " + json.dumps(ROWS3) + " Done."),
+                       ("rows object in a code fence", "```json\n" + json.dumps({"rows": ROWS3}) + "\n```")):
+    reset()
+    SCRIPT.append((200, ok_reply(content), 0))
+    parsed, _ = qwen.chat(PARTS, match.SCHEMA, 5)
+    check(f"reply shape: {label} gives all {len(ROWS3)} rows", parsed == {"rows": ROWS3}, parsed)
+reset()
+SCRIPT.append((200, ok_reply(json.dumps(ROWS3[0])), 0))
+parsed, _ = qwen.chat(PARTS, match.SCHEMA, 5)
+check("reply shape: a lone row object is not mistaken for the answer", "rows" not in parsed, parsed)
+reset()
+SCRIPT.append((200, ok_reply(json.dumps([])), 0))
+e = raises(lambda: qwen.chat(PARTS, match.SCHEMA, 5))
+check("reply shape: an empty list is an error, not a plan", isinstance(e, qwen.QwenError), e)
+
 reset()
 SCRIPT.append((404, "No endpoints found that support the requested parameter", 0))
 SCRIPT.append((200, ok_reply(), 0))

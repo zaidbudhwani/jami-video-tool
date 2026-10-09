@@ -408,6 +408,7 @@ def main(argv=None):
     ap.add_argument("--engines", default="claude,qwen,qwen_video")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--truth", help="ground_truth.json (optional; without it accuracy is left out)")
+    ap.add_argument("--truth-job", help="the job name to read from the truth file when it differs from --job's folder name (e.g. demo-tour-moved)")
     ap.add_argument("--clips", help="folder of her original clips (default: the one the job was made from)")
     ap.add_argument("--out", required=True, help="folder for results.json / results.md")
     ap.add_argument("--send-footage-ok", action="store_true", help="the owner approved sending her footage to the model providers")
@@ -436,8 +437,10 @@ def main(argv=None):
     truth, truth_note = None, None
     if a.truth:
         try:
-            truth = load_truth(a.truth, Path(a.job).name)
-            if truth[2] and [t.strip() for t in truth[2]] != [p["text"].strip() for p in job_data["phr"]]:
+            truth = load_truth(a.truth, a.truth_job or Path(a.job).name)
+            def words_of(s):   # a comma more or less in the transcript does not change which phrase is which
+                return " ".join("".join(c for c in s.lower() if c.isalnum() or c == " ").split())
+            if truth[2] and [words_of(t) for t in truth[2]] != [words_of(p["text"]) for p in job_data["phr"]]:
                 truth_note = "The truth file's phrases are not the same as this job's phrases, so accuracy was left out."
                 truth = None
         except (OSError, ValueError, KeyError) as e:

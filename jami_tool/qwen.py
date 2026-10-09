@@ -35,17 +35,28 @@ def _clean(text, key):
     return text.replace(key, "[key]") if key else text
 
 
+def _as_rows(obj):
+    """The scores arrive as {"rows": [...]}, but Qwen sometimes answers with the bare list of rows."""
+    if isinstance(obj, list) and obj and all(isinstance(r, dict) for r in obj):
+        return {"rows": obj}
+    return obj if isinstance(obj, dict) else None
+
+
 def _first_json(text):
-    """The first complete JSON object in a reply (the model may wrap it in prose or a code fence)."""
-    dec, i = json.JSONDecoder(), text.find("{")
-    while i != -1:
+    """The first complete JSON object or list of rows in a reply (it may sit in prose or a code fence)."""
+    dec = json.JSONDecoder()
+    starts = sorted(i for i in (m.start() for m in re.finditer(r"[\[{]", text)))
+    for i in starts:
         try:
             obj, _ = dec.raw_decode(text[i:])
-            if isinstance(obj, dict):
-                return obj
         except ValueError:
-            pass
-        i = text.find("{", i + 1)
+            continue
+        found = _as_rows(obj)
+        if found is not None and ("rows" in found or text[i] == "{"):
+            # a lone row object inside a list is part of the list: only accept it when no list wraps it
+            if "rows" not in found and i > 0 and any(text[j] == "[" for j in starts if j < i):
+                continue
+            return found
     raise QwenError("Qwen's answer had no readable JSON")
 
 
@@ -111,8 +122,8 @@ def chat(content_parts, schema, timeout=120.0):
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise QwenError("Qwen's answer wasn't readable") from None
     try:
-        parsed = json.loads(text)
-        if not isinstance(parsed, dict):
+        parsed = _as_rows(json.loads(text))
+        if parsed is None:
             raise ValueError
     except ValueError:
         parsed = _first_json(text)
