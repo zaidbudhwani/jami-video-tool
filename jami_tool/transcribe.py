@@ -78,8 +78,16 @@ def _same_hints(old_job, hints):
     return before == hints or not hints and not before
 
 
-def transcribe(voice, job_dir, reuse=None):
-    """reuse = an earlier job folder made from the same files: skip Whisper (remakes)."""
+def _clock(t):
+    m, s = divmod(int(t), 60)
+    return f"{m}:{s:02d}"
+
+
+def transcribe(voice, job_dir, reuse=None, progress=False, carry_text=True):
+    """reuse = an earlier job folder made from the same files: skip Whisper (remakes).
+    progress = print a '  heard 2:10 of 7:05' line about every 10% (long video mode: the listening takes minutes).
+    carry_text = False stops each stretch from being guessed from the one before it. A long recording needs that: otherwise
+    the full stops fade after the first minutes and a repeated line can be repeated again and again."""
     voice, job_dir = Path(voice), Path(job_dir)
     hints = settings.get("hints")
     if reuse and (Path(reuse) / "words.json").exists() and _same_hints(Path(reuse), hints):
@@ -89,13 +97,15 @@ def transcribe(voice, job_dir, reuse=None):
         (job_dir / "words_hints.txt").write_text(hints, encoding="utf-8")
         print("  (reusing the transcript from the last version)")
         return words
-    check_voice(voice)
+    length = check_voice(voice)
     from faster_whisper import WhisperModel  # slow import, only when needed
 
     model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
     hot = hotwords(hints)
     segments, _ = model.transcribe(str(voice), language="en", word_timestamps=True, vad_filter=False,
-                                   initial_prompt=PROMPT, hotwords=hot)
+                                   initial_prompt=PROMPT, hotwords=hot, condition_on_previous_text=carry_text)
+    if progress:
+        segments = _with_progress(segments, length)
     words = [
         {"word": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3),
          "p": round(float(getattr(w, "probability", 1.0) or 0.0), 3)}   # how sure Whisper was: used to flag words to check
@@ -116,6 +126,17 @@ def transcribe(voice, job_dir, reuse=None):
     (job_dir / "words_hints.txt").write_text(hints, encoding="utf-8")
     (job_dir / "transcript.txt").write_text(" ".join(w["word"] for w in words), encoding="utf-8")
     return words
+
+
+def _with_progress(segments, length):
+    """Pass segments through, printing how far the listening has got."""
+    shown = -1
+    for seg in segments:
+        step = int(min(seg.end, length) / max(length, 1) * 10)
+        if step > shown and step < 10:
+            shown = step
+            print(f"  heard {_clock(seg.end)} of {_clock(length)}", flush=True)
+        yield seg
 
 
 # ---------- words worth a second look ----------

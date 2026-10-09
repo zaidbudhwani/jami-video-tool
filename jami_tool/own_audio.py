@@ -295,15 +295,25 @@ def _at(word, segs):
 FORGOT = "I couldn't hear you talking in these clips. Did you forget to add your voice-over?"
 
 
-def check_speech(words, total):
+def _repeats(sure):
+    """Share of distinct words in a run of words: low means the same few words over and over."""
+    return len({re.sub(r"\W+", "", w["word"].lower()) for w in sure}) / max(len(sure), 1)
+
+
+def check_speech(words, total, windowed=False):
     """She forgot the voice-over: a few stray words are not a talking video.
 
     Over music or noise Whisper invents words (often from its hint list, e.g. "Hiawatha, Linn County") and is
     almost never sure of them, so only words it was at least 10% sure of count as speech.
+    windowed=True (long video mode): a long talk repeats its everyday words naturally, so "the same few words over and over"
+    must hold for most of the video (100-word windows), not just add up over thousands of words.
     """
     sure = [w for w in words if w.get("p", 1.0) >= 0.1]
-    distinct = {re.sub(r"\W+", "", w["word"].lower()) for w in sure}
-    looping = len(sure) >= 10 and len(distinct) / len(sure) < 0.2   # "Baa Baa Baa..." over a tone or hum
+    if windowed and len(sure) > 150:
+        wins = [sure[i:i + 100] for i in range(0, len(sure) - 99, 50)]
+        looping = sum(_repeats(w) < 0.2 for w in wins) > len(wins) / 2
+    else:
+        looping = len(sure) >= 10 and _repeats(sure) < 0.2   # "Baa Baa Baa..." over a tone or hum
     if len(sure) < 6 or (total >= 10 and len(sure) / total < 0.3) or looping:
         raise JamiError(FORGOT)
 

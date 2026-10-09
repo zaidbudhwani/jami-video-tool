@@ -277,10 +277,13 @@ def part_title(title, n, total):
     return base + suffix
 
 
-def add_part_copy(job_dir, outputs, use_ai, unsure=()):
+def add_part_copy(job_dir, outputs, use_ai, unsure=(), mode=None):
     """A long talking video is posted as Part 1, Part 2... and each part needs its own title and captions, written from
     what is said in THAT part. Adds copy["parts"]; the top-level copy stays for the whole video. Each part has a
-    "label" ('Part 2 of 3') and its titles end with it."""
+    "label" ('Part 2 of 3') and its titles end with it.
+
+    mode="highlights" (long video mode): the parts are separate Shorts cut from different moments, not slices of one
+    video, so no title says "Part N of M" and the label is just "Short N"."""
     from . import writer
     job_dir = Path(job_dir)
     path = job_dir / "copy.json"
@@ -301,14 +304,18 @@ def add_part_copy(job_dir, outputs, use_ai, unsure=()):
             sub = make_copy(o.get("text") or "", fmt=copy.get("format"),
                             unsure=[u["word"] for u in unsure if u.get("part") == n])
         part = {k: sub[k] for k in ("titles", "hook", "description", "cta", "captions") if k in sub}
-        part["titles"] = [part_title(t, n, total) for t in part["titles"]]
-        part["label"] = f"Part {n} of {total}"
+        if mode == "highlights":
+            part["titles"] = [re.sub(r"\s*\(Part \d+ of \d+\)\s*$", "", t).strip() for t in part["titles"]]
+            part["label"] = f"Short {n}"
+        else:
+            part["titles"] = [part_title(t, n, total) for t in part["titles"]]
+            part["label"] = f"Part {n} of {total}"
         part["part"], part["of"] = n, total
         if o.get("file"):
             part["file"] = o["file"]
         parts.append(part)
         extra_cost += float(sub.get("ai_cost_usd") or 0)
-        extra_notes += [f"Part {n}: {x}" for x in (sub.get("review_notes") or []) if sub.get("source") != "auto (from her own words, no AI)"]
+        extra_notes += [f"{'Short' if mode == 'highlights' else 'Part'} {n}: {x}" for x in (sub.get("review_notes") or []) if sub.get("source") != "auto (from her own words, no AI)"]
     copy["parts"] = parts
     copy["ai_cost_usd"] = round(float(copy.get("ai_cost_usd") or 0) + extra_cost, 4)
     if extra_notes:

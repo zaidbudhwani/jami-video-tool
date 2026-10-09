@@ -4,6 +4,9 @@ Folder = numbered clips (01.mp4, 02.mp4...) + an optional voice-over (voice.m4a)
 No voice-over = talking to camera: the clips' own sound is used, and long videos
 are split into parts under 60s.
 Result = out/<job_id>/final.mp4 (or final_part1.mp4, final_part2.mp4...) + copy.json.
+
+Long video mode (setting "highlights" or --highlights N, ONE long talking clip): up to N Shorts are cut from its best
+moments (final_part1.mp4...), plus a YouTube post for the whole video (longform.json) and its captions (long.srt).
 """
 import argparse
 import json
@@ -16,8 +19,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (ai, assemble, captions, denoise, facecrop, ff, local_copy, match, music, own_audio, quality, settings,
-               silence, transcribe, writer)
+from . import (ai, assemble, captions, denoise, facecrop, ff, highlights, local_copy, longform, match, music, own_audio,
+               quality, settings, silence, transcribe, writer)
 from .config import FFMPEG, AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, VOICE_LUFS, WIDTH
 from .errors import JamiError
 from .inputs import find_inputs
@@ -136,6 +139,42 @@ def verify(final):
     return info["duration"]
 
 
+NEEDS_ONE_LONG_VIDEO = "Long video mode needs one long video; I made a normal video instead."
+
+
+def long_video(a, opts, clips, job, job_id, t0):
+    """Long video mode: the Shorts (highlights.run), then the YouTube post and captions for the whole long video."""
+    report = highlights.run(a.folder, clips[0], job_id, opts["highlights"], opts, a.reuse, a.no_music, a.no_writer)
+    words = fix_words(json.loads((job / "words.json").read_text(encoding="utf-8")))
+    total = ff.probe(clips[0])["duration"]
+    print("6/6 Writing the YouTube post for the whole video...")
+    try:
+        kit = longform.build_kit(words, total, key=False if a.no_writer else None)
+    except Exception as e:   # the Shorts are done: never lose them over the post
+        print(f"  YouTube post failed, using the plain one: {type(e).__name__}: {str(e)[:300]}")
+        kit = longform.fallback_kit(words, total)
+    (job / "longform.json").write_text(json.dumps(kit, indent=2, ensure_ascii=False), encoding="utf-8")
+    longform.write_long_srt(words, job / "long.srt")
+    if kit.get("ai_cost_usd") and (job / "copy.json").exists():
+        copy = json.loads((job / "copy.json").read_text(encoding="utf-8"))
+        copy["ai_cost_usd"] = round(float(copy.get("ai_cost_usd") or 0) + float(kit["ai_cost_usd"]), 4)
+        (job / "copy.json").write_text(json.dumps(copy, indent=2, ensure_ascii=False), encoding="utf-8")
+    report["longform"] = {"file": "longform.json", "srt": "long.srt"}
+    report["seconds_to_build"] = round(time.time() - t0)
+    try:   # the website put her clips in the order she filmed them; one clip is never moved, but keep the note shape
+        sort_note = json.loads((Path(clips[0]).parent / "auto_sort.json").read_text(encoding="utf-8"))
+        if sort_note.get("moved"):
+            report["clip_order"] = {"basis": sort_note.get("basis", "filmed"), "moved": sort_note["moved"]}
+    except (OSError, ValueError, IndexError):
+        pass
+    (job / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print()
+    for o in report["parts"]:
+        print(f"DONE  {job / o['file']}  ({o['length']:.1f}s)")
+    print(f"  YouTube post for the whole video ({kit['source']}): {job / 'longform.json'}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Turn Jami's clips into vertical short-form videos (TikTok, Reels, Shorts).")
     ap.add_argument("folder")
@@ -144,10 +183,13 @@ def main(argv=None):
     ap.add_argument("--job-id", help="use this job id instead of folder name + time")
     ap.add_argument("--settings", help="JSON file of one-off setting overrides (from feedback)")
     ap.add_argument("--reuse", help="earlier job folder for the same files: reuse its transcript")
+    ap.add_argument("--highlights", type=int, metavar="N", help="long video mode: cut up to N Shorts (0-5) from ONE long talking video")
     a = ap.parse_args(argv)
 
     t0 = time.time()
     overrides = json.loads(Path(a.settings).read_text(encoding="utf-8")) if a.settings else {}
+    if a.highlights is not None:
+        overrides["highlights"] = a.highlights
     opts = settings.configure(overrides)
     clips, voice = find_inputs(a.folder)
     job_id = a.job_id or f"{Path(a.folder).resolve().name}-{datetime.now():%Y%m%d-%H%M%S}"
@@ -160,8 +202,12 @@ def main(argv=None):
     print("0/6 Getting your clips ready...")
     global _JOB
     _JOB = job
-    for c in clips:  # fail fast on a bad clip before the slow steps
-        assemble.check_clip(c)
+    lengths = [assemble.check_clip(c)[0] for c in clips]  # fail fast on a bad clip before the slow steps
+    hl_note = None
+    if opts["highlights"]:
+        if not voice and len(clips) == 1 and lengths[0] > highlights.MIN_LONG:
+            return long_video(a, opts, clips, job, job_id, t0)
+        hl_note = {"clip": None, "kind": "highlights", "message": NEEDS_ONE_LONG_VIDEO}
     track = None if a.no_music or not opts["music_on"] else music.pick_track()
     fit = {}
 
@@ -205,6 +251,8 @@ def main(argv=None):
         else:
             warnings.append({"clip": None, "kind": "denoise", "message": problem})
     warnings += fit.pop("match_warnings", None) or []
+    if hl_note:
+        warnings.append(hl_note)
     for w in warnings:
         print(f"  HEADS UP: {w['message']}")
 

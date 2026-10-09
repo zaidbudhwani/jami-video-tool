@@ -30,6 +30,7 @@ DEFAULTS = {
     "format": "auto",            # auto | house_tour | recipe | tips | market_update | qa: shapes the titles and captions (jami_tool/formats.py)
     "cut_retakes": True,         # talking mode: when she says a sentence twice in a row, keep the last take (the report lists each cut)
     "start_at_hook": False,      # talking mode: drop a greeting before the real first line ("Hi everybody, it's Jami") when asked to
+    "highlights": 0,             # long video mode: 0 = off, 1-5 = how many Shorts to cut from ONE long talking video (over 75 s)
     "match_twice": False,        # opt-in: Claude scores the clips twice and the two are averaged (steadier, twice the cost)
     "match_engine": "claude",    # experiment, not in any web page: claude | qwen | qwen_video (who scores the clip matching)
     "stabilize": True,           # shaky clip: use a steadier part of the same clip
@@ -53,6 +54,17 @@ LIMITS = {
 _current = dict(DEFAULTS)
 
 
+def clamp_highlights(value):
+    """0 (off) to 5. Anything that is not a plain whole number (text, None, true/false) means off."""
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        n = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return max(0, min(5, n))
+
+
 def clamp(s):
     for k, (lo, hi) in LIMITS.items():
         s[k] = min(hi, max(lo, float(s[k])))
@@ -60,6 +72,7 @@ def clamp(s):
     s["denoise"] = s["denoise"] is True   # only a real yes: the text "false" must not turn it on
     s["match_twice"] = s["match_twice"] is True   # same: it costs money, so only a real yes
     s["start_at_hook"] = s["start_at_hook"] is True
+    s["highlights"] = clamp_highlights(s.get("highlights"))
     s["cut_retakes"] = s["cut_retakes"] is not False   # on unless she explicitly keeps both takes
     s["hints"] = " ".join(str(s["hints"] or "").split())[:400]
     if s.get("match_engine") not in ENGINES:

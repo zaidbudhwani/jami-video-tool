@@ -1,7 +1,8 @@
 """The post pack: one zip with everything she needs to post by hand.
 
 final video(s), captions.srt (same lines as the burned-in captions), cover.jpg (a plain frame, no text added),
-alt-text.txt and post-text.txt (every platform caption with its title ideas). Nothing is posted anywhere.
+alt-text.txt and post-text.txt (every platform caption with its title ideas). Long video mode adds long.srt and
+youtube-long-video.txt (titles, description with chapters, tags) for the whole long video. Nothing is posted anywhere.
 Source clips, transcripts, settings and file paths are never put in the zip.
 """
 import json
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import captions, ff, quality
+from . import captions, ff, longform, quality
 from .errors import JamiError
 from .writer import PLATFORMS
 
@@ -150,7 +151,7 @@ def build(job_dir, dest_path):
     try:
         extras = []   # (name in zip, path on disk)
         for n, name in enumerate(files, 1):
-            ass = job_dir / ("captions.ass" if not many else f"captions_part{n}.ass")
+            ass = job_dir / name.replace("final", "captions", 1).replace(".mp4", ".ass")   # final_part2.mp4 -> captions_part2.ass
             if ass.is_file():
                 lines = captions.read_ass_lines(ass)
                 if lines:
@@ -166,6 +167,16 @@ def build(job_dir, dest_path):
         (work / "alt-text.txt").write_text(alt_text(copy) + "\n", encoding="utf-8")
         (work / "post-text.txt").write_text(post_text(copy, files), encoding="utf-8")
         extras += [("alt-text.txt", work / "alt-text.txt"), ("post-text.txt", work / "post-text.txt")]
+
+        lf = _load(job_dir / "report.json").get("longform")
+        if isinstance(lf, dict):   # long video mode: the captions and the YouTube post for the whole video go in too
+            kit = _load(job_dir / str(lf.get("file") or ""))
+            srt = job_dir / str(lf.get("srt") or "")
+            if kit:
+                (work / "youtube-long-video.txt").write_text(longform.kit_text(kit), encoding="utf-8")
+                extras.append(("youtube-long-video.txt", work / "youtube-long-video.txt"))
+            if srt.is_file():
+                extras.append(("long.srt", srt))
 
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest_path.with_name(dest_path.name + ".part")
