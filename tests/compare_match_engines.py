@@ -19,6 +19,7 @@ import socket
 import sys
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -296,18 +297,29 @@ def run_engine(engine, job_data, runs, send_ok, mock, out_dir):
         if not mock and not all(p.exists() for row in frames for p in row):
             res["skipped"] = "The job has no saved stills (match/frames), so this engine cannot be tried on it."
             return res, []
-    good = []
-    for r in range(1, runs + 1):
+    def one(r):
         t0 = time.time()
         try:
             scores, usage = match.ask_model(engine, frames, job_data["per_clip"], job_data["phr"], videos)
-            res["runs"].append({"run": r, "seconds": round(time.time() - t0, 2), "cost_usd": float(usage.get("cost_usd") or 0),
-                                "input_tokens": usage.get("input_tokens", 0), "output_tokens": usage.get("output_tokens", 0)})
-            good.append(scores)
+            return r, scores, {"run": r, "seconds": round(time.time() - t0, 2), "cost_usd": float(usage.get("cost_usd") or 0),
+                               "input_tokens": usage.get("input_tokens", 0), "output_tokens": usage.get("output_tokens", 0)}, None
         except Exception as e:   # never print the body: only a plain sentence and the status
             msg = ai.explain(e, "match")["message"] if ai.is_ai_error(e) else f"The call failed ({type(e).__name__})."
-            res["failures"].append({"run": r, "seconds": round(time.time() - t0, 2), "type": type(e).__name__,
-                                    "status": getattr(e, "status_code", None), "message": msg})
+            return r, None, None, {"run": r, "seconds": round(time.time() - t0, 2), "type": type(e).__name__,
+                                   "status": getattr(e, "status_code", None), "message": msg}
+
+    if mock or runs == 1:
+        outs = [one(r) for r in range(1, runs + 1)]
+    else:   # the runs are independent requests: send them at the same time (each can take minutes)
+        with ThreadPoolExecutor(runs) as ex:
+            outs = list(ex.map(one, range(1, runs + 1)))
+    good = []
+    for r, scores, entry, failure in sorted(outs, key=lambda o: o[0]):
+        if failure:
+            res["failures"].append(failure)
+        else:
+            res["runs"].append(entry)
+            good.append(scores)
     return res, good
 
 
@@ -464,9 +476,14 @@ def main(argv=None):
               "(only providers that do not keep or train on them); Claude stills go to Anthropic as today.")
 
     results, ok = [], {}
-    for e in engines:
-        print(f"  {e}: {a.runs} run(s)...")
-        res, good = run_engine(e, job_data, a.runs, a.send_footage_ok, bool(a.mock), out)
+    print(f"  {', '.join(engines)}: {a.runs} run(s) each" + ("" if a.mock else ", all sent at the same time (about 5 minutes)") + "...", flush=True)
+    if a.mock or len(engines) == 1:
+        ran = [run_engine(e, job_data, a.runs, a.send_footage_ok, bool(a.mock), out) for e in engines]
+    else:   # engines are independent too: the slowest single request decides how long this takes, not the sum
+        with ThreadPoolExecutor(len(engines)) as ex:
+            ran = list(ex.map(lambda e: run_engine(e, job_data, a.runs, a.send_footage_ok, False, out), engines))
+    for e, (res, good) in zip(engines, ran):
+        print(f"  {e}: {len(good)} of {a.runs} run(s) scored; working out what the pipeline would do...", flush=True)
         results.append(summarise(res, good, truth, job_data, out / "decisions", a.max_decisions))
         ok[e] = good
     result = {"job": str(a.job), "mock": a.mock or False, "runs": a.runs, "engines": results,

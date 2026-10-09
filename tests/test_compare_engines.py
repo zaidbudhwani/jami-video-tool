@@ -152,6 +152,50 @@ p, res = run(["--engines", "qwen", "--runs", "1", "--send-footage-ok"], tmp / "n
 check("flag but no key: engine skipped, nothing attempted", p.returncode == 0 and res
       and (eng(res, "qwen")["skipped"] or "") != "" and not eng(res, "qwen")["runs"], p.stdout[-400:] + p.stderr[-300:])
 
+# ---------- the real-mode runs are sent at the same time, not one after another (each call can take minutes) ----------
+import time  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT))
+import compare_match_engines as cme  # noqa: E402
+from jami_tool import ai, match  # noqa: E402
+
+JOB_A = ROOT / "out" / "engine-A-claude"
+if (JOB_A / "match" / "frames").exists():
+    jd = cme.load_job(str(JOB_A), str(ROOT / "samples" / "tour"))
+    threads = set()
+
+    def slow_fake(engine, frames, per_clip, phr, videos=None):
+        time.sleep(0.5)
+        threads.add(threading.get_ident())
+        return [[[5] * len(phr) for _ in ts] for ts in per_clip], {"cost_usd": 0.01, "input_tokens": 1, "output_tokens": 1}
+
+    saved = (match.ask_model, ai.has_openrouter_key)
+    match.ask_model, ai.has_openrouter_key = slow_fake, lambda: True
+    try:
+        t0 = time.time()
+        res3, good3 = cme.run_engine("qwen", jd, 3, True, False, tmp / "par")
+        took = time.time() - t0
+    finally:
+        match.ask_model, ai.has_openrouter_key = saved
+    check("parallel: 3 half-second calls finish in well under 1.5 s", took < 1.2, round(took, 2))
+    check("parallel: calls ran on more than one thread", len(threads) >= 2, len(threads))
+    check("parallel: every run recorded, in run order", [r["run"] for r in res3["runs"]] == [1, 2, 3] and len(good3) == 3, res3["runs"])
+
+    def flaky(engine, frames, per_clip, phr, videos=None):
+        if threading.current_thread().name.endswith("_1"):
+            raise RuntimeError("boom")
+        return slow_fake(engine, frames, per_clip, phr, videos)
+    match.ask_model, ai.has_openrouter_key = flaky, lambda: True
+    try:
+        res4, good4 = cme.run_engine("qwen", jd, 3, True, False, tmp / "par2")
+    finally:
+        match.ask_model, ai.has_openrouter_key = saved
+    check("parallel: one failed call is recorded and the others still count", len(res4["failures"]) + len(res4["runs"]) == 3
+          and len(good4) == len(res4["runs"]) and all("boom" not in f["message"] for f in res4["failures"]), res4)
+else:
+    print("SKIP parallel checks: out/engine-A-claude has no saved stills on this computer")
+
 print()
 if FAILS:
     print(f"{len(FAILS)} FAILED: {FAILS}")
