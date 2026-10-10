@@ -71,6 +71,7 @@
 
   .label { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 18px 0 8px; }
   .label:first-child { margin-top: 0; }
+  .label > label { display: flex; align-items: center; min-height: 44px; margin: -14px 0; }   /* the whole line is a tap target */
   ol { padding: 0; margin: 0; list-style: none; counter-reset: n; }
   li.clip { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 8px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
   li.clip .who { flex: 1; min-width: 0; line-height: 1.3; }
@@ -141,6 +142,9 @@
   .steps li.done .dot::after { content: "✓"; }
   .bar { height: 8px; border-radius: 99px; background: var(--bg2); overflow: hidden; margin-top: 12px; }
   .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .4s; }
+  .bar.wait i { width: 30% !important; animation: barwait 1.8s ease-in-out infinite; }
+  @keyframes barwait { 0% { margin-left: 0; } 50% { margin-left: 70%; } 100% { margin-left: 0; } }
+  @media (prefers-reduced-motion: reduce) { .bar.wait i { animation: none; margin-left: 0; width: 8% !important; } }
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* results */
@@ -217,6 +221,7 @@
   #summary:empty { display: none; }
   .checkrow { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 8px 0; font-size: 16px; }
   .checkrow input { width: 24px; height: 24px; margin-top: 1px; accent-color: var(--accent); flex: none; }
+  .checkrow, .check { cursor: pointer; }
   #reviewNotes .notes { margin-top: 12px; }
   .card.heads { background: var(--warn-soft); border-color: transparent; }
   .card.heads h2 { color: var(--ink); }
@@ -280,7 +285,7 @@
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg>
     </div>
     <h1>Jami's Video Maker</h1>
-    <p class="sub">Drop in your clips. Get a finished vertical video back, ready for TikTok, Reels and Shorts.</p>
+    <p class="sub" id="subLine">Drop in your clips. Get a finished vertical video back, ready for TikTok, Reels and Shorts.</p>
     <div class="brand">Jami Gordon · Pinnacle Realty</div>
   </header>
 
@@ -304,7 +309,7 @@
       <input id="files" type="file" multiple accept="video/*,audio/*,.m4a" hidden>
     </label>
     <ul class="tips" id="tips">
-      <li>Phone clips are fine.</li><li>Any order: I sort them for you.</li><li id="tipLong">Long videos get split into parts.</li>
+      <li>Phone clips are fine.</li><li>Any order: I sort them for you.</li><li id="tipLong">Over a minute? I split it into parts.</li>
     </ul>
     <p class="tips hidden" id="exampleWrap" style="margin-top:6px"><button class="linkbtn" id="exampleBtn">See an example of a finished video</button></p>
 
@@ -326,9 +331,8 @@
       <p class="help-line hidden clips-only" id="lenLine" role="status"></p>
       <p class="help-line hidden" id="moveLine"></p>
       <div class="long-only" id="longBox">
-        <div class="label"><label for="shortsN">How many Shorts?</label></div>
+        <div class="label"><label for="shortsN">How many Shorts? (1 to 5)</label></div>
         <input id="shortsN" class="opt-field shorts-n" type="number" min="1" max="5" step="1" value="3" inputmode="numeric">
-        <p class="help-line">A number from 1 to 5. I pick the best moments, up to this many. Each one is under 60 seconds.</p>
         <p class="help-line" id="longTime" role="status"></p>
         <p class="help-line hidden" id="longVoiceNote">Your voice-over isn't used for Shorts from a long video, so I left it out.</p>
       </div>
@@ -342,7 +346,7 @@
       <input id="hints" class="opt-field" maxlength="400" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. Ellis Park Dr, Shellsburg">
       <p class="help-line">Optional. A few street or town names help me spell them right in the captions.</p>
 
-      <p class="help-line long-only">To write the titles, only the words you say are shared with an AI helper. Pictures from your video are never shared.</p>
+      <p class="help-line long-only" id="longAiNote">To find the moments and write the titles, the words you say (text only) are sent to an AI helper. Pictures from your video are never shared.</p>
       <label class="check top clips-only"><input type="checkbox" id="private"><span>Don't share any pictures from my clips<br><span class="muted">Normally a few small pictures from your clips go to an AI helper so it can match your clips to your words. Tick this to keep them private. Your clips then stay in the order you set.</span></span></label>
       <label class="check top"><input type="checkbox" id="denoise"><span>Remove background noise (wind, fans, traffic)</span></label>
       <p id="pickErr" class="err-box" role="alert"></p>
@@ -382,6 +386,7 @@
     </div>
     <div id="versionTag"></div>
     <p class="split-note hidden" id="splitNote"></p>
+    <p class="next-line hidden" id="ytJump" style="margin:0 4px 12px">Also ready: a title, a description with chapters and a captions file for your long video. <button class="linkbtn" id="ytJumpBtn" style="min-height:44px">Jump to it</button></p>
     <div class="opts hidden" id="partTabs" role="tablist" aria-label="Parts of your video" style="margin-bottom:12px"></div>
     <div id="players"></div>
     <button class="big secondary" id="fbOpen" style="margin:0 0 16px">Not quite right? Change something</button>
@@ -505,6 +510,13 @@
       <div id="ytBody"></div>
       <a class="big secondary" id="srtLink" href="#" download style="margin-top:12px">Download captions file (.srt)</a>
       <p class="muted" style="margin:8px 0 0">Upload this with your long video in YouTube Studio so it has captions. Your long video itself isn't changed.</p>
+      <div class="label" style="margin-top:18px">What to do next</div>
+      <ol class="how" style="flex-direction:column;margin:0">
+        <li>Upload your long video to YouTube yourself, as you usually do.</li>
+        <li>Paste the title and description from this card.</li>
+        <li>Add the captions file under Subtitles.</li>
+        <li>Post your Shorts. In each Short's details, pick your long video under Related video.</li>
+      </ol>
     </div>
 
     <div class="card" id="checkCard">
@@ -577,7 +589,7 @@ function thumbFor(file) {
     let settled = false;
     const end = r => { if (settled) return; settled = true; URL.revokeObjectURL(url); v.removeAttribute("src"); v.load(); resolve(r); };
     v.muted = true; v.playsInline = true; v.preload = "metadata";
-    v.onloadedmetadata = () => { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); };
+    v.onloadedmetadata = () => { const d = v.duration || 1; v.currentTime = Math.min(Math.max(0.5, d * 0.1), 60, d / 2); };
     v.onseeked = () => {
       try {
         const c = document.createElement("canvas"); c.width = 54; c.height = 96;
@@ -722,7 +734,9 @@ function setMode(long) {
   $("how1").innerHTML = longMode ? "Add your finished long video." : "Add your clips. Add your voice-over too if you recorded one.";
   $("how2").innerHTML = longMode ? "Tap <b>Make my Shorts</b>. A long video takes a few minutes." : "Tap <b>Make my video</b>. It takes a few minutes.";
   $("how3").innerHTML = longMode ? "Watch the Shorts, copy the titles and the YouTube post, save them to your phone." : "Watch it, copy the captions, save it to your phone.";
-  $("tipLong").textContent = longMode ? "One video, a few minutes or longer." : "Long videos get split into parts.";
+  $("tipLong").textContent = longMode ? "One video, a few minutes or longer." : "Over a minute? I split it into parts.";
+  $("subLine").textContent = longMode ? "Pick a finished long video. Get Shorts back, plus the YouTube post for it."
+    : "Drop in your clips. Get a finished vertical video back, ready for TikTok, Reels and Shorts.";
   $("go").textContent = longMode ? "Make my Shorts" : "Make my video";
   $("readyLine").textContent = longMode ? "Tap Make my Shorts when your long video is in." : "Tap Make my video when your clips are in order.";
   $("listLabel").textContent = longMode ? "Your long video" : "Clips, in play order";
@@ -750,7 +764,7 @@ function render() {
     const li = document.createElement("li");
     li.className = "clip";
     li.innerHTML = `<div class="cthumb" aria-hidden="true">${ICON.vid}</div>
-      <div class="who"><b>${longMode ? "Your long video" : "Clip " + (i + 1)}</b><div class="sub"><span class="fname">${esc(f.name)}</span><span class="dur"></span></div></div>
+      <div class="who"><b>${longMode ? esc(f.name) : "Clip " + (i + 1)}</b><div class="sub"><span class="fname">${longMode ? "Your long video" : esc(f.name)}</span><span class="dur"></span></div></div>
       <button class="icon-btn" aria-label="Move clip ${i + 1} up" ${i ? "" : "disabled"}>${ICON.up}</button>
       <button class="icon-btn" aria-label="Move clip ${i + 1} down" ${i < clips.length - 1 ? "" : "disabled"}>${ICON.down}</button>
       <button class="icon-btn" aria-label="Remove clip ${i + 1}">${ICON.x}</button>`;
@@ -905,7 +919,7 @@ $("resetYes").onclick = clearAll;
 // ---- time on the working screen ----
 let workStart = 0, workClock = null;
 function clock() {
-  const s = Math.floor((Date.now() - workStart) / 1000);
+  const s = Math.max(0, Math.floor((Date.now() - workStart) / 1000));
   $("elapsed").textContent = `Working for ${Math.floor(s / 60)}:${pad2(s % 60)}`;
 }
 function show(id) {
@@ -935,9 +949,11 @@ function useSteps(list) {
   $("steps").innerHTML = STEPS.map(([, t]) => `<li><span class="dot"></span>${t}</li>`).join("");
 }
 useSteps(STEPS_CLIPS);
-function setStep(idx, label, fraction) {
+function setStep(idx, label, fraction, idle) {
   idx = Math.max(0, Math.min(idx, STEPS.length - 1));
-  [...$("steps").children].forEach((li, i) => li.className = i < idx ? "done" : i === idx ? "active" : "");
+  // idle: nothing has started yet. The upload is done, no step is spinning, and the bar waits instead of sitting empty
+  [...$("steps").children].forEach((li, i) => li.className = idle ? (i === 0 ? "done" : "") : i < idx ? "done" : i === idx ? "active" : "");
+  $("barFill").parentNode.classList.toggle("wait", !!idle);
   $("step").textContent = (label || STEPS[idx][1]) + "…";
   const f = typeof fraction === "number" ? fraction : idx / STEPS.length;
   $("barFill").style.width = Math.round(Math.max(0, Math.min(1, f)) * 100) + "%";
@@ -1059,8 +1075,10 @@ async function poll(id, misses = 0) {
   if (r.status !== "done") {
     useSteps(r.long ? STEPS_LONG : STEPS_CLIPS);
     const L = r.long;
+    if (typeof r.working_seconds === "number") { workStart = Date.now() - r.working_seconds * 1000; clock(); }   // time since it really started, even after she comes back
     const ahead = r.ahead > 0
       ? `${r.ahead} other video${r.ahead > 1 ? "s are" : " is"} being made first. Yours starts as soon as ${r.ahead > 1 ? "they're" : "it's"} done.` : "";
+    const thenAbout = m => (ahead && m ? ` Then about ${m} minute${m > 1 ? "s" : ""} for yours. You can leave this page and come back.` : "");
     if (L) {   // Shorts from a long video: a long wait that must never look stuck
       const queued = r.status === "queued";
       const idx = Math.max(1, Math.min(L.stage || 1, STEPS.length - 1));
@@ -1069,8 +1087,10 @@ async function poll(id, misses = 0) {
       if (!queued && !L.stage) label = "Getting your video ready";
       else if (!queued && L.stage === 1 && L.heard && L.heard_of) label = `Listening to your whole video (${mmss(L.heard)} of ${mmss(L.heard_of)})`;
       else if (!queued && L.stage === 4 && L.short) label = `Making Short ${L.short} of ${L.of}`;
-      setStep(queued ? 1 : idx, label, queued ? 0 : L.progress);
-      $("waitNote").textContent = ahead || `About ${left} minute${left > 1 ? "s" : ""} to go. A long video takes a while. You can leave this page and come back.`;
+      const idle = queued || !L.stage;
+      setStep(queued ? 1 : idx, label, idle ? 0 : L.progress, idle);
+      $("waitNote").textContent = ahead ? ahead + thenAbout(L.estimate_minutes)
+        : `About ${left} minute${left > 1 ? "s" : ""} to go. A long video takes a while. You can leave this page and come back.`;
       $("safeLine").innerHTML = `<b>Safe to close this page.</b> Your Shorts will be in <a href="/videos">My videos</a>.`;
       document.title = "Making your Shorts… · " + TITLE;
     } else {
@@ -1078,7 +1098,7 @@ async function poll(id, misses = 0) {
       setStep(idx > 0 ? idx : 1, idx > 0 ? null : r.status === "queued" ? "Waiting for the last video to finish" : null);
       document.title = "Making your video… · " + TITLE;
       $("safeLine").innerHTML = `<b>Safe to close this page.</b> Your video will be in <a href="/videos">My videos</a>.`;
-      $("waitNote").textContent = ahead || `Usually about ${r.eta_minutes || 3} minutes (a rough guess).`;
+      $("waitNote").textContent = ahead ? ahead + thenAbout(r.eta_minutes) : `Usually about ${r.eta_minutes || 3} minutes (a rough guess).`;
     }
     $("safeLine").classList.remove("hidden");
     return setTimeout(() => poll(id), 2000);
@@ -1118,6 +1138,7 @@ function fail(msg, again) {
 
 // ---------- the result page ----------
 const PLATFORMS = [["youtube_shorts", "YouTube Shorts"], ["tiktok", "TikTok"], ["instagram_reels", "Instagram Reels"], ["facebook_reels", "Facebook Reels"]];
+const PLATFORM_LONG = ["youtube_long", "YouTube long video"];   // only for Shorts-from-a-long-video results (it has its own YouTube post)
 const FORMAT_NAMES = { house_tour: "House tour", recipe: "Recipe", tips: "Tips", market_update: "Market update", qa: "Question and answer" };
 const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -1283,6 +1304,7 @@ function finish(id, r) {
   // --- what I did, in plain words ---
   const chips = [`<span class="chip">Video is the right size for TikTok, Reels and Shorts</span>`];
   if (hl) chips.push(`<span class="chip">Cut ${parts.length} Short${parts.length > 1 ? "s" : ""} from your ${rep.original ? mmss(rep.original) + " " : ""}video</span>`);
+  if (hl && c && c.source && !/^auto/.test(c.source)) chips.push(`<span class="chip">Only the words you say went to the AI helper, never pictures</span>`);
   if (c && c.format_label && !hl) chips.push(`<span class="chip">Looks like a ${esc(c.format_label)} <button class="linkbtn chipbtn no-example" id="fmtChange">Not right?</button></span>`);
   if (rep.settings && rep.settings.privacy === "private") chips.push(`<span class="chip">Your pictures were not shared</span>`);
   if (rep.mode === "own_audio") chips.push(`<span class="chip">Used the sound from your clips</span>`);
@@ -1409,7 +1431,7 @@ async function drawPosting(id, r) {
   let state = { posted: [] };
   try { const x = await fetch(`/api/jobs/${id}/posting`); if (x.ok) state = await x.json(); } catch (_) {}
   const say = () => {
-    const names = (state.posted || []).map(p => (PLATFORMS.find(a => a[0] === p.platform) || [0, p.platform || "somewhere"])[1]);
+    const names = (state.posted || []).map(p => ([...PLATFORMS, PLATFORM_LONG].find(a => a[0] === p.platform) || [0, p.platform || "somewhere"])[1]);
     $("postMsg").innerHTML = names.length ? `Marked as posted on ${esc(names.join(", "))}. <button class="linkbtn" id="postUndo" style="min-height:44px">Not posted yet</button>` : "";
     box.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-pressed", String((state.posted || []).some(p => p.platform === b.dataset.k))));
     const u = $("postUndo");
@@ -1418,7 +1440,8 @@ async function drawPosting(id, r) {
       say();
     };
   };
-  PLATFORMS.forEach(([k, name]) => {
+  const long = r.report && r.report.mode === "highlights" && r.report.longform;
+  (long ? [PLATFORM_LONG, ...PLATFORMS] : PLATFORMS).forEach(([k, name]) => {
     const b = el("button", "tab"); b.textContent = name; b.dataset.k = k;
     b.onclick = async () => {
       try {
@@ -1491,7 +1514,7 @@ function descriptionField(text) {
 }
 async function drawLong(id, rep, r) {
   const card = $("ytCard"), box = $("ytBody");
-  card.classList.add("hidden"); box.innerHTML = "";
+  card.classList.add("hidden"); box.innerHTML = ""; $("ytJump").classList.add("hidden");
   if (!rep.longform || r.example) return;
   let kit = null;
   try { const x = await fetch(`/api/jobs/${id}/longform`); if (x.ok) kit = await x.json(); } catch (_) {}
@@ -1511,6 +1534,8 @@ async function drawLong(id, rep, r) {
   $("srtLink").href = `/api/jobs/${id}/long.srt`;
   $("srtLink").onclick = () => logEvent("download");
   card.classList.remove("hidden");
+  $("ytJump").classList.remove("hidden");
+  $("ytJumpBtn").onclick = () => card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ---- panels that only appear when there is something to look at ----

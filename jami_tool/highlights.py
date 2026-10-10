@@ -24,7 +24,8 @@ AIM_LO, AIM_HI = 30.0, 50.0        # the length it aims for
 MIN_GAP = 5.0                      # seconds between two chosen moments
 PAD = 0.2                          # seconds of picture and sound kept around the words, at each end
 MIN_LONG = 75.0                    # seconds: a video must be longer than this for long video mode
-GOOD = 3.5                         # a plain-scored moment must reach this to be used (never pad with weak ones)
+GOOD = 3.5                         # a plain-scored moment should reach this to be used (never pad with weak ones)
+GOOD_SLACK = 0.5                   # ...but one this close under it still counts (a ranking margin, not a cliff)
 HOOK_WORDS = 8
 
 last_cost = 0.0                    # dollars spent by the last pick_moments() call
@@ -105,6 +106,10 @@ _WEAK_START = {"and", "but", "because", "which", "then", "or", "also", "plus", "
 _REF_START = {"that", "that's", "this", "it", "it's", "they", "those", "these", "he", "she", "there", "them"}
 _DANGLING = {"and", "but", "so", "because", "the", "a", "an", "to", "of", "in", "on", "at", "with", "for", "or", "that", "which",
              "is", "are", "was", "i", "we", "you", "my", "our", "your", "like", "then", "if", "when", "as", "by"}
+_BACKREF = re.compile(r"\b(?:too|also|as well|again|as i (?:said|mentioned|was saying)|like i (?:said|mentioned)|"
+                      r"as (?:we|you) (?:said|saw|talked)|i said)\b", re.I)   # leans on something said earlier
+_CONCLUDE = re.compile(r"\b(?:that'?s why|which is why|the (?:point|bottom line|takeaway|lesson|key) is|bottom line|in the end|"
+                       r"at the end of the day|that means|so (?:always|make sure|be sure|remember|you)|so if you)\b", re.I)
 _SIGN_OFF = re.compile(r"\b(?:thanks for (?:watching|listening)|see you (?:next|in the)|until next time|bye|take care|"
                        r"don'?t forget to (?:like|subscribe)|subscribe)\b", re.I)
 LONG_GAP, PAUSE_GAP = 1.5, 0.7
@@ -132,6 +137,14 @@ class _Features:
             g = w[i + 1]["start"] - w[i]["end"]
             self.longgap.append(self.longgap[-1] + (1 if g >= LONG_GAP else 0))
             self.pausetime.append(self.pausetime[-1] + (g if g >= PAUSE_GAP else 0.0))
+
+
+def _starts_thought(doc, a):
+    """Does sentence a begin where a thought begins (the word before it ends on . ? !)? Always true for the first sentence, and
+    when Whisper wrote no full stops (then there is nothing to go on)."""
+    if a <= 0 or not doc.punctuated:
+        return True
+    return doc.words[doc.sents[a][0] - 1]["word"].endswith((".", "?", "!"))
 
 
 def _greeting(text):
@@ -176,6 +189,12 @@ def _score(doc, ft, a, b):
         s -= 3.0                                                            # a hello is not a Short
     if _SIGN_OFF.search(last) or _SIGN_OFF.search(first):
         s -= 3.0
+    if _BACKREF.search(first):
+        s -= 1.2                                                            # "...so keep that in mind too": needs what came before
+    if _CONCLUDE.search(last) and not ft.q[b - 1]:
+        s += 0.8                                                            # ends on its point, not mid-story
+    if not _starts_thought(doc, a):
+        s -= 2.5                                                            # begins in the middle of a sentence
     ftoks = _toks(first)
     if ftoks:
         if ftoks[0] in _WEAK_START:
@@ -222,8 +241,7 @@ def _candidates(doc):
     return out
 
 
-_HOOK_TAIL = local_copy.DANGLING | {"within", "from", "by", "as", "if", "when", "about", "because", "who", "which", "than",
-                                    "also", "they", "we", "i", "he", "she", "it", "you", "there", "his", "her", "their", "our", "my", "your", "its", "are", "up", "out", "into", "over", "after", "before", "while", "where", "what", "how"}
+_HOOK_TAIL = local_copy.HOOK_TAIL          # one list for every place a line is cut to a few words
 
 
 def cut_words(sentence, most):
@@ -371,9 +389,18 @@ def _fit(doc, a, b, taken):
             if not grown:
                 return None
             continue
+        if not _starts_thought(doc, a):                    # begins mid-sentence: start at the nearest real sentence start
+            for na in (a - 1, a + 1, a - 2, a + 2, a - 3):
+                if (0 <= na < b and _starts_thought(doc, na) and MIN_LEN <= doc.dur(na, b) <= MAX_LEN
+                        and not _conflict(doc.st[na], doc.en[b - 1], taken)):
+                    a = na
+                    break
+            else:
+                return None
         if doc.punctuated and not _ends_thought(doc, b):   # stops mid-thought: end one sentence earlier or later if that fixes it
             for nb in (b - 1, b + 1):
-                if a < nb <= len(doc) and MIN_LEN <= doc.dur(a, nb) <= MAX_LEN and _ends_thought(doc, nb)                         and not _conflict(doc.st[a], doc.en[nb - 1], taken):
+                if (a < nb <= len(doc) and MIN_LEN <= doc.dur(a, nb) <= MAX_LEN and _ends_thought(doc, nb)
+                        and not _conflict(doc.st[a], doc.en[nb - 1], taken)):
                     b = nb
                     break
         return a, b
@@ -416,6 +443,8 @@ def validate(raw, doc, want, taken=()):
         if fit is None:
             continue
         a, b = fit
+        if _greeting(doc.text[a]) or _SIGN_OFF.search(doc.text[a]) or _SIGN_OFF.search(doc.text[b - 1]):
+            continue                                    # a hello or a goodbye is not a Short, whatever the model said
         hook = _hook_ok(item.get("hook"), doc, a, b) or _hook_from(doc, a, b)
         why = " ".join(str(item.get("why") or "").split())
         if len(why) > 200:
@@ -492,7 +521,7 @@ def pick_moments(words, total, n, key=None):
             print(f"  moment picking: Claude not used ({type(e).__name__})")
     moments = [_moment(doc, a, b, hook, why, "ai") for a, b, hook, why in chosen]
     if len(moments) < n:
-        extra = fallback_moments(doc, n - len(moments), GOOD, spans)
+        extra = fallback_moments(doc, n - len(moments), GOOD - GOOD_SLACK, spans)
         moments += [m for _, m in extra]
     moments.sort(key=lambda m: m["start"])
     return moments[:n]
@@ -536,9 +565,73 @@ def cut_window(src, start, end, out, prev_end=None, next_start=None, duration=No
 
 
 # ---------------------------------------------------------------- the job
+def clean_leftovers(job_id, out_dir=None, whole_job=False):
+    """Remove what a killed or timed-out long-video run leaves behind: the little per-Short job folders (<job>-h1 ...) and their
+    .source files next to the job and, with whole_job, the job's own scratch (highlights/, clip_audio.wav)."""
+    out_dir = Path(out_dir or OUT_DIR)
+    mine = re.compile(rf"^{re.escape(str(job_id))}-h\d+(?:\..*)?$")
+    try:
+        names = list(out_dir.iterdir())
+    except OSError:
+        return
+    for f in names:
+        if not mine.match(f.name):
+            continue
+        try:
+            if f.is_dir() and not f.is_symlink():
+                shutil.rmtree(f, ignore_errors=True)
+            elif f.is_file():
+                f.unlink()
+        except OSError:
+            pass
+    if whole_job:
+        shutil.rmtree(out_dir / str(job_id) / "highlights", ignore_errors=True)
+        (out_dir / str(job_id) / "clip_audio.wav").unlink(missing_ok=True)
+
+
+def _first_title_dedupe(titles, hook):
+    out, seen = [], set()
+    for t in titles:
+        k = re.sub(r"\W+", " ", str(t).lower()).strip()
+        if t and k not in seen:
+            seen.add(k)
+            out.append(t)
+    return out
+
+
+def use_moment_hook(copy, hook):
+    """Make a Short's copy open with the same line the moment list shows: the opening line the picker chose, not a cut of
+    the Short's text. Titles are made different from each other. Works on a copy dict from copy.json, in place."""
+    if not isinstance(copy, dict) or not hook:
+        return copy
+    old = str(copy.get("hook") or "").strip()
+    if old and old != hook:
+        stem = old.rstrip(".?! ")
+        caps = copy.get("captions")
+        if isinstance(caps, dict):
+            for k, v in caps.items():
+                if isinstance(v, str) and stem and v.startswith(stem):
+                    caps[k] = hook.rstrip(".") + v[len(stem):]
+    copy["hook"] = hook
+    titles = [str(t) for t in copy.get("titles") or []]
+    uniq = _first_title_dedupe(titles, hook)
+    if len(uniq) < len(titles):
+        more = [local_copy.title_case(hook), hook]
+        for sent in re.split(r"(?<=[.!?])\s+", str(copy.get("description") or "")):   # else her next sentences, shortened
+            if len(sent.split()) >= 3:
+                more.append(local_copy.title_case(local_copy.shorten(sent, 9)))
+        for cand in more:
+            if len(uniq) < len(titles) and cand and cand.lower() not in {u.lower() for u in uniq}:
+                uniq.append(cand)
+        while len(uniq) < len(titles):
+            uniq.append(uniq[-1] if uniq else hook)
+        copy["titles"] = uniq[:len(titles)]
+    return copy
+
+
 def _tidy_warning(w, k):
     """A child job's warning, worded for the Short it came from (the child's clip is just 'Clip 1')."""
-    msg = re.sub(rf"Clip 1 \(Short {k}\)|Clip 1\b", f"Short {k}", w.get("message", ""))
+    msg = re.sub(r"Clip 1(?: \(Short \d+\))?", f"Short {k}", w.get("message", ""))
     msg = msg.replace("your clips", "this part of your video")
     if not msg.startswith(f"Short {k}"):
         msg = f"Short {k}: {msg}"
@@ -581,11 +674,14 @@ def run(folder, clip, job_id, n, settings_overrides=None, reuse=None, no_music=F
     clip = Path(clip)
     total, _ = pipeline.assemble.check_clip(clip)
 
+    quiet = ("I couldn't hear you talking in this video, so there is nothing to make Shorts from. "
+             "Please check that the sound was on when you recorded it.")
+    clean_leftovers(job_id)                              # anything an earlier, interrupted run of this job left behind
+    if not ff.has_stream(ff.probe(clip), "audio"):       # no sound track at all: say so in plain words, not an ffmpeg error
+        raise JamiError(quiet)
     print("1/6 Listening to your whole video (this takes a few minutes for a long one)...")
     audio = job / "clip_audio.wav"
     ff.run(["-i", clip, "-vn", "-ac", "1", "-ar", "16000", audio], file=clip, what="Getting the sound from your video")
-    quiet = ("I couldn't hear you talking in this video, so there is nothing to make Shorts from. "
-             "Please check that the sound was on when you recorded it.")
     try:
         raw = transcribe.transcribe(audio, job, reuse, progress=True, carry_text=False)
     except NoSpeechError:
@@ -655,6 +751,8 @@ def run(folder, clip, job_id, n, settings_overrides=None, reuse=None, no_music=F
             if (cdir / "captions.ass").exists():
                 shutil.move(str(cdir / "captions.ass"), str(job / f"captions_part{k}.ass"))
             copy = json.loads((cdir / "copy.json").read_text(encoding="utf-8")) if (cdir / "copy.json").exists() else None
+            if copy:
+                use_moment_hook(copy, m["hook"])
             prompt = (cdir / "ai_prompt.txt").read_text(encoding="utf-8") if (cdir / "ai_prompt.txt").exists() else None
             results.append({"i": k, "m": m, "report": rep, "copy": copy, "ai_prompt": prompt})
         except (Exception, SystemExit) as e:

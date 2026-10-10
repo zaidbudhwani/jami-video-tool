@@ -175,7 +175,7 @@ let all = [], admin = false, me = "", showOlder = false, week = null;
 const posting = {};          // job id -> {status, posted:[{platform,date}]}
 const openForm = {};         // job id -> true while its 'Mark posted' form is open
 const PLATFORMS = [["youtube_shorts", "YouTube Shorts"], ["tiktok", "TikTok"], ["instagram_reels", "Instagram Reels"], ["facebook_reels", "Facebook Reels"]];
-const platName = p => (PLATFORMS.find(x => x[0] === p) || [0, p ? String(p).replace(/_/g, " ") : ""])[1];
+const platName = p => (p === "youtube_long" ? [0, "YouTube long video"] : PLATFORMS.find(x => x[0] === p) || [0, p ? String(p).replace(/_/g, " ") : ""])[1];
 const DAYS = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
 const DAYKEYS = Object.keys(DAYS);
 

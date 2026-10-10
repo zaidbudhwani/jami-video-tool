@@ -54,6 +54,30 @@ venv\Scripts\python check_setup.py --api    # also tests the Claude key with one
 - Do **not** zip the project folder to hand it over: it would include `.env`, `users.json`, `secret.key` and `zaid-login.txt`.
   Use `git archive --format=zip -o jami-tool.zip HEAD` instead (it only includes what is committed).
 
+## Long video mode (Shorts from a long video)
+Jami's email of 2 Oct 2026 asked for YouTube first (long video and Shorts), the same vertical clips reused on TikTok and Reels with a
+caption for each, and her Facebook CRM auto-posts kept out of the tool. So the upload page has a choice: **A video from my clips** or
+**Shorts from a long video**.
+
+- **She does:** picks Shorts from a long video, adds one finished long video (over 75 seconds), picks how many Shorts (1 to 5, starts at 3),
+  taps **Make my Shorts**. She can leave the page; the result is under **My videos**.
+- **She gets:** the Shorts (25 to 58 s each, captions burned in, face-centred crop, three titles and a caption per platform) and a YouTube
+  post for the long video: title ideas, description with chapters, tags and a captions file (`long.srt`). The long video itself is never
+  changed. All of it is in the Post pack zip. She posts everything herself.
+- **How long:** seconds = 0.22 x the video's length + 60 per Short + 20 (the formula in `web/app.py`, measured on this laptop). About 3 minutes
+  for the 150-second sample with 2 Shorts, 6 for a 10-minute video with 3 Shorts, 10 for a 30-minute video with 3 Shorts. Longer videos were
+  not timed separately. One video at a time (the render lock). A run is stopped after 2 hours; the site refuses over 4 hours.
+- **Cost:** only transcript text goes to Claude: the picks and the long video's post add a few cents on top of about 2 cents per Short.
+  With no key it all still works with plain, no-AI picks and a plain post (`source: "fallback"` in `longform.json`).
+- **Footage hold (9 Oct 2026):** until Jami approves, none of her footage or words goes to an AI service. Her real files are built with a blank
+  `ANTHROPIC_API_KEY`. **Do not put the key back in `.env` for her real videos until she has said yes.**
+- **If it fails:** the log is `out\<job id>.log`; a Short that fails is left out with a plain note, and the page says how many were made.
+  Leftover little folders from a killed run (`<job id>-h1`...) are cleaned up when the video is deleted or made again.
+- **Files and routes:** `report.json` (`mode: "highlights"`, `highlights`, `longform`), `copy.json` (`parts`, one per Short), `longform.json`,
+  `long.srt`; `GET /api/jobs/{id}/longform` and `/long.srt`. Shapes are in README.md ("Long video mode").
+- **Tests:** `venv\Scripts\python tests\test_highlights.py`, `tests\test_longform.py`, `tests\test_longvideo_web.py`, and the browser part
+  `E2E_ONLY=longvideo` (with `E2E_PORT=<port>`) of `tests\e2e_site.py`.
+
 ## What the AI costs
 About 2 to 10 cents per video (titles and captions about 2 cents; matching clips to her words about 8 cents on a long tour, twice that if she turns on "Double-check the clip matching"). Remakes reuse
 earlier results for free. Speech-to-text runs on the computer, free. A video takes about 2 to 4 minutes (talking videos longer).
@@ -115,11 +139,14 @@ earlier results for free. Speech-to-text runs on the computer, free. A video tak
 | Admin health and failures | `/api/admin/health`, `/api/admin/failures`, Team page | Disk, key present, last video, keep-awake, failed videos with detail. |
 | Disclosure and Fair Housing checks | `writer.py` (code, not left to the AI) | Disclosure is added once at the end of each caption only when `prompts/disclosure.txt` is filled in. |
 | Phone-app files | `web/manifest.webmanifest`, `web/sw.js`, `web/assets/` | Add to Home Screen. |
+| Long video mode (Shorts from a long video) | `jami_tool/highlights.py`, `jami_tool/longform.py`, `pipeline.long_video`, setting `highlights`, `GET /api/jobs/{id}/longform`, `/long.srt` | One long talking video in; up to 5 Shorts and a YouTube post (title ideas, description with chapters, tags, `long.srt`) out. See the section above. |
 | Restart loops, backups, checks | `Start Website.bat`, `Schedule Backup.bat`, `check_setup.py` | See the tables above. |
 
 Settings keys are explained in README.md ("Settings reference"), `report.json` and `copy.json` fields and the endpoint list too.
 
 ## What was tested and what was not
+
+Long video mode: the three unit test scripts above, the browser part `longvideo`, and real runs on the 150-second Home Value sample with the key blank. **Not tested:** Claude's picks and the Claude YouTube post on her real videos (her footage and words may not go to an AI service until she approves; the Claude path was only tried with fake clients and invented text), her actual old videos, a real phone uploading a long video, and videos over about 30 minutes.
 
 Tested: all unit test scripts (`tests/test_*.py`, see README.md "Tests") and the browser parts in a phone-sized Chromium; real videos from the recipe, tour and talking-tips samples; chunked upload with a browser-recorded voice-over (Chrome's fake microphone); the post pack; delete; password change.
 

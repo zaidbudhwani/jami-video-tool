@@ -24,7 +24,8 @@ phone or on a computer other than Zaid's, so the plan is: show what is solid, sa
 6. **Change something (1 min).** **Not quite right?** make the captions a little bigger, or fix a word, and **Remake video**. It is quicker because it reuses the transcript.
 7. **Post pack and posting record (1 min).** Download the **Post pack** (video, captions file, cover, text). Show **My videos** and **Posted it?**: "her own record against her goal of 3 to 5 a week."
 8. **Long talking video (30 s, from the backup).** Play one of the "Home value" parts: "a 150-second talking video is split into three Shorts at natural pauses."
-9. **Close.** "What is left is real-world testing and a few decisions" (see below), and ask for those decisions.
+9. **Shorts from a long video (30 s, from a saved result, not live).** Open a finished Shorts video: "one long talking video in, a few Shorts out, and the YouTube post for the long video: titles, description with chapters, captions file." Say it comes from Jami's email: YouTube first, the same clips reused on TikTok and Reels. Do not run it live: it takes about 3 minutes even for the 150-second sample, and a real 10-minute video about 6.
+10. **Close.** "What is left is real-world testing and a few decisions" (see below), and ask for those decisions.
 
 ## What to say
 
@@ -39,7 +40,9 @@ phone or on a computer other than Zaid's, so the plan is: show what is solid, sa
 - Posting for her, scheduling posts, or logging in to TikTok, YouTube, Instagram or Facebook. The tool never does and has no posting connection.
 - That it works perfectly on her iPhone (recording a voice-over in the browser, Save to my phone and Add to Home Screen have not been tried on a real iPhone), or that a 150 MB upload from a phone on cellular works through the link (not yet tried).
 - That it is always on or has a permanent address (it lives on this laptop; the free link changes every restart).
-- Videos longer than 60 seconds (3 minutes is a decision, not a feature yet).
+- Videos longer than 60 seconds (3 minutes is a decision, not a feature yet). The Shorts from a long video are each under 60 seconds.
+- That the AI's choice of moments or its YouTube post has been tried on her own videos. It has not: until she approves, none of her footage or words goes to an AI service, so her real videos use the plain, no-AI picks. A real phone uploading a long video, and videos over about 30 minutes, are also untried.
+- Facebook CRM auto-posts (listings and market updates). She asked to keep those separate; the tool does not touch them.
 - That clip matching is always right (it is judged by an AI and varies a little between runs; the page flags what looks wrong).
 - That the disclosure or brokerage line is settled (it is switched off until Pinnacle's compliance gives the wording).
 - Support after the class (not decided).

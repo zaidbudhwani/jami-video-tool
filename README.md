@@ -4,6 +4,10 @@ BUS 475 project. Turns Jami Gordon's raw phone clips and voice-overs into finish
 
 Group: Zaid, Joshua, Braylon
 
+Latest feature: **Long video mode** (Shorts from one long YouTube-style video, plus a YouTube post for the long video itself). Jami's email of
+2 Oct 2026 drove it: YouTube first (long video and Shorts), the same vertical clips reused on TikTok, Reels and Facebook with a different
+caption for each, and her Facebook CRM auto-posts kept out of this tool. See "Long video mode" below.
+
 ---
 
 ## Before you start Claude Code
@@ -185,12 +189,125 @@ account plus a domain (a "named tunnel").
 Upload clips without an audio file and the tool uses the clips' own sound: it transcribes
 what she says, cuts the pauses out of picture and sound together, and adds captions.
 Square or landscape clips are shown whole with black above and below so her face isn't cropped.
-Anything over 60 seconds is split into Part 1, Part 2... at natural pauses. Every file is
+Anything over 60 seconds is split into Part 1, Part 2... at natural pauses (for a long video she wants cut into Shorts instead, see "Long video mode"). Every file is
 vertical 1080x1920 and under 60s, so the same file posts to TikTok, Instagram Reels and YouTube Shorts.
 
 Also in talking mode: if she says a line twice in a row the earlier take is cut and the last one kept (`cut_retakes`; the page lists each cut so she can ask for both takes back). A greeting before the real first line ("Hi everybody, it's Jami") is noticed and offered as **Start at the hook** but only cut when she asks (`start_at_hook`). If a "talking" upload has almost no speech (she forgot the voice-over), the page says so in plain words instead of making an empty video.
 
-## Removing background noise (optional, off by default)
+## Long video mode: Shorts from a long video (YouTube first)
+
+**Why it exists.** Jami's email of 2 Oct 2026: YouTube is her home base, with longer videos where people get the full picture of her and her
+life in Iowa, and she has old content that could be revived. From those she wants short vertical clips for TikTok, Instagram Reels and
+Facebook Reels, with a different caption for each platform. Facebook also gets her CRM auto-posts for listings and market updates, and she
+wants those kept separate from this tool, so **the CRM posts are out of scope and stay out**. Hence "YouTube first (long video and Shorts),
+with the same vertical clips reusable on the other platforms".
+
+**What she does.** On the upload page she picks **Shorts from a long video** (instead of **A video from my clips**), adds ONE finished long
+video (more than 75 seconds; she is told how long it will take), chooses **How many Shorts?** (1 to 5, the box starts at 3) and taps
+**Make my Shorts**. No voice-over is used. Her long video is not re-rendered or changed: she uploads her own file to YouTube herself.
+
+**What she gets.**
+1. Up to N vertical Shorts (1080x1920, each 25 to 58 seconds, `final_part1.mp4`...), cut from the best self-contained moments of what she
+   says: whole sentences only, never overlapping, at least 5 seconds apart. Each Short has plain captions burned in, a face-centred crop
+   (or the whole frame with bars, as in talking mode), three titles and a caption for YouTube Shorts, TikTok, Instagram Reels and
+   Facebook Reels. Each Short is made by the ordinary talking-video pipeline (pauses and fillers cut, retakes kept as the last take).
+   The page labels them "Short 1", "Short 2"... and says where in the long video each came from.
+2. **A YouTube post for the long video itself:** three title ideas (70 characters or fewer), a description with chapter lines
+   (`0:00 Intro`...) and her closing line, tags, and a captions file for the whole video (`long.srt`). Chapters follow YouTube's
+   rules (first at 0:00, at least three, each at least 10 seconds); if a list can't follow them it is left out rather than sent broken.
+3. All of it comes in the **Post pack** zip too: the Shorts, a captions file and cover and text for each, `youtube-long-video.txt`
+   (titles, description, tags) and `long.srt`.
+Nothing posts anywhere. She uploads the long video, the captions file and the Shorts herself, and in each Short's details picks the long
+video under "Related video".
+
+**How long it takes.** The website's estimate (`web/app.py`, measured on this laptop) is: seconds = 0.22 x the video's length + 60 per Short
++ 20. That is about 3 minutes for the 150-second Home Value sample with 2 Shorts, about 6 minutes for a 10-minute video with 3 Shorts and
+about 10 minutes for a 30-minute video with 3 Shorts (12 with 5). Only short test files were timed end to end; the longer
+figures come from the formula, not from separate timings. The page shows which stage it
+is in, how much has been listened to and about how many minutes are left, and keeps working if she leaves the page. A render is stopped
+after 2 hours (`RENDER_TIMEOUT_LONG`); the site refuses a video over 4 hours.
+
+**Command line.** `venv\Scripts\python -m jami_tool.pipeline <folder with ONE long video> --highlights 3 --job-id mylong-1` (add
+`--no-writer` for no AI at all). With a voice-over, more than one clip, or a video of 75 seconds or less it makes the ordinary video
+instead and says so in `warnings`. The website setting is `highlights` (below).
+
+**How it works** (`jami_tool/highlights.py`, `jami_tool/longform.py`, `pipeline.long_video`; progress lines `1/6` to `6/6`):
+1. the whole long video is transcribed once, locally (faster-whisper), nothing is sent anywhere;
+2. `highlights.pick_moments` chooses the moments. With a Claude key, Claude reads the numbered sentences and proposes moments; each pick is
+   checked in code (whole sentences, 25 to 58 s, not overlapping, hook inside the stretch). Without a key, or when Claude fails or
+   returns too few, a plain scoring of the sentences fills in (`source: "fallback"` in the pick; a pick from Claude is `"ai"`);
+3. each moment is cut to its own small file and sent through the normal talking-video pipeline as a child job (`<job>-h1`...), reusing the
+   words already heard. The child folders are removed afterwards; a Short that fails is left out with a warning and the others are kept;
+4. `longform.build_kit` writes the YouTube post from the transcript. Claude's answer is checked (no hype words, no home status such as for
+   sale or sold, no link, email or @name she does not have, no invented place or number, Fair Housing words for property talk, titles
+   within 70 characters) and retried once; if it still breaks a rule, or there is no key, the plain kit is built from her own sentences
+   (`source: "fallback"`). `long.srt` is written the same way the burned-in captions are made.
+
+**Limits.** One long video at a time per upload (the render lock means a second job waits its turn). 1 to 5 Shorts. Fewer Shorts than asked
+when the video has fewer good moments (a plain note says so); if nothing stands out, one Short is made from the best stretch found. A video
+with no speech stops with a plain message. Only transcript text goes to Claude in this mode: never a picture, a video piece, a sound
+clip or a file name (each child job is named "Short 1", "Short 2"...), and `match_clips` does not apply to talking mode. Every AI step has
+a no-AI fallback and a warning never stops a Short.
+
+**Hold on outside AI (Zaid, 9 Oct 2026).** None of Jami's footage or words may be sent to any outside AI service until she approves.
+So every run on her real files here is built with `ANTHROPIC_API_KEY=` (blank) and no writer: the picks and the YouTube post on her
+videos are the plain, no-AI ones. Once she says yes, a key in `.env` switches the Claude path on with no code change.
+
+### Settings key, files and routes for long video mode
+
+Setting `highlights` (`jami_tool/settings.py`, `clamp_highlights`): `0` = off (the default), `1` to `5` = how many Shorts to cut from ONE
+long talking video. Anything that is not a plain whole number (text, `null`, `true`) means off. Per-video only: it is not remembered in
+`prefs.json`. On the website it is the `highlights` field of `POST /api/uploads` or `POST /api/jobs` (1 to 5, else a plain 400); on a
+finished Shorts video "Not quite right?" offers **How many Shorts?** and Remake uses the saved transcript.
+
+`report.json` (`mode: "highlights"`) adds, to the usual fields: `parts` (`[{file, length, size_mb, text, start_at, end_at, hook, why}]`,
+`start_at` and `end_at` in seconds of the long video), `highlights` (`[{start_at, end_at, hook, why, source}]`, `source` `ai` or
+`fallback`), `original` (the long video's length in seconds), `longform` (`{file: "longform.json", srt: "long.srt"}`), `framing`
+and `retakes` (with the Short each belongs to), and `warnings` of kind `highlights` (fewer Shorts than asked, no standout moment, a
+moment that could not be made).
+
+`copy.json` is the ordinary shape, with the first Short's copy on top and `parts` = one entry per Short:
+`[{label: "Short 1", part, of, file, titles, hook, description, cta, captions}]`. `ai_cost_usd` adds the Short copy and the picks and the
+YouTube post. Each Short's `hook` (and the start of its captions) is the opening line the picker chose for that moment.
+
+`longform.json`: `{titles: [3 strings], description, chapters: [{at, label}], tags, source: "ai" | "fallback", ai_cost_usd}`; `at` is
+seconds from the start of the long video; the description already holds the chapter lines and her closing line (and her disclosure line
+only if `prompts/disclosure.txt` is filled in). `long.srt` is the whole video's captions.
+
+Other files: `transcript.txt` and `words.json` (the whole long video), `final_part1.mp4`... and `captions_part1.ass`... per Short.
+
+Routes (owner or admin; plain 404 in her words when the video has no long-video post):
+
+| Method and path | What it does |
+|---|---|
+| GET `/api/jobs/{job}/longform` | The contents of `longform.json`. |
+| GET `/api/jobs/{job}/long.srt` | The captions file, downloaded as `<first title>-captions.srt`. |
+| GET `/api/jobs/{job}/postpack` | The zip; for a Shorts video it also holds `youtube-long-video.txt` and `long.srt`. |
+
+`GET /api/jobs/{job}` also returns a `long` block while a Shorts video is made (stage, how much was heard, which Short, `progress`,
+`minutes_left`, `estimate_minutes`), and `GET /api/videos` rows carry `shorts`.
+
+### Tests for long video mode
+
+Unit tests (plain scripts, no Claude call, no video made; AI paths use fake clients): `venv\Scripts\python tests\test_highlights.py`
+(picking, cutting, the job with a fake pipeline, settings), `tests\test_longform.py` (chapters, the plain kit, the Claude path with a
+fake client, the captions file, the post pack), `tests\test_longvideo_web.py` (the upload checks and 400s, the estimate, the progress
+lines, a finished Shorts job through the status route, a restart in the middle). Last run 10 Oct 2026: all three exit 0, no FAIL lines.
+Browser part: `set E2E_PORT=8181` and `set E2E_ONLY=longvideo` then `venv\Scripts\python tests\e2e_site.py` runs
+`tests/e2e_part_longvideo.py` in a phone-sized Chromium: the upload choice and its refusals, the result page of a finished Shorts job,
+and one real run of the 150-second Home Value sample through the site, 2 Shorts, with the key blank. Real engine runs on the same
+sample were also made from the command line with the key blank.
+
+**What is NOT tested, said plainly:**
+- **Claude's picks and the Claude YouTube post have not been run on her real videos.** Her footage and words may not go to an AI service
+  until she approves, so the real-file runs used the plain picks and plain kit. The Claude path was tested with fake clients and with
+  synthetic text that is not hers.
+- Her actual old YouTube videos at all: the real quality of the picks and chapters on them is unknown.
+- A real phone uploading a long video (the upload is chunked and resumes, but a 30-minute phone video through the tunnel was not tried).
+- Videos over about 30 minutes (the site accepts up to 4 hours; nothing past a 7-minute test file was made).
+- Posting: nothing posts, so nothing about YouTube Studio itself was tested.
+
+
 
 Tick "Remove background noise (wind, fans, traffic)" before **Make my video**, or use the
 "Remove background noise" button under a finished video (setting `denoise`). It works for
@@ -248,7 +365,7 @@ the whole plan instead of one frame's score is what keeps the result the same be
 `match_twice` (off by default; "Double-check the clip matching" on the website) has Claude score the
 clips twice at the same time and averages the two. It doubles the matching cost (about 8 cents more on
 a long tour) and is only worth it if a video keeps coming out differently between remakes.
-NOTE: this sends still frames of her footage to Anthropic (the original brief said transcript only).
+NOTE: this sends still frames of her footage to Anthropic (the original brief said transcript only). **Since 9 Oct 2026 nothing of hers may go to an outside AI until Jami herself approves**; runs on her real files use a blank key (see "Long video mode").
 Zaid decided on 2 Oct 2026 to have it on by default. Filenames are never sent.
 
 Disclosure: optional since Jami's 2 Oct 2026 email ("mostly on print material"). Fill in
@@ -324,12 +441,13 @@ Order of precedence: built-in defaults, then her remembered `prefs.json` (look-a
 | `start_at_hook` | false | Talking mode: drop a greeting before the real first line when asked to. The greeting is always detected and reported as `opening`; it is only cut when this is true. |
 | `stabilize` | true | Shaky clip: use a steadier part of the same clip. |
 | `framing` | "auto" | `auto` (face-centred crop, else bars), `fill`, `fit`. |
+| `highlights` | 0 (0 to 5) | Long video mode: 0 = off; 1 to 5 = cut that many Shorts from ONE long talking video (over 75 seconds) and write the YouTube post for it. Per video, never remembered. See "Long video mode". |
 | `denoise` | false | Remove background noise (needs `assets/tools/deep-filter*.exe`). |
 | `music_on`, `music_db` | true, -22 (-32 to -14) | Music bed and its level. |
 
 "Use these settings for all my future videos" saves only the look-and-feel keys (`REMEMBER_KEYS`: captions, size, height, pauses,
 fillers, dead start, stabilize, framing, denoise, music). Per-video keys (`hints`, `format`, `cut_retakes`, `start_at_hook`,
-`match_twice`, `match_clips`, `auto_order`) are never saved, so one video's choices cannot leak into the next. The page's
+`match_twice`, `match_clips`, `auto_order`, `highlights`) are never saved, so one video's choices cannot leak into the next. The page's
 `privacy` override is not in `DEFAULTS`: the server adds it per video next to `match_clips: false`.
 
 ## Files a finished video leaves (`out/<job>/`)
@@ -386,6 +504,7 @@ All need a signed-in session unless marked public. "Owner" means the person who 
 | POST `/api/jobs/{job}/event` | `{kind: copy, download or posted; platform}`: one line in `out/events.jsonl`. |
 | GET `/api/jobs/{job}/{name}` | A finished file (`final*.mp4`, `copy.json`, `ai_prompt.txt`); nothing else is served. |
 | GET `/api/jobs/{job}/thumb.jpg` | A still from 1 s in. |
+| GET `/api/jobs/{job}/longform`, GET `/api/jobs/{job}/long.srt` | Long video mode: the YouTube post for the whole long video (JSON) and its captions file. Owner. 404 for any other video. |
 | GET `/api/jobs/{job}/postpack` | The post pack zip. Owner. |
 | GET and POST `/api/jobs/{job}/posting` | `{status: draft, reviewed or posted; platform; date}`. |
 | GET `/api/posting/week` | This week's count against her goal of 3 to 5. |
@@ -415,8 +534,11 @@ Run each as `venv\Scripts\python tests\test_<name>.py`:
 | `test_fixer.py` | one regression check per review finding that was fixed |
 | `test_ops.py` | `check_setup.py` helpers, tunnel exit codes, `.bat`, Docker and ignore-file contents |
 | `test_yt_report.py` | the YouTube report parsing and maths, offline |
+| `test_highlights.py` | long video mode: picking moments (plain and with a fake Claude), cutting, the job with a fake pipeline, the `highlights` setting |
+| `test_longform.py` | long video mode: chapters, the plain YouTube post, the Claude path with a fake client, `long.srt`, the post pack |
+| `test_longvideo_web.py` | long video mode on the website: upload checks, estimate, progress, a finished Shorts job, a restart |
 
-Last run (Windows 11, 7 Oct 2026): all seven exit 0 with no FAIL lines.
+Last run (Windows 11, 7 Oct 2026): all seven of the first group exit 0 with no FAIL lines. The three long video tests were run again on 10 Oct 2026: all exit 0.
 
 Browser tests (Playwright, real Chromium) drive the site the way Jami would. `venv\Scripts\python tests\e2e_site.py` starts its own
 copy of the site on port 8011 (set **`E2E_PORT`** for another port, so runs can go side by side) with a throwaway data folder, a
@@ -425,7 +547,7 @@ broken clip (about 3 minutes); it then runs every `tests/e2e_part_*.py` file. Op
 
 - **`E2E_ONLY=<part>`** runs one part only, for example
   `set E2E_PORT=8072` and `set E2E_ONLY=backend_b` then `venv\Scripts\python tests\e2e_site.py`
-  (parts: `backend_a`, `backend_b`, `content`, `engine`, `fixer`, `screens_pages`, `screens_result`, `screens_upload`, `example`).
+  (parts: `backend_a`, `backend_b`, `content`, `engine`, `fixer`, `fixer_long`, `longvideo`, `screens_pages`, `screens_result`, `screens_upload`, `example`; also `autosort` and `results`).
 - `--full` also makes the 11-clip house tour and the 150-second talking video (about 10 more minutes).
 - `--ai` tests the Claude features with the real key instead (about 5 cents).
 - `--show` shows the browser.

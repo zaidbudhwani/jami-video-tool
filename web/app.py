@@ -427,6 +427,7 @@ LONG_LISTEN = 0.22
 LONG_PER_SHORT = 60
 LONG_FIXED = 20
 LONG_MIN_SECONDS = 75.0   # a video this short or shorter is already a Short (jami_tool.highlights.MIN_LONG)
+LONG_MAX_SECONDS = 4 * 3600   # longer than this cannot be finished inside RENDER_TIMEOUT_LONG with the render lock held
 
 
 def _long_estimate(video_seconds, shorts):
@@ -480,6 +481,7 @@ def _run_inner(job_id, folder, user, extra=()):
     env = {**os.environ, "JAMI_PREFS_FILE": str(_prefs_file(user))}
     with render_lock, open(log, "w", encoding="utf-8") as fh:
         jobs[job_id]["status"] = "running"
+        jobs[job_id]["started_at"] = time.time()
         try:
             p = subprocess.run([sys.executable, "-u", "-W", "ignore", "-m", "jami_tool.pipeline", str(folder),
                                 "--job-id", job_id, *extra], cwd=ROOT, env=env, stdout=fh, stderr=subprocess.STDOUT,
@@ -491,6 +493,9 @@ def _run_inner(job_id, folder, user, extra=()):
     if p.returncode == 0 and (OUT / job_id / "report.json").exists():
         jobs[job_id]["status"] = "done"
     else:
+        if jobs[job_id].get("highlights"):   # a killed or timed-out long video leaves little per-Short folders behind
+            from jami_tool import highlights as _hl
+            _hl.clean_leftovers(job_id, OUT, whole_job=True)
         jobs[job_id]["status"] = "failed"
         jobs[job_id]["error"] = _friendly_error(text, folder)
         jobs[job_id]["can_retry"] = "STOPPED:" not in text   # our crash, not her files: running it again can work
@@ -565,6 +570,12 @@ def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Opt
     if empty:
         shutil.rmtree(folder, ignore_errors=True)
         raise HTTPException(400, "One of the files is empty (0 bytes). Check it opens on your phone, then pick it again.")
+    if extras.get("highlights"):   # the same length and sound checks the page route makes, so this route can't skip them
+        try:
+            _check_long_file(folder / "01{}".format(Path(clips[0].filename).suffix.lower()))
+        except HTTPException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
     (folder / "original_names.json").write_text(
         json.dumps([c.filename for c in clips] + ([voice.filename] if voice else []), indent=1), encoding="utf-8")
 
@@ -920,11 +931,15 @@ def _finish_locked(job_id, request):
     return {"job_id": job_id}
 
 
-def _check_long_video(folder, pend):
-    """Shorts from a long video need ONE video that is longer than a Short already is."""
-    clip_slots = [s for s in pend["slots"] if not s["slot"].startswith("voice")]
-    _check_long_upload(len(clip_slots), any(s["slot"].startswith("voice") for s in pend["slots"]))
-    info = _loose_probe(folder / clip_slots[0]["slot"])
+def _check_long_file(path):
+    """The long video itself: long enough to be worth cutting, not so long it can't be finished, and with sound to listen to.
+    Plain 400s in her words. A file that can't be read is left for the pipeline to explain."""
+    info = _loose_probe(path)
+    if info is None:
+        return
+    if not _kinds(info)[1]:
+        raise HTTPException(400, "I couldn't hear you talking in this video, so there is nothing to make Shorts from. "
+                                 "Please check that the sound was on when you recorded it.")
     try:
         length = float(info["format"]["duration"])
     except (TypeError, KeyError, ValueError):
@@ -932,6 +947,18 @@ def _check_long_video(folder, pend):
     if length <= LONG_MIN_SECONDS:
         raise HTTPException(400, f"This video is short enough to be a Short already ({int(length)} seconds). "
                                  "Use A video from my clips.")
+    if length > LONG_MAX_SECONDS:
+        h, m = divmod(int(length) // 60, 60)
+        raise HTTPException(400, f"This video is {h} hour{'s' if h != 1 else ''} {m} minute{'s' if m != 1 else ''} long, which is more than "
+                                 f"I can work through in one go (the most is {LONG_MAX_SECONDS // 3600} hours). "
+                                 "Please cut it into shorter pieces first.")
+
+
+def _check_long_video(folder, pend):
+    """Shorts from a long video need ONE video that is longer than a Short already is."""
+    clip_slots = [s for s in pend["slots"] if not s["slot"].startswith("voice")]
+    _check_long_upload(len(clip_slots), any(s["slot"].startswith("voice") for s in pend["slots"]))
+    _check_long_file(folder / clip_slots[0]["slot"])
 
 
 def _put_in_order(folder, pend):
@@ -1288,7 +1315,9 @@ def job_status(job_id: str, request: Request):
                                        "Your files are saved: tap Make it again and it will start over."}
     if not job:
         raise HTTPException(404, "I can't find that video any more. Please add your clips again.")
-    out = {k: v for k, v in job.items() if k != "queued_at"}
+    out = {k: v for k, v in job.items() if k not in ("queued_at", "started_at")}
+    if job["status"] == "running" and "started_at" in job:
+        out["working_seconds"] = max(0, int(time.time() - job["started_at"]))   # so the page's clock survives coming back
     if job["status"] in ("queued", "running") and "queued_at" in job:
         out["ahead"] = sum(1 for j, o in jobs.items() if j != job_id and o.get("status") in ("queued", "running")
                            and o.get("queued_at", 0) < job["queued_at"])
@@ -1383,6 +1412,8 @@ def _remove_job_files(job_id):
     d = OUT / job_id
     if d.is_dir() and not d.is_symlink():
         shutil.rmtree(d, ignore_errors=True)
+    from jami_tool import highlights as _hl
+    _hl.clean_leftovers(job_id, OUT)   # the little per-Short folders (<id>-h1 ...) a killed long-video run can leave
     for f in OUT.iterdir():
         if f.is_file() and f.name.startswith(job_id + "."):   # the dot: 'web-1' must never match 'web-10.owner'
             try:

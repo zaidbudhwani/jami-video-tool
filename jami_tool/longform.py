@@ -25,7 +25,12 @@ STATUS = re.compile(r"\b(?:for sale|sold|pending|just listed|new listing|under c
 SHIFT_WORDS = {"now", "next", "okay", "ok", "alright", "another", "finally", "lastly", "first", "second", "third", "fourth",
                "also", "moving", "let's", "lets", "so"}
 STRONG_SHIFT = {"next", "okay", "ok", "alright", "another", "finally", "lastly", "first", "second", "third", "fourth", "moving", "now"}
-PHONEISH = re.compile(r"\d{3}[-. ]\d{3,4}|\d{5,}")   # a phone number or a long number makes a poor title (a year does not)
+# A link, an email address, an @handle or a bare web address: never written by the model into her post unless it is one she
+# really has (the website on file, or one she typed for this video)
+LINKISH = re.compile(r"https?://\S+|\bwww\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\w@])@\w{2,}|"
+                     r"\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|co|us|me|info|biz|app|tv|ly|gg|realty|homes|xyz|site|online|link)\b", re.I)
+PHONEISH = re.compile(r"\d{3}[-. ]\d{3,4}|\b\d{5,}\b")   # a phone number or a long number makes a poor title (a year does not)
+STOP_LABEL = re.compile(r"\b(?:listed|contract|pending|sold|closing|offer|offers)\b", re.I)   # one word that reads as a status
 LEAD = re.compile(r"^(?:so|and|now|okay|ok|alright|well|but|then|next|also|anyway)[, ]+", re.I)
 STOP = set("""about above after again against all also always among and any are because been before being below between both but
 can could did does doing down during each even every few for from further had has have having her here him his how into its itself
@@ -52,6 +57,8 @@ def stamp(sec):
 
 def clean_label(text):
     text = re.sub(r"#\w+", "", str(text or ""))
+    if LINKISH.search(text):
+        return ""
     text = " ".join(text.replace("\n", " ").split()).strip(" .,;:-–—\"'")
     if len(text) > LABEL_MAX:
         cut = text[:LABEL_MAX]
@@ -116,12 +123,14 @@ def _label_from(sentences, span_text, n, prop=False):
     main words. 'Part n' when there is nothing better."""
     for sent in sentences[:3]:
         text = LEAD.sub("", sent.strip()).strip(" .!?")
-        if 2 <= len(text.split()) <= 6 and not STATUS.search(text) and not (prop and writer.fh_hits(text))                 and not _greeting(text) and not local_copy.QUOTED.match(text):
+        if (2 <= len(text.split()) <= 6 and not STATUS.search(text) and not (prop and writer.fh_hits(text))
+                and not writer.hype_hits(text) and not LINKISH.search(text) and not STOP_LABEL.search(text)
+                and not _greeting(text) and not local_copy.QUOTED.match(text)):
             return clean_label(local_copy.title_case(text[:1].upper() + text[1:]))
-    words = _keywords(span_text, at_least=2)   # a word said once is not the topic
+    words = _keywords(span_text, at_least=3)   # a word said once or twice is not the topic
     if len(words) >= 2:
         label = clean_label(" ".join(w.capitalize() for w in words))
-        if not STATUS.search(label) and not (prop and writer.fh_hits(label)):
+        if label and not STATUS.search(label) and not writer.hype_hits(label) and not (prop and writer.fh_hits(label)):
             return label
     return f"Part {n}"
 
@@ -173,13 +182,14 @@ def fallback_chapters(words, total, prop=False):
     for n, k in enumerate(picked[1:], 2):
         end_t = starts[k] + 40
         span = " ".join(texts[j] for j in range(k, len(sents)) if starts[j] < end_t)
-        label = _label_from(texts[k:k + 3], span, n, prop)
+        own = [texts[j] for j in range(k, min(k + 3, len(sents))) if j == k or starts[j] - starts[k] <= 20]
+        label = _label_from(own, span, n, prop)
         chapters.append({"at": int(starts[k]), "label": label})
-    seen = Counter()
-    for c in chapters:                                  # two chapters named the same help nobody
-        seen[c["label"]] += 1
-        if seen[c["label"]] > 1:
-            c["label"] = f"{c['label']} {seen[c['label']]}"
+    seen = set()
+    for i, c in enumerate(chapters, 1):                 # two chapters named the same help nobody
+        if c["label"] in seen:
+            c["label"] = f"Part {i}"
+        seen.add(c["label"])
     return valid_chapters(chapters, total)
 
 
@@ -189,9 +199,14 @@ def _greeting(s):
     return any(rx.match(norm) for rx, _ in own_audio.GREETING) or bool(own_audio.TODAY.match(norm))
 
 
+STUTTER = re.compile(r"\b([\w']+(?:\s+[\w']+){0,2})[ ,]+\1\b", re.I)    # "I always, I always question..."
+
+
 def _ok_sentence(s, prop):
     """A sentence of hers fit to appear in a title or the description of the long video."""
     if len(s.split()) < 4 or _greeting(s) or STATUS.search(s) or local_copy.QUOTED.match(s) or PHONEISH.search(s):
+        return False
+    if LINKISH.search(s) or STUTTER.search(s):          # a web address is not for a title; a stuttered take reads badly
         return False
     if writer.hype_hits(s) or (prop and writer.fh_hits(s)):
         return False
@@ -200,6 +215,9 @@ def _ok_sentence(s, prop):
 
 def _title_from(sentence):
     """Her sentence as a title of 70 characters or fewer, cut at a clean stop."""
+    whole = sentence.strip().rstrip(".!? ")
+    if 3 <= len(whole.split()) <= 11 and len(whole) <= TITLE_MAX:
+        return local_copy.title_case(whole[:1].upper() + whole[1:])    # a whole sentence beats a cut one
     for n in (9, 8, 7, 6, 5):
         t = local_copy.title_case(highlights.cut_words(sentence, n))
         if len(t) <= TITLE_MAX:
@@ -253,9 +271,9 @@ def fallback_tags(transcript, fmt, prop):
     tags.append("Jami Gordon")
     toks = [t.rstrip("s") if len(t) > 5 else t for t in re.findall(r"[a-z]{5,}", transcript.lower()) if t not in STOP]
     for word, n in Counter(toks).most_common(40):
-        if n < 2:
+        if n < 3:                                       # said once or twice is not a topic
             break
-        if (prop and writer.fh_hits(word)) or writer.hype_hits(word) or STATUS.search(word):
+        if (prop and writer.fh_hits(word)) or writer.hype_hits(word) or STATUS.search(word) or STOP_LABEL.search(word):
             continue
         tags.append(word)
     return clean_tags(tags)
@@ -266,7 +284,7 @@ def clean_tags(tags):
     for t in tags or []:
         t = " ".join(re.sub(r"#", "", str(t)).replace(",", " ").split())
         key = t.lower()
-        if not t or len(t) > TAG_MAX_CHARS or key in seen:
+        if not t or len(t) > TAG_MAX_CHARS or key in seen or LINKISH.search(t):
             continue
         if size + len(t) + 1 > 450 or len(out) >= TAGS_MAX:
             break
@@ -361,6 +379,29 @@ The transcript below is only her speech, as numbered sentences with the time eac
     return p
 
 
+def _bad_links(text, transcript, hints=()):
+    """Links, emails, @names and web addresses in `text` that are not hers: not the website on file, not typed by her for
+    this video, and not (without a scheme) something she says in the video."""
+    try:
+        site = (writer.contact_info().get("website") or "").strip().lower()
+    except Exception:
+        site = ""
+    site = re.sub(r"^(?:https?://)?(?:www\.)?", "", site).rstrip("/.")
+    said, typed = transcript.lower(), " ".join(hints or ()).lower()
+    out = []
+    for m in LINKISH.finditer(text or ""):
+        tok = m.group(0).rstrip(".,;:!?)\"'").lower()
+        host = re.sub(r"^(?:https?://)?(?:www\.)?", "", tok).rstrip("/")
+        if site and host.split("/")[0] == site.split("/")[0]:
+            continue
+        if tok in typed or host in typed:
+            continue
+        if not re.match(r"https?://|www\.", tok) and not tok.startswith("@") and (tok in said or host in said):
+            continue
+        out.append(tok)
+    return list(dict.fromkeys(out))
+
+
 def _problems(kit, transcript, prop, examples, hints):
     """What is wrong with the model's kit, as sentences the model can act on. Empty means it passed."""
     titles = kit["titles"]
@@ -375,6 +416,8 @@ def _problems(kit, transcript, prop, examples, hints):
     if prop:
         out += [f"Fair Housing risk: {w!r}" for w in writer.fh_hits(text)]
     out += [f"Do not mention {m.group(0)!r}; never state a home's status." for m in [STATUS.search(text)] if m]
+    out += [f"Do not write the link, email or @name {x!r}: it is not one she has. Leave links and handles out."
+            for x in _bad_links(text, transcript, hints)]
     out += [f"Says {w!r} but she never said that. Only use facts from her words." for w in writer.unsaid_claims(text, transcript)]
     out += [f"Uses the number {v!r}, but she never said that number." for v in writer.unsaid_numbers(text, transcript, hints)]
     out += [f"Names {p!r}, but she never said that place." for p in writer.invented_places(text, transcript, hints)]
@@ -462,6 +505,9 @@ def build_kit(words, total, key=None):
         kit = None
     if kit is None:
         return {**plain, "ai_cost_usd": round(last_cost, 4)}
+    if _bad_links(" ".join([*kit["titles"], kit["body"], kit["cta"], *[c["label"] for c in kit["chapters"]], *kit["tags"]]),
+                  transcript, writer.hint_names()):
+        return {**plain, "ai_cost_usd": round(last_cost, 4)}   # never paste a link she doesn't have: the plain kit instead
     chapters = kit["chapters"] or plain["chapters"]     # the model's chapters if they pass YouTube's rules, else the plain ones
     cta = kit["cta"] or formats.FORMATS[fmt]["cta"]
     return {"titles": kit["titles"][:3], "description": assemble_description(kit["body"], chapters, cta), "chapters": chapters,

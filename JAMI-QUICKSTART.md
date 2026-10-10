@@ -13,6 +13,18 @@ You always look at it first. Nothing is ever posted for you.
 
 Want to see one before you start? Tap **See an example of a finished video**.
 
+## Got an old long video? Make Shorts from it
+
+On the first page choose **Shorts from a long video** instead of **A video from my clips**.
+
+1. **Add your finished long video.** Just one. It needs to be longer than a minute and a quarter, and your voice needs to be on it.
+2. **Pick how many Shorts** (1 to 5). The page tells you about how long it will take (a 10-minute video takes about 6 minutes). You can close the page and come back.
+3. **Tap Make my Shorts.** When it is ready you get:
+   - your **Shorts**, each with its own captions, three title ideas and a caption for YouTube, TikTok, Instagram and Facebook;
+   - **For your long video on YouTube:** title ideas, a description with chapters, tags, and a captions file to upload with it.
+
+Your long video itself is not changed. Upload it to YouTube yourself, as you always do. Then post your Shorts, and in each Short's details pick your long video under **Related video**. If your video has fewer good moments than the number you asked for, it makes fewer and tells you.
+
 ## Optional boxes on the first page
 
 - **Names or places I should know:** type a street, a town or a name (like "Ellis Park Dr, Shellsburg") so the captions spell it right.

@@ -21,6 +21,12 @@ DANGLING = {"a", "an", "the", "in", "on", "at", "to", "for", "of", "with", "and"
             "i", "we", "you", "is", "are", "some", "my", "our", "your",
             "very", "really", "so", "just", "that", "this", "it", "was", "be", "have", "you're", "it's"}
 
+# Words a short line (a hook, a title) must not stop on: it would read as cut off. 'and', 'why', 'should', 'what'...
+HOOK_TAIL = DANGLING | {"within", "from", "by", "as", "if", "when", "about", "because", "who", "which", "than", "also", "they",
+                        "we", "he", "she", "there", "his", "her", "their", "its", "are", "up", "out", "into", "over",
+                        "after", "before", "while", "where", "what", "how", "why", "should", "could", "would", "will",
+                        "can", "do", "does", "did", "not", "had", "has", "have", "been", "were", "am", "than", "from"}
+
 # Kept for older callers: the closing lines now come from formats.FORMATS[...]["cta"]
 CTA_PROPERTY = formats.FORMATS["house_tour"]["cta"]
 CTA_GENERAL = formats.FORMATS["recipe"]["cta"]
@@ -53,7 +59,7 @@ def shorten(s, max_words):
         return out.rstrip(",")
     words = s.split()[:max_words]
     # don't end on a dangling word ("...a home in")
-    while len(words) > 3 and words[-1].lower().strip(",") in DANGLING:
+    while len(words) > 3 and words[-1].lower().strip(",") in HOOK_TAIL:
         words.pop()
     return " ".join(words).rstrip(",")
 
@@ -173,10 +179,13 @@ def make_copy(transcript, fmt=None, hints=None, unsure=()):
         t = title_case(shorten(s, 9))
         if t not in picks:
             picks.append(t)
-    titles = (picks + [title_case(shorten(s, 9)) for s in title_src])[:3]
-    # dedupe fallback if the transcript is very short
-    while len(titles) < 3:
-        titles.append(titles[0])
+    titles = []
+    for t in picks + [title_case(shorten(s, 9)) for s in title_src] + [title_case(shorten(s, 6)) for s in title_src] +             [title_case(shorten(s, 4)) for s in title_src]:
+        if t and t.lower() not in {x.lower() for x in titles}:      # three different ideas, never the same one twice
+            titles.append(t)
+    titles = titles[:3]
+    while len(titles) < 3:                                          # a very short transcript: repeat rather than leave a gap
+        titles.append(titles[0] if titles else "Talking It Through")
 
     hook = _pick_hook(pool)
     desc = " ".join(sents[:3])

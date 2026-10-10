@@ -60,12 +60,19 @@ Known sharp edges:
 
 ## If you change code
 
-- Test for real before saying it works. Unit tests: `venv\Scripts\python tests	est_<name>.py` for `engine`, `content`, `ops`,
-  `backend_a`, `backend_b`, `fixer`, `yt_report` (plain scripts, PASS/FAIL lines, no Claude calls). Browser tests:
+- Test for real before saying it works. Unit tests: `venv\Scripts\python tests\test_<name>.py` for `engine`, `content`, `ops`,
+  `backend_a`, `backend_b`, `fixer`, `yt_report`, `highlights`, `longform`, `longvideo_web` (plain scripts, PASS/FAIL lines, no Claude calls). Browser tests:
   `venv\Scripts\python tests\e2e_site.py` (3 minutes; starts its own copy of the site with throwaway data on port 8011, or on
   `E2E_PORT`; `E2E_ONLY=<part>` runs one `tests/e2e_part_<part>.py`; `--full` adds the tour and the talking video; `--ai` tests
   the Claude features with the real key, about 5 cents; `--show` shows the browser). Test your own changes on your own port.
 - Settings, `report.json` and `copy.json` fields and the website endpoints are listed in README.md. Update them when you change them.
+- **Long video mode** (setting `highlights` 1 to 5, ONE long talking video of over 75 s): `jami_tool/highlights.py` picks and cuts the moments,
+  `jami_tool/longform.py` writes the YouTube post (`longform.json`) and `long.srt`, `pipeline.long_video` runs it. Details, file shapes and
+  routes are in README.md ("Long video mode"). Only transcript text may go to Claude in this mode: never a picture, a video piece or a file name.
+  The long video itself is never re-rendered. Every AI step has a no-AI fallback.
+- **Footage hold (9 Oct 2026):** none of the client's footage or words goes to any outside AI until she approves. Run her real files with
+  `ANTHROPIC_API_KEY=` blank and `--no-writer`; test AI paths with fake clients or synthetic text that is not hers. Never run
+  `tests/e2e_site.py --ai` on her files.
 - Everything Jami sees is plain English: no file paths, no code words, no blame. Her files are named only as she named them.
 - Copy about a property or a place describes the place, never who it suits (Fair Housing: no "family-friendly", "safe area", "perfect for").
 - Nothing posts automatically and the tool never emails or texts anyone. No posting APIs, no social logins.
