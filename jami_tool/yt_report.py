@@ -229,8 +229,8 @@ def render(channel, videos, start, end, tool_start, is_demo):
               if is_demo else "")
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{'DEMO - ' if is_demo else ''}YouTube report</title><style>
-:root{{--bg:#f6f1ea;--card:#fffdf9;--ink:#1f2a24;--muted:#6d6a64;--line:#e5dccf;--accent:#2f5d46;--soft:#b9c9bf}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#151a17;--card:#1f2723;--ink:#eee9e1;--muted:#a39d93;--line:#3a463f;--accent:#7fc19c;--soft:#3d5247}}}}
+:root{{--bg:#f3f7fb;--card:#ffffff;--ink:#1f1f1f;--muted:#54595f;--line:#dbe5ee;--accent:#2c76ae;--soft:#bcd6ea}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#0e1620;--card:#172230;--ink:#e9eff5;--muted:#9fb0c0;--line:#2a3a4b;--accent:#6caedf;--soft:#34506b}}}}
 body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}}
 main{{max-width:1000px;margin:0 auto;padding:20px 16px 60px}} h1{{font-size:24px;margin:0 0 2px}} h2{{font-size:18px;margin:28px 0 8px}}
 .muted{{color:var(--muted);font-size:14px}} .demo{{background:#c0392b;color:#fff;font-weight:700;padding:12px 14px;border-radius:8px;margin-bottom:14px}}

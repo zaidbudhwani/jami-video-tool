@@ -630,7 +630,16 @@ the time from "ready" to her first tap (only when within 4 hours), her own estim
 minutes saved per video, each with how many videos it rests on. The maths is `jami_tool/results.py`
 (`venv\Scripts\python tests\test_results.py`); the browser part is `E2E_ONLY=results`.
 
+## Look and colours (Pinnacle Realty)
+
+The colours follow Pinnacle Realty's own site (pinnaclerealtyia.com): its sky blue `#6CAEDF` as the brand colour, a deeper blue
+`#2C76AE` for buttons and links so white text stays readable (about 4.9 to 1), charcoal text `#1F1F1F`, slate `#54595F` for
+secondary text, white cards on a cool light background, and a navy dark mode. They live in the `:root` token blocks at the top of
+each page (`--accent`, `--brand`, `--bg`, `--card`, `--ink`, `--muted`, `--line`); the app icons, the manifest and the
+YouTube report use the same values. Her logo is not used.
+
 ## Motion (quiet, optional, one file)
+
 
 Smooth wheel scrolling (Lenis) and small GSAP animations, on the upload/result page and My videos only, and only for:
 the processing screen (heading, the step that becomes active, the tick of a finished step), result cards and Short/clip
@@ -644,6 +653,13 @@ players entering when a result loads, and the week card, its sentence and its re
   scrolling stays the phone's own.
 - **Off switch:** when the visitor prefers reduced motion nothing animates and Lenis is not started. To remove all of it,
   delete `web/motion.js` and the four tags near `</head>` in `web/index.html` and `web/videos.html`.
+- **3D scene (processing screen):** `web/vendor/scene3d.js` (built from `web/src/scene3d.src.js` with three.js 0.186 and esbuild by
+  `npm run build:3d`; 560 KB, loaded only when the processing screen first shows). Her clips orbit a phone and are drawn into it
+  as the progress bar fills; when the result is ready the phone spins once and the scene is taken down. It is skipped with
+  reduced motion, with no WebGL, on very low-power computers (2 cores or fewer) and in data-saver mode, pauses when the card or
+  tab is not visible, and frees its WebGL context when it ends.
+- **Extra polish:** softer expo easing on entrances, a ring that opens around a finished step's tick, a glow and slow shine on the
+  progress bar, and the My videos numbers counting up the first time they show.
 - **React Bits** was not added: it is React-only and this site has no React or bundler. The staggered list entrance is
   written directly with GSAP instead.
 - **Tests:** `E2E_PORT=8131 E2E_ONLY=motion venv\Scripts\python tests\e2e_site.py` (served files, each animation ends clean,

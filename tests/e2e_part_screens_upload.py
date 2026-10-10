@@ -20,6 +20,15 @@ IPHONE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit
              "Version/17.4 Mobile/15E148 Safari/604.1")
 
 
+import re  # noqa: E402
+
+
+def _alpha(color):
+    """Opacity of a computed 'rgba(r, g, b, a)' colour (1 for 'rgb(...)'): a finishing CSS transition reports tiny non-zero values."""
+    m = re.search(r",\s*([0-9.]+)\)\s*$", color)
+    return float(m.group(1)) if m else 1.0
+
+
 def run(page, ctx):
     out = ctx.DATA / "out"
     try:
@@ -82,7 +91,7 @@ def _run(page, ctx):
     page.click("h1")
     check("su: clicking elsewhere closes the menu", page.locator("#acctMenu").is_hidden())
     check("su: the page has the phone-app tags", page.get_attribute('link[rel="manifest"]', "href") == "/manifest.webmanifest"
-          and page.get_attribute('meta[name="theme-color"]', "content") == "#2f5d46")
+          and page.get_attribute('meta[name="theme-color"]', "content") == "#2c76ae")
     page.wait_for_function("navigator.serviceWorker.getRegistration().then(r => !!r)", timeout=15000)
     check("su: the home-screen worker registered", True)
     check("su: the example link is hidden when there is no example", page.locator("#exampleWrap").is_hidden())
@@ -128,7 +137,7 @@ def _run(page, ctx):
     st = page.evaluate("""() => { const d = getComputedStyle(document.getElementById('drop')), g = getComputedStyle(document.getElementById('go'));
         return [d.borderTopStyle, d.backgroundColor, g.backgroundColor, document.getElementById('go').getBoundingClientRect().height]; }""")
     check("su: 'add more' is a light outlined button (not dashed) and Make my video is the strong one",
-          st[0] == "solid" and (st[1] == "transparent" or st[1].replace(" ", "").endswith(",0)")) and st[2] != "rgba(0, 0, 0, 0)" and st[3] >= 44, st)   # fully transparent, whatever colour a finishing transition reports
+          st[0] == "solid" and (st[1] == "transparent" or _alpha(st[1]) < 0.05) and st[2] != "rgba(0, 0, 0, 0)" and st[3] >= 44, st)   # fully transparent, whatever colour a finishing transition reports
     check("su: the page is not greyed by a fade (opacity-only, short)", page.evaluate("getComputedStyle(document.getElementById('pick')).animationDuration") in ("0.12s", "0.1s", "0.15s"))
     shot(page, "03-files-chosen", full=True)
 

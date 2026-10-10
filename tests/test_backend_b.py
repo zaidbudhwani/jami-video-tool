@@ -461,15 +461,15 @@ r = anon.get("/manifest.webmanifest")
 mf = r.json()
 check("manifest is public, JSON, right names", r.status_code == 200 and "manifest+json" in r.headers["content-type"] and mf["name"] == "Jami's Video Maker"
       and mf["short_name"] == "Video Maker" and mf["display"] == "standalone" and mf["start_url"] == "/" and mf["scope"] == "/", r.text[:200])
-check("manifest colours come from the page's tokens", mf["theme_color"] == "#2f5d46" and mf["background_color"] == "#f6f1ea")
+check("manifest colours come from the page's tokens", mf["theme_color"] == "#2c76ae" and mf["background_color"] == "#f3f7fb")
 html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-check("  ...and those tokens are really in index.html", "--accent: #2f5d46" in html and "--bg: #f6f1ea" in html)
+check("  ...and those tokens are really in index.html", "--accent: #2c76ae" in html and "--bg: #f3f7fb" in html)
 sizes = {i["sizes"] for i in mf["icons"]}
 check("manifest has 192 and 512 icons that load while signed out", {"192x192", "512x512"} <= sizes
       and all(anon.get(i["src"]).status_code == 200 and anon.get(i["src"]).headers["content-type"] == "image/png" for i in mf["icons"]))
 from PIL import Image   # noqa: E402
 im = Image.open(io.BytesIO(anon.get("/assets/icon-512.png").content))
-check("icon is a real 512 PNG on the app's green", im.size == (512, 512) and im.getpixel((5, 5)) == (47, 93, 70), (im.size, im.getpixel((5, 5))))
+check("icon is a real 512 PNG on the app's blue", im.size == (512, 512) and im.getpixel((5, 5)) == (44, 118, 174), (im.size, im.getpixel((5, 5))))
 r = anon.get("/sw.js")
 check("sw.js is public JavaScript with scope '/'", r.status_code == 200 and "javascript" in r.headers["content-type"] and r.headers.get("service-worker-allowed") == "/", r.headers)
 sw = r.text

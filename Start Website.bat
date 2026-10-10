@@ -42,6 +42,13 @@ goto tunnelloop
 :serverloop
 cd /d "%~dp0"
 :serverrun
+rem If something else already has the site's address (port 8000), do NOT start again and do NOT stop videos: wait.
+powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }"
+if errorlevel 1 (
+  echo [%date% %time%] port 8000 is already in use, not starting a second website. Waiting.>> out\server.log
+  timeout /t 30 >nul
+  goto serverrun
+)
 call :killvideos
 echo [%date% %time%] website starting>> out\server.log
 venv\Scripts\python -m uvicorn web.app:app --port 8000 >> out\server.log 2>&1

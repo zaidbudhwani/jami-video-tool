@@ -2029,7 +2029,8 @@ def service_worker():
 
 # The motion files: GSAP and Lenis (web/vendor, refreshed with `npm run vendor`) and our own motion.js. Exact names only.
 STATIC_FILES = {"gsap.min.js": ("vendor/gsap.min.js", "text/javascript"), "lenis.min.js": ("vendor/lenis.min.js", "text/javascript"),
-                "lenis.css": ("vendor/lenis.css", "text/css"), "motion.js": ("motion.js", "text/javascript")}
+                "lenis.css": ("vendor/lenis.css", "text/css"), "motion.js": ("motion.js", "text/javascript"),
+                "scene3d.js": ("vendor/scene3d.js", "text/javascript")}
 
 
 @app.get("/static/{name}")

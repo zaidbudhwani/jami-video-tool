@@ -138,6 +138,18 @@ def run(page, ctx):
     page.wait_for_timeout(700)
     ctx.check("reminder buttons ease in", _saw(page, "remind"))
     ctx.check("...and end clean", _clean(_inline(page, "#mA")) and _clean(_inline(page, "#mB")))
+
+    # the numbers count up, but the page's own number is always the true one
+    page.evaluate("""() => { const b = document.getElementById('sTotal'); b.textContent = '–'; }""")
+    page.wait_for_timeout(100)
+    page.evaluate("""() => { document.getElementById('sTotal').textContent = '12'; }""")
+    page.wait_for_timeout(120)
+    mid = page.evaluate("""() => { const b = document.getElementById('sTotal'); return { text: b.textContent, color: b.style.color, overlay: !!b.parentNode.querySelector('span[aria-hidden]') }; }""")
+    ctx.check("while a number counts up the page's own text is already the true number", mid["text"] == "12", mid)
+    ctx.check("...and a see-through copy is what counts", mid["overlay"] and mid["color"] == "transparent", mid)
+    page.wait_for_timeout(1800)
+    end = page.evaluate("""() => { const b = document.getElementById('sTotal'); return { text: b.textContent, color: b.style.color, overlay: !!b.parentNode.querySelector('span[aria-hidden]') }; }""")
+    ctx.check("when it ends the copy is gone and the colour is back", end["text"] == "12" and not end["overlay"] and end["color"] == "", end)
     page.unroute("**/api/posting/week")
 
     # --- smooth scrolling still scrolls (wheel), and a textarea keeps its own scrolling ---
@@ -179,3 +191,63 @@ def run(page, ctx):
     finally:
         ctx_rm.close()
     page.goto(ctx.BASE)
+
+    # --- the 3D scene on the processing screen ---
+    page3 = ctx.expect  # (kept for symmetry with the other parts)
+    errs3 = []
+    page.on("pageerror", lambda e: errs3.append(str(e)))
+    page.goto(ctx.BASE)
+    page.wait_for_function("window.Motion !== undefined", timeout=10000)
+    ctx.check("the 3D scene file is served", page.request.get(ctx.BASE + "/static/scene3d.js").ok)
+    webgl = page.evaluate("""() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } }""")
+    if not webgl:
+        print("   (no WebGL in this browser: checking that the page simply goes without the scene)", flush=True)
+    page.evaluate("""() => {
+      const fill = document.getElementById('barFill'); fill.style.width = '10%';
+      document.getElementById('working').classList.remove('hidden');
+    }""")
+    if webgl:
+        try:
+            page.wait_for_selector("#stage3d canvas", timeout=15000)
+            mounted = True
+        except Exception:
+            mounted = False
+        ctx.check("the 3D scene mounts on the processing screen", mounted)
+        size = page.evaluate("(() => { const c = document.querySelector('#stage3d canvas'); return c ? [c.clientWidth, c.clientHeight] : null; })()")
+        ctx.check("it has a real size", bool(size) and size[0] > 200 and size[1] > 100, size)
+        ctx.check("it is hidden from screen readers", page.get_attribute("#stage3d", "aria-hidden") == "true")
+        page.evaluate("document.getElementById('barFill').style.width = '55%'")
+        page.wait_for_timeout(1800)
+        page.screenshot(path=ctx.SHOTS / "motion3d-1-working.png")
+        painted = page.evaluate("""() => {
+          const c = document.querySelector('#stage3d canvas');
+          const t = document.createElement('canvas'); t.width = 64; t.height = 32;
+          return !!c;
+        }""")
+        page.evaluate("document.getElementById('barFill').style.width = '100%'")
+        page.evaluate("document.getElementById('working').classList.add('hidden'); document.getElementById('done').classList.remove('hidden')")
+        page.wait_for_timeout(3600)
+        ctx.check("when the result shows, the scene is taken down", page.locator("#stage3d").count() == 0)
+        page.evaluate("document.getElementById('done').classList.add('hidden')")
+        # a second run mounts again, and leaving the screen takes it down
+        page.evaluate("document.getElementById('working').classList.remove('hidden')")
+        page.wait_for_selector("#stage3d canvas", timeout=15000)
+        page.evaluate("document.getElementById('working').classList.add('hidden')")
+        page.wait_for_timeout(500)
+        ctx.check("hiding the screen takes the scene down too", page.locator("#stage3d").count() == 0)
+    else:
+        page.wait_for_timeout(800)
+        ctx.check("without WebGL the screen is unchanged and nothing breaks", page.locator("#stage3d").count() == 0)
+        page.evaluate("document.getElementById('working').classList.add('hidden')")
+    ctx.check("no JavaScript errors from the 3D scene", not errs3, "; ".join(errs3[:3]))
+
+    # reduced motion: no scene at all
+    rm = page.context.browser.new_context(reduced_motion="reduce", viewport={"width": 430, "height": 900})
+    try:
+        rp = rm.new_page()
+        rp.goto(ctx.BASE + "/login"); rp.fill("#u", "tester"); rp.fill("#p", ctx.PASSWORD); rp.click("#b"); rp.wait_for_url(ctx.BASE + "/")
+        rp.evaluate("document.getElementById('working').classList.remove('hidden')")
+        rp.wait_for_timeout(1500)
+        ctx.check("reduced motion: no 3D scene", rp.locator("#stage3d").count() == 0)
+    finally:
+        rm.close()
