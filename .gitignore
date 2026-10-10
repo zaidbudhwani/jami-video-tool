@@ -21,3 +21,6 @@ zaid-login.txt
 tests/shots/
 yt/
 current-link.txt
+
+# motion libraries are installed with npm only to refresh web/vendor (see package.json)
+node_modules/

@@ -2027,6 +2027,20 @@ def service_worker():
                         headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
 
+# The motion files: GSAP and Lenis (web/vendor, refreshed with `npm run vendor`) and our own motion.js. Exact names only.
+STATIC_FILES = {"gsap.min.js": ("vendor/gsap.min.js", "text/javascript"), "lenis.min.js": ("vendor/lenis.min.js", "text/javascript"),
+                "lenis.css": ("vendor/lenis.css", "text/css"), "motion.js": ("motion.js", "text/javascript")}
+
+
+@app.get("/static/{name}")
+def web_static(name: str):
+    """Nothing else can be read through this route: the name has to be one of the four files above."""
+    spec = STATIC_FILES.get(name)
+    if not spec or not (WEB_DIR / spec[0]).is_file():
+        raise HTTPException(404)
+    return FileResponse(WEB_DIR / spec[0], media_type=spec[1], headers={"Cache-Control": "public, max-age=3600"})
+
+
 @app.get("/assets/{name}")
 def web_asset(name: str):
     """Only the two app icons, by exact name: nothing else can be read through this route."""

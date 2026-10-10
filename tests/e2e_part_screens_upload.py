@@ -128,7 +128,7 @@ def _run(page, ctx):
     st = page.evaluate("""() => { const d = getComputedStyle(document.getElementById('drop')), g = getComputedStyle(document.getElementById('go'));
         return [d.borderTopStyle, d.backgroundColor, g.backgroundColor, document.getElementById('go').getBoundingClientRect().height]; }""")
     check("su: 'add more' is a light outlined button (not dashed) and Make my video is the strong one",
-          st[0] == "solid" and st[1] in ("rgba(0, 0, 0, 0)", "transparent") and st[2] != "rgba(0, 0, 0, 0)" and st[3] >= 44, st)
+          st[0] == "solid" and (st[1] == "transparent" or st[1].replace(" ", "").endswith(",0)")) and st[2] != "rgba(0, 0, 0, 0)" and st[3] >= 44, st)   # fully transparent, whatever colour a finishing transition reports
     check("su: the page is not greyed by a fade (opacity-only, short)", page.evaluate("getComputedStyle(document.getElementById('pick')).animationDuration") in ("0.12s", "0.1s", "0.15s"))
     shot(page, "03-files-chosen", full=True)
 

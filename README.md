@@ -629,3 +629,22 @@ videos and remakes, how many she marked as posted, videos per week against her g
 the time from "ready" to her first tap (only when within 4 hours), her own estimate of editing by hand, and the
 minutes saved per video, each with how many videos it rests on. The maths is `jami_tool/results.py`
 (`venv\Scripts\python tests\test_results.py`); the browser part is `E2E_ONLY=results`.
+
+## Motion (quiet, optional, one file)
+
+Smooth wheel scrolling (Lenis) and small GSAP animations, on the upload/result page and My videos only, and only for:
+the processing screen (heading, the step that becomes active, the tick of a finished step), result cards and Short/clip
+players entering when a result loads, and the week card, its sentence and its reminder buttons.
+
+- **Files:** `web/motion.js` (ours), `web/vendor/gsap.min.js` (GSAP 3.15.0, "no charge" licence), `web/vendor/lenis.min.js` and
+  `lenis.css` (Lenis 1.3.26, MIT), served from exact names under `/static/`. `package.json` exists only so
+  `npm install && npm run vendor` can refresh the two vendor files; the site needs no build and Jami's computer needs no Node.
+- **How:** `motion.js` watches the page (MutationObserver) and tweens what is already there, so no page logic, layout, text or
+  JSON changed. Every tween clears its inline styles when it ends. Lenis is created once and driven by the GSAP ticker; touch
+  scrolling stays the phone's own.
+- **Off switch:** when the visitor prefers reduced motion nothing animates and Lenis is not started. To remove all of it,
+  delete `web/motion.js` and the four tags near `</head>` in `web/index.html` and `web/videos.html`.
+- **React Bits** was not added: it is React-only and this site has no React or bundler. The staggered list entrance is
+  written directly with GSAP instead.
+- **Tests:** `E2E_PORT=8131 E2E_ONLY=motion venv\Scripts\python tests\e2e_site.py` (served files, each animation ends clean,
+  repeated polls do nothing, wheel scrolling works, reduced motion is respected).
