@@ -18,7 +18,7 @@ if "%OK%"=="0" (
 )
 if not exist out mkdir out
 rem Stop any older copy of the site that is still running, so the new code is the one she gets
-powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name like 'python%%'\" | Where-Object { $_.CommandLine -like '*uvicorn*web.app:app*--port 8000*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 call :killvideos
 echo Starting Jami's Video Maker website...
 start "Video Maker server" /min cmd /c ""%~f0" server"
@@ -43,7 +43,7 @@ goto tunnelloop
 cd /d "%~dp0"
 :serverrun
 rem If something else already has the site's address (port 8000), do NOT start again and do NOT stop videos: wait.
-powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }"
+powershell -NoProfile -Command "try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1', 8000); $c.Close(); exit 1 } catch { exit 0 }"
 if errorlevel 1 (
   echo [%date% %time%] port 8000 is already in use, not starting a second website. Waiting.>> out\server.log
   timeout /t 30 >nul

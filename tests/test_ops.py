@@ -58,8 +58,8 @@ check("start bat loops tunnel", ":tunnelloop" in bat and "goto tunnelloop" in ba
 check("start bat loops server and logs", ":serverrun" in bat and "goto serverrun" in bat and "out\server.log" in bat)
 # a busy port must never turn into a restart loop that stops videos (found when a second server held port 8000)
 serverrun = bat[bat.index(":serverrun" + chr(10)) if (":serverrun" + chr(10)) in bat else bat.index(":serverrun" + chr(13)):bat.rindex(":killvideos")]
-check("start bat waits instead of restarting when port 8000 is taken", "Get-NetTCPConnection -LocalPort 8000" in serverrun and "timeout /t 30" in serverrun)
-check("start bat only stops leftover videos after that check", serverrun.index("Get-NetTCPConnection") < serverrun.index("call :killvideos"))
+check("start bat waits instead of restarting when port 8000 is taken", "TcpClient" in serverrun and "timeout /t 30" in serverrun)
+check("start bat only stops leftover videos after that check", serverrun.index("TcpClient") < serverrun.index("call :killvideos"))
 check("start bat stops leftover pipeline", "jami_tool.pipeline" in bat)
 check("start bat stops on missing tunnel program", "errorlevel 42" in bat)
 check("start bat has no raw secrets", ".env" not in bat.replace("findstr", "") or "APP_PASSWORD=..*" in bat)
