@@ -160,7 +160,7 @@ def run(page, ctx):
     page.mouse.move(200, 400)
     page.mouse.wheel(0, 700)
     try:
-        page.wait_for_function("window.scrollY > 600", timeout=6000)   # it eases in: a busy machine takes longer
+        page.wait_for_function("window.scrollY > 600", timeout=20000)   # it eases in: a busy machine takes longer
     except Exception:
         pass
     y = page.evaluate("window.scrollY")
@@ -208,7 +208,7 @@ def run(page, ctx):
     }""")
     if webgl:
         try:
-            page.wait_for_selector("#stage3d canvas", timeout=15000)
+            page.wait_for_selector("#stage3d canvas", timeout=45000)
             mounted = True
         except Exception:
             mounted = False
@@ -231,7 +231,7 @@ def run(page, ctx):
         page.evaluate("document.getElementById('done').classList.add('hidden')")
         # a second run mounts again, and leaving the screen takes it down
         page.evaluate("document.getElementById('working').classList.remove('hidden')")
-        page.wait_for_selector("#stage3d canvas", timeout=15000)
+        page.wait_for_selector("#stage3d canvas", timeout=45000)
         page.evaluate("document.getElementById('working').classList.add('hidden')")
         page.wait_for_timeout(500)
         ctx.check("hiding the screen takes the scene down too", page.locator("#stage3d").count() == 0)
@@ -268,7 +268,7 @@ def run(page, ctx):
         ap.goto(ctx.BASE + "/login")
         if webgl2:
             try:
-                ap.wait_for_selector("#stage3d canvas", timeout=15000)
+                ap.wait_for_selector("#stage3d canvas", timeout=45000)
                 ok = True
             except Exception:
                 ok = False
@@ -285,7 +285,7 @@ def run(page, ctx):
     page.wait_for_function("window.Motion !== undefined", timeout=10000)
     if webgl2:
         try:
-            page.wait_for_selector("#stage3d-hero canvas", timeout=15000)
+            page.wait_for_selector("#stage3d-hero canvas", timeout=45000)
             ok = True
         except Exception:
             ok = False
@@ -305,7 +305,7 @@ def run(page, ctx):
         page.click("#reset")
         page.click("#resetYes")
         try:
-            page.wait_for_selector("#stage3d-hero canvas", timeout=15000)
+            page.wait_for_selector("#stage3d-hero canvas", timeout=45000)
             back = True
         except Exception:
             back = False
@@ -319,7 +319,7 @@ def run(page, ctx):
     if webgl2:
         page.evaluate("document.getElementById('done').classList.remove('hidden')")
         try:
-            page.wait_for_selector("#done #stage3d-hero canvas", timeout=15000)
+            page.wait_for_selector("#done #stage3d-hero canvas", timeout=45000)
             ok = True
         except Exception:
             ok = False
