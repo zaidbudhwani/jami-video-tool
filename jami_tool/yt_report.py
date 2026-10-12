@@ -5,7 +5,7 @@ before vs with the tool, and how many of the tool's titles she posted unchanged.
     venv\\Scripts\\python -m jami_tool.yt_report --tool-start 2026-10-06  her real channel (needs sign-in)
 
 Read-only: it asks Google for the two "readonly" permissions and can never post, edit or delete.
-Real data needs yt/client_secret.json (Zaid makes it once, see SETUP_YOUTUBE.md) and then Jami approving
+Real data needs yt/client_secret.json (Zaid makes it once, see docs/SETUP_YOUTUBE.md) and then Jami approving
 access in her browser; the approval is saved in yt/token.json. Both files are gitignored.
 Output: out/youtube_report/report.html and videos.csv.
 """
@@ -40,7 +40,7 @@ def credentials():
 
     secret, token = YT_DIR / "client_secret.json", YT_DIR / "token.json"
     if not secret.exists():
-        raise SystemExit(f"Missing {secret}. Follow SETUP_YOUTUBE.md (Zaid does this once), or use --demo.")
+        raise SystemExit(f"Missing {secret}. Follow docs/SETUP_YOUTUBE.md (Zaid does this once), or use --demo.")
     creds = Credentials.from_authorized_user_file(str(token), SCOPES) if token.exists() else None
     if creds and creds.expired and creds.refresh_token:
         try:

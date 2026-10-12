@@ -8,7 +8,7 @@ FROM python:3.11-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl libgl1 libglib2.0-0 libgomp1 fonts-liberation fontconfig \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-# Exactly the tested versions (requirements.lock.txt lists every package, so --no-deps is right: see CLAUDE.md "Known sharp edges")
+# Exactly the tested versions (requirements.lock.txt lists every package, so --no-deps is right: see AGENTS.md "Known sharp edges")
 COPY requirements.lock.txt requirements-nodeps.txt ./
 RUN pip install --no-cache-dir --no-deps -r requirements.lock.txt && pip install --no-cache-dir --no-deps -r requirements-nodeps.txt
 # Background-noise remover (Linux build of the same program the Windows copy uses)

@@ -74,7 +74,7 @@ caption for each, and her Facebook CRM auto-posts kept out of the tool. So the u
 - **If it fails:** the log is `out\<job id>.log`; a Short that fails is left out with a plain note, and the page says how many were made.
   Leftover little folders from a killed run (`<job id>-h1`...) are cleaned up when the video is deleted or made again.
 - **Files and routes:** `report.json` (`mode: "highlights"`, `highlights`, `longform`), `copy.json` (`parts`, one per Short), `longform.json`,
-  `long.srt`; `GET /api/jobs/{id}/longform` and `/long.srt`. Shapes are in README.md ("Long video mode").
+  `long.srt`; `GET /api/jobs/{id}/longform` and `/long.srt`. Shapes are in REFERENCE.md ("Long video mode").
 - **Tests:** `venv\Scripts\python tests\test_highlights.py`, `tests\test_longform.py`, `tests\test_longvideo_web.py`, and the browser part
   `E2E_ONLY=longvideo` (with `E2E_PORT=<port>`) of `tests\e2e_site.py`.
 
@@ -142,13 +142,13 @@ earlier results for free. Speech-to-text runs on the computer, free. A video tak
 | Long video mode (Shorts from a long video) | `jami_tool/highlights.py`, `jami_tool/longform.py`, `pipeline.long_video`, setting `highlights`, `GET /api/jobs/{id}/longform`, `/long.srt` | One long talking video in; up to 5 Shorts and a YouTube post (title ideas, description with chapters, tags, `long.srt`) out. See the section above. |
 | Restart loops, backups, checks | `Start Website.bat`, `Schedule Backup.bat`, `check_setup.py` | See the tables above. |
 
-Settings keys are explained in README.md ("Settings reference"), `report.json` and `copy.json` fields and the endpoint list too.
+Settings keys are explained in REFERENCE.md ("Settings reference"), `report.json` and `copy.json` fields and the endpoint list too.
 
 ## What was tested and what was not
 
 Long video mode: the three unit test scripts above, the browser part `longvideo`, and real runs on the 150-second Home Value sample with the key blank. **Not tested:** Claude's picks and the Claude YouTube post on her real videos (her footage and words may not go to an AI service until she approves; the Claude path was only tried with fake clients and invented text), her actual old videos, a real phone uploading a long video, and videos over about 30 minutes.
 
-Tested: all unit test scripts (`tests/test_*.py`, see README.md "Tests") and the browser parts in a phone-sized Chromium; real videos from the recipe, tour and talking-tips samples; chunked upload with a browser-recorded voice-over (Chrome's fake microphone); the post pack; delete; password change.
+Tested: all unit test scripts (`tests/test_*.py`, see REFERENCE.md "Tests") and the browser parts in a phone-sized Chromium; real videos from the recipe, tour and talking-tips samples; chunked upload with a browser-recorded voice-over (Chrome's fake microphone); the post pack; delete; password change.
 
 **Not tested:** iPhone Safari and Android Chrome on real phones (including recording a voice-over with MediaRecorder on iPhone Safari, Save to my phone and Add to Home Screen); the real 150 MB upload through the tunnel from a phone on cellular; a Mac; a computer that has never had Python or ffmpeg; the Docker image (never built); the YouTube report against real Google data. Write the result here when you do the first three: `____`.
 

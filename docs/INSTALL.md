@@ -121,4 +121,4 @@ older or slower computer, or any computer other than Zaid's. Do the first real i
 Windows laptop before Jami's.
 
 Also **not tested** on any computer but Zaid's: the Docker image (never built), iPhone and Android browsers (including recording a
-voice-over in the browser on an iPhone), a Mac, and the real 150 MB upload from a phone through the tunnel. See README.md "What was tested, and what was not".
+voice-over in the browser on an iPhone), a Mac, and the real 150 MB upload from a phone through the tunnel. See REFERENCE.md "What was tested, and what was not".

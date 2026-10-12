@@ -2,7 +2,7 @@
 
 When the link appears it is shown in a big banner, saved to current-link.txt and copied to the clipboard.
 (A free tunnel gets a NEW address every time it starts, also when Start Website.bat restarts it after a Wi-Fi drop.
-A permanent one needs a domain: see HANDOVER.md.)
+A permanent one needs a domain: see docs/HANDOVER.md.)
 """
 import os
 import re
