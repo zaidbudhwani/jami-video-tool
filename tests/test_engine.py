@@ -380,11 +380,14 @@ def px(cx):
 
 
 def plan(xs, crowded=0):
+    real_model = facecrop.MODEL
+    facecrop.MODEL = Path(__file__)   # the finder is replaced below; the real model file is not needed (the installer downloads it)
     facecrop.face_centres = lambda path, w, h: (xs, len(xs), crowded)
     try:
         return facecrop.plan_crop("x.mp4", fake_info)
     finally:
         facecrop.face_centres = real_fc
+        facecrop.MODEL = real_model
 
 
 short_gap = [0.3] * 20 + [None] * 7 + [0.3] * 20     # camera looks away for 3.5 s and comes back

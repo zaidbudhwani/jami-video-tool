@@ -253,13 +253,21 @@ check("a Shorts job gets the long timeout, an ordinary one the old one", t_long 
 
 # ---------- 7. a finished Shorts job (copied from an engine run) ----------
 src = None
-for d in sorted((ROOT / "out").iterdir()):
+for d in (sorted((ROOT / "out").iterdir()) if (ROOT / "out").is_dir() else []):
     try:
         if src is None and d.is_dir() and json.loads((d / "report.json").read_text(encoding="utf-8")).get("mode") == "highlights" \
                 and (d / "longform.json").exists() and (d / "long.srt").exists() and (d / "final_part1.mp4").exists():
             src = d
     except (OSError, ValueError):
         pass
+if src is None:
+    print("SKIPPED the finished-Shorts-job checks: no saved Shorts run in out/ on this computer (videos are not in the repository)")
+    print()
+    if fails:
+        print(f"{len(fails)} FAILED: " + "; ".join(fails))
+        sys.exit(1)
+    print("ALL PASSED (finished-job checks skipped)")
+    sys.exit(0)
 check("an engine run in Shorts mode exists to copy from", src is not None)
 
 
