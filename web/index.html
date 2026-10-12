@@ -1578,6 +1578,31 @@ function drawPanels(rep, r) {
     };
     b.appendChild(go);
   }
+  // 1b. she talks about something for longer than her footage of it lasts
+  if ((rep.short_footage || []).length) {
+    const b = heads("Your footage is shorter than your words", "You talk about these for longer than the clips of them last, so something else is on screen for part of it. Tap one to see where. A few more seconds of each would cover it.");
+    rep.short_footage.forEach(n => {
+      const more = Math.max(1, +n.add || 1);
+      b.appendChild(seekRow(n.at, `You talk about this for ${secs(n.need)}, but ${n.clip || "your clip"} is ${secs(n.have)}. About ${more} more second${more === 1 ? "" : "s"} of it would cover your words: "${n.said}"`));
+    });
+    const go = el("button", "big secondary", "Add more footage and make it again");
+    go.style.marginTop = "12px";
+    go.onclick = () => {
+      notes = [clips.length ? "Add your extra footage, then tap Make my video. Your other clips are still here." : "Add all your clips again, plus the extra footage, then tap Make my video."];
+      show("pick"); render();
+    };
+    b.appendChild(go);
+  }
+  // 1c. she filmed far more than she talked about
+  if (rep.mode === "voice" && rep.clips_total && rep.voice && rep.voice < 50 && rep.cut_from_end >= 15 && rep.cut_from_end >= 0.4 * rep.clips_total) {
+    const b = heads("You filmed more than you talked about", `You filmed about ${mmss(rep.clips_total)} but your voice-over is ${mmss(rep.voice)}, so about ${secs(rep.cut_from_end)} of your footage wasn't used. If you want more of it in the video, record a longer voice memo (say a little about each room you filmed), add it, and make the video again. Keep it under a minute so it still fits a Short.`);
+    const go = el("button", "big secondary", "Add a longer voice memo");
+    go.onclick = () => {
+      notes = [clips.length ? "Add your longer voice memo, then tap Make my video. It replaces the old one, and your clips are still here." : "Add all your clips again, plus the longer voice memo, then tap Make my video."];
+      show("pick"); render();
+    };
+    b.appendChild(go);
+  }
   // 2. repeated lines that were cut
   if ((rep.retakes || []).length) {
     const b = heads("Repeated lines I cut", "You said these lines twice in a row. I kept the last time and cut the first. If I got it wrong, you can keep both.");

@@ -123,6 +123,20 @@ def not_shown_report(job, words, length):
         return []
 
 
+def short_footage_report(job, words, length):
+    """Things she talks about for longer than her footage of them lasts, from the saved clip scores (no AI call)."""
+    try:
+        data = json.loads((job / "match" / "scores.json").read_text(encoding="utf-8"))
+        phr = match.phrases(words, length)
+        texts = [p["text"] for p in phr]
+        if data.get("phrases") != texts or not data.get("usable"):
+            return []
+        times = [[p["start"], p["end"]] for p in phr]
+        return match.short_footage(data["scores"], times, texts, data["usable"], data.get("names"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
 def verify(final):
     info = ff.probe(final)
     v = next(s for s in info["streams"] if s["codec_type"] == "video")
@@ -329,6 +343,7 @@ def main(argv=None):
     extra = {}
     if voice:
         extra["not_shown"] = not_shown_report(job, words, length)
+        extra["short_footage"] = short_footage_report(job, words, length)
     skipped = [hers.get(n, n) for n in fit.pop("unused", [])]
     report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
               "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),

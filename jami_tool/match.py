@@ -480,7 +480,9 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
         info["passes"] = done
         (mdir / "scores.json").write_text(json.dumps({"key": key, "engine": engine, "passes": done, "phrases": [p["text"] for p in phr],
                                                       "phrase_times": [[round(p["start"], 2), round(p["end"], 2)] for p in phr],
-                                                      "frame_times": per_clip, "scores": scores}), encoding="utf-8")
+                                                      "frame_times": per_clip, "scores": scores,
+                                                      "usable": [round(float(u), 2) for u in usable],
+                                                      "names": list(names) if names else None}), encoding="utf-8")
         info.update(usage)
 
         S = [np.array(s, dtype=float) for s in scores]
@@ -579,6 +581,65 @@ def idea_for(text):
     if not chunk or not (m or peeled) or len(chunk.split()) < (2 if m else 1):
         return f"A short clip that shows \"{' '.join(t.split()[:8])}\""
     return f"A short clip of {chunk}"
+
+
+SHORT_SCORE = 7              # a clip "shows" a phrase when one of its frames scores at least this
+SHORT_LEAD = (5, 2)          # ... or when it is the clear leader for it: at least 5 and 2 points above the next clip
+SHORT_SLACK = 0.75           # seconds of her words a clip may overrun before it is worth a note
+SHORT_MIN_SPEECH = 2.0       # ignore bits of narration shorter than this
+
+
+def short_footage(scores, phrase_times, texts, usable, names=None, limit=3):
+    """Where she talks about something for longer than the clip that shows it lasts.
+
+    scores[clip][frame] = list of 0-10 per phrase; usable[clip] = seconds of that clip that can be used.
+    A clip "owns" a phrase when one frame scores 7 or more, or when it clearly leads the other clips (5 or more and 2 points
+    ahead: "perfect for grilling" scores 5-6 on the deck clip and about 0 on every other clip). For each clip, the
+    consecutive phrases it owns are added up and compared with the clip's length plus any clip that owns ALL of those phrases.
+    Returns [{'at', 'said', 'clip', 'need', 'have', 'add'}], at most `limit`, biggest shortfall kept, in time order.
+
+    Judged by the model's own reading of the clips, so it stays quiet when another clip is believed to show the same thing.
+    """
+    n = len(texts)
+    if not scores or n == 0 or len(phrase_times) != n or len(usable) != len(scores):
+        return []
+    best = np.full((len(scores), n), -1.0)   # best frame score per clip and phrase
+    for i, clip in enumerate(scores):
+        for row in clip:
+            if row is not None and len(row) == n:
+                best[i] = np.maximum(best[i], np.array(row, dtype=float))
+    dur = [max(0.0, float(phrase_times[j][1]) - float(phrase_times[j][0])) for j in range(n)]
+    owners = []
+    for j in range(n):
+        col = best[:, j]
+        own = {i for i in range(len(scores)) if col[i] >= SHORT_SCORE}
+        if len(scores) > 1:
+            order = np.argsort(-col)
+            top, second = int(order[0]), int(order[1])
+            if col[top] >= SHORT_LEAD[0] and col[top] - col[second] >= SHORT_LEAD[1]:
+                own.add(top)
+        owners.append(own)
+    found, seen = [], set()
+    for c in range(len(scores)):
+        run = []
+        for j in range(n + 1):
+            if j < n and c in owners[j] and (not run or j - run[-1] <= 2):   # one phrase nobody owns does not end a run
+                run.append(j)
+                continue
+            if run:
+                need = sum(dur[k] for k in run if c in owners[k])
+                co = set.intersection(*[owners[k] for k in run]) - {c}
+                have = float(usable[c]) + sum(float(usable[o]) for o in co)
+                key = (run[0], run[-1])
+                if need >= SHORT_MIN_SPEECH and need > have + SHORT_SLACK and key not in seen:
+                    seen.add(key)
+                    said = " ".join(texts[k].strip().rstrip(",;: ") for k in run if c in owners[k])
+                    found.append({"at": round(float(phrase_times[run[0]][0]), 1), "said": said,
+                                  "clip": names[c] if names and c < len(names) else None,
+                                  "need": round(need, 1), "have": round(have, 1), "add": int(np.ceil(need - have))})
+            run = [j] if (j < n and c in owners[j]) else []
+    found.sort(key=lambda f: (-(f["need"] - f["have"]), f["at"]))
+    return sorted(found[:limit], key=lambda f: f["at"])
 
 
 def not_shown(scores, phrase_times, texts, limit=3):
