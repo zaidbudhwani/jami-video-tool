@@ -92,8 +92,10 @@ def run(page, ctx):
     print("1. Upload page: what are you making?", flush=True)
     page.goto(ctx.BASE)
     expect(page.locator("#drop")).to_be_visible()
-    check("the page asks 'What are you making?' near the top", "what are you making?" in page.locator("#modeCard").inner_text().lower()
-          and page.locator("#modeCard").bounding_box()["y"] < 300)
+    box = page.locator("#modeCard").bounding_box()
+    check("the page asks 'What are you making?' on the first phone screen, no scrolling",
+          "what are you making?" in page.locator("#modeCard").inner_text().lower()
+          and box["y"] + box["height"] <= 900, box)
     check("'A video from my clips' is picked by default", page.is_checked('input[name="mode"][value="clips"]'))
     check("both choices are named in her words", "A video from my clips" in page.locator("#modeCard").inner_text()
           and "Shorts from a long video" in page.locator("#modeCard").inner_text())
