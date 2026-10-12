@@ -1,4 +1,4 @@
-"""Run every unit test suite (tests/test_*.py) and print one summary. No AI calls, no network.
+r"""Run every unit test suite (tests/test_*.py) and print one summary. No AI calls, no network.
 
     venv\Scripts\python tests\run_all.py            (add -v to see each suite's output, or name suites: run_all.py engine content)
 
