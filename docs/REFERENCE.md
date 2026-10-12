@@ -1,5 +1,9 @@
 # Jami Video Tool
 
+> **The long reference.** Settings, `report.json` / `copy.json` fields, website endpoints, long video mode and the history of
+> decisions. It grew during the build, so its first sections ("Before you start", "Setup") are older than the installers:
+> to install, use `../README.md` or `INSTALL.md`. To understand the project, start with `ARCHITECTURE.md`.
+
 BUS 475 project. Turns Jami Gordon's raw phone clips and voice-overs into finished YouTube Shorts.
 
 Group: Zaid, Joshua, Braylon
