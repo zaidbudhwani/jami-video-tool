@@ -37,7 +37,7 @@ JOB_RE = re.compile(r"^[a-z0-9-]+\Z")   # \Z, not $: a trailing newline must not
 SERVE = {"copy.json": "application/json", "ai_prompt.txt": "text/plain"}
 VIDEO_OUT = re.compile(r"^final(_part\d{1,2})?\.mp4$")
 PUBLIC = {"/login", "/api/login", "/api/local-reset", "/healthz", "/api/help",
-          "/manifest.webmanifest", "/sw.js", "/assets/icon-192.png", "/assets/icon-512.png"}
+          "/manifest.webmanifest", "/sw.js", "/assets/icon-192.png", "/assets/icon-512.png", "/static/scene3d.js"}
 
 app = FastAPI(title="Jami Video Tool")
 auth.bootstrap()

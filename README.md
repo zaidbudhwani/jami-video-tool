@@ -658,6 +658,13 @@ players entering when a result loads, and the week card, its sentence and its re
   as the progress bar fills; when the result is ready the phone spins once and the scene is taken down. It is skipped with
   reduced motion, with no WebGL, on very low-power computers (2 cores or fewer) and in data-saver mode, pauses when the card or
   tab is not visible, and frees its WebGL context when it ends.
+- **Four different scenes, one for each place** (all in `web/src/scene3d.src.js`, same safety rules): the processing screen
+  shows her clips orbiting a phone and being drawn into it; the **sign-in page** shows a little house with warm windows and a
+  brass key circling it; the **start page** (while no clips are chosen, gone once she picks some, back after "Start over")
+  shows what the tool does as a picture: clips go in on the left, captions are made in the middle, a finished card with its title comes out on the right, and light flows through all three; and the **result page** opens with the finished video's own first picture
+  (`/api/jobs/<id>/thumb.jpg`) on a card that spins in while YouTube, TikTok, Instagram and Facebook badges fly into orbit
+  and a few sparks burst, then it folds away so the video is right at the top. `scene3d.js` is the one file the sign-in
+  page may fetch signed out (`PUBLIC` in `web/app.py`).
 - **Extra polish:** softer expo easing on entrances, a ring that opens around a finished step's tick, a glow and slow shine on the
   progress bar, and the My videos numbers counting up the first time they show.
 - **React Bits** was not added: it is React-only and this site has no React or bundler. The staggered list entrance is

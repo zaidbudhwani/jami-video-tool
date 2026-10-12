@@ -37,6 +37,25 @@
 </style>
 </head>
 <body>
+<script type="module">
+// The same quiet 3D scene as on the other pages. Skipped for reduced motion, low-power computers and data saver; any
+// failure simply leaves the form as it was.
+(async () => {
+  try {
+    const c = navigator.connection;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || (c && c.saveData) ||
+        (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2)) return;
+    const mod = await import("/static/scene3d.js");
+    const f = document.getElementById("f");
+    const stage = document.createElement("div");
+    stage.id = "stage3d";
+    stage.setAttribute("aria-hidden", "true");
+    stage.style.cssText = "height:150px;margin:-14px -10px 4px;border-radius:12px;overflow:hidden;position:relative";
+    f.insertBefore(stage, f.firstChild);
+    if (!mod.mount(stage, { kind: "house" })) stage.remove();
+  } catch (e) { /* the form works without it */ }
+})();
+</script>
 <form id="f">
   <div class="mark" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg></div>
   <h1>Jami's Video Maker</h1>

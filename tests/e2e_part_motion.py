@@ -251,3 +251,96 @@ def run(page, ctx):
         ctx.check("reduced motion: no 3D scene", rp.locator("#stage3d").count() == 0)
     finally:
         rm.close()
+
+    # --- the same scene on the sign-in page, the start page and the "ready" moment ---
+    print("3D on sign-in, start and result pages", flush=True)
+    import io
+    from PIL import Image
+    errs_h = []
+    page.on("pageerror", lambda e: errs_h.append(str(e)))
+    webgl2 = page.evaluate("""() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } }""")
+    anon = page.context.browser.new_context(viewport={"width": 430, "height": 900})
+    try:
+        ctx.check("the scene file is public (the sign-in page needs it)", anon.request.get(ctx.BASE + "/static/scene3d.js").ok)
+        ap = anon.new_page()
+        aerrs = []
+        ap.on("pageerror", lambda e: aerrs.append(str(e)))
+        ap.goto(ctx.BASE + "/login")
+        if webgl2:
+            try:
+                ap.wait_for_selector("#stage3d canvas", timeout=15000)
+                ok = True
+            except Exception:
+                ok = False
+            ctx.check("sign-in page shows the 3D scene", ok)
+            ap.wait_for_timeout(1500)
+            ap.screenshot(path=ctx.SHOTS / "motion3d-2-signin.png")
+            ctx.check("the sign-in form is still usable (fields are visible)", ap.locator("#u").is_visible() and ap.locator("#p").is_visible())
+        ctx.check("no JavaScript errors on the sign-in page", not aerrs, "; ".join(aerrs[:2]))
+    finally:
+        anon.close()
+
+    # the start page: scene while nothing is chosen, gone when clips are picked, back after clearing
+    page.goto(ctx.BASE)
+    page.wait_for_function("window.Motion !== undefined", timeout=10000)
+    if webgl2:
+        try:
+            page.wait_for_selector("#stage3d-hero canvas", timeout=15000)
+            ok = True
+        except Exception:
+            ok = False
+        ctx.check("start page shows the 3D scene while nothing is chosen", ok)
+        page.wait_for_timeout(1500)
+        page.screenshot(path=ctx.SHOTS / "motion3d-3-start.png")
+        ctx.check("it sits above the form and does not hide the 'Add your clips' button", page.locator("#drop").is_visible())
+        tiny = ctx.ROOT / "tests" / "shots" / "tiny.mp4"
+        import subprocess, sys as _sys
+        _sys.path.insert(0, str(ctx.ROOT))
+        from jami_tool.config import FFMPEG
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=160x284:d=1:r=30", "-pix_fmt", "yuv420p", str(tiny)], check=True)
+        page.set_input_files("#files", [str(tiny)])
+        page.wait_for_selector("#clips li.clip")
+        page.wait_for_timeout(1800)
+        ctx.check("choosing clips takes the scene down", page.locator("#stage3d-hero").count() == 0)
+        page.click("#reset")
+        page.click("#resetYes")
+        try:
+            page.wait_for_selector("#stage3d-hero canvas", timeout=15000)
+            back = True
+        except Exception:
+            back = False
+        ctx.check("clearing the clips brings it back", back)
+
+    # the ready moment: the finished video's first picture on the phone, then it folds away
+    buf = io.BytesIO()
+    Image.new("RGB", (270, 480), (180, 120, 60)).save(buf, "JPEG")
+    page.route("**/api/jobs/*/thumb.jpg", lambda r: r.fulfill(status=200, content_type="image/jpeg", body=buf.getvalue()))
+    page.evaluate("""() => { jobId = 'motion-test-job'; document.getElementById('pick').classList.add('hidden'); }""")
+    if webgl2:
+        page.evaluate("document.getElementById('done').classList.remove('hidden')")
+        try:
+            page.wait_for_selector("#done #stage3d-hero canvas", timeout=15000)
+            ok = True
+        except Exception:
+            ok = False
+        ctx.check("the result page opens with the phone showing the finished video", ok)
+        page.wait_for_timeout(1300)
+        page.screenshot(path=ctx.SHOTS / "motion3d-4-ready.png")
+        page.wait_for_timeout(5200)
+        ctx.check("then it folds away so the video is right at the top", page.locator("#stage3d-hero").count() == 0)
+    page.unroute("**/api/jobs/*/thumb.jpg")
+    page.evaluate("document.getElementById('done').classList.add('hidden'); document.getElementById('pick').classList.remove('hidden')")
+    ctx.check("no JavaScript errors from the extra scenes", not errs_h, "; ".join(errs_h[:3]))
+
+    # reduced motion: none of the three
+    rm2 = page.context.browser.new_context(reduced_motion="reduce", viewport={"width": 430, "height": 900})
+    try:
+        rp2 = rm2.new_page()
+        rp2.goto(ctx.BASE + "/login")
+        rp2.wait_for_timeout(1500)
+        ctx.check("reduced motion: no scene on the sign-in page", rp2.locator("#stage3d").count() == 0)
+        rp2.fill("#u", "tester"); rp2.fill("#p", ctx.PASSWORD); rp2.click("#b"); rp2.wait_for_url(ctx.BASE + "/")
+        rp2.wait_for_timeout(1500)
+        ctx.check("reduced motion: no scene on the start page", rp2.locator("#stage3d-hero").count() == 0)
+    finally:
+        rm2.close()

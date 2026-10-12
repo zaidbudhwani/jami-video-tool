@@ -106,6 +106,55 @@
     }
   }
 
+  /* ---------- the same scene in two more places: the start page while nothing is chosen, and the "ready" moment ---------- */
+  var hero = null, heroLoading = false;
+  function removeHero(animated) {
+    if (!hero) return;
+    var h = hero;
+    hero = null;
+    var finish = function () {
+      try { h.scene.dispose(); } catch (e) { /* already gone */ }
+      if (h.stage.parentNode) h.stage.parentNode.removeChild(h.stage);
+    };
+    if (animated && window.gsap && can()) {
+      window.gsap.to(h.stage, { height: 0, marginBottom: 0, opacity: 0, duration: 0.45, ease: "power2.inOut", onComplete: finish });
+      window.setTimeout(finish, 1200);
+    } else finish();
+  }
+  function placeHero(parent, opts, then) {
+    if (!can() || hero || heroLoading || lowPower()) return;
+    heroLoading = true;
+    import("/static/scene3d.js").then(function (mod) {
+      heroLoading = false;
+      if (hero || !parent.isConnected) return;
+      var stage = document.createElement("div");
+      stage.id = "stage3d-hero";
+      stage.setAttribute("aria-hidden", "true");
+      stage.style.cssText = "height:" + (opts.height || 180) + "px;margin:0 0 12px;border-radius:14px;overflow:hidden;position:relative;" +
+        "background:radial-gradient(120% 90% at 50% 0%,var(--accent-soft),transparent 70%)";
+      parent.insertBefore(stage, parent.firstChild);
+      var s = mod.mount(stage, { kind: opts.kind, idle: !!opts.idle });
+      if (!s) { stage.remove(); return; }
+      hero = { stage: stage, scene: s };
+      if (then) then(s);
+    }).catch(function () { heroLoading = false; });
+  }
+  function startPageHero() {   // upload page, while no clips are chosen
+    var pick = $("pick"), list = $("list");
+    if (!pick || !list || shown(list) || shown($("working")) || shown($("done"))) return;
+    placeHero(pick, { kind: "flow", height: 180 });
+  }
+  function readyHero() {       // result page: her finished video's first picture on the phone, spinning into place
+    var doneCard = $("done");
+    if (!doneCard || typeof jobId === "undefined" || !jobId || shown($("exampleBar"))) return;
+    removeHero(false);
+    placeHero(doneCard, { kind: "ready", height: 210 }, function (s) {
+      s.setPoster("/api/jobs/" + jobId + "/thumb.jpg");
+      s.setDone();
+      window.setTimeout(function () { removeHero(true); }, 3800);
+    });
+  }
+
   /* ---------- numbers that count up the first time they show ---------- */
   function countUp(el) {
     // The number in the page is always the true one (screen readers, copy/paste and tests read it). The counting is a
@@ -201,6 +250,14 @@
         .observe(fillBar, { attributes: true, attributeFilter: ["style"] });
     }
     watchReveal($("failed"), function () { endScene(false); });
+    // the start page's scene: there while no clips are chosen, gone once she picks some, back after "Start over"
+    var startList = $("list");
+    if (startList) {
+      new MutationObserver(function () { if (shown(startList)) removeHero(true); else startPageHero(); })
+        .observe(startList, { attributes: true, attributeFilter: ["class"] });
+      startPageHero();
+    }
+    watchReveal(working, function () { removeHero(false); });
     var steps = $("steps");
     if (steps) {
       var seen = new WeakMap();   // li -> last state, so a poll that rewrites the same class does nothing
@@ -230,7 +287,8 @@
     /* 2. results (index.html) */
     var done = $("done");
     watchReveal(done, function (el) {
-      endScene(true);
+      endScene(false);
+      readyHero();
       var cards = Array.prototype.filter.call(el.children, function (c) { return !c.classList.contains("hidden"); });
       enter(cards, { stagger: 0.045 });
     });

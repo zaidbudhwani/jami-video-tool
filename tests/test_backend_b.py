@@ -480,8 +480,13 @@ check("only the two icons are served from /assets (even signed in)", jami.get("/
       and anon.get("/assets/make_icons.py", follow_redirects=False).status_code in (303, 401))
 check("other pages still need sign-in", anon.get("/api/videos").status_code == 401 and anon.get("/").status_code in (200, 303) and "/login" in str(anon.get("/", follow_redirects=False).headers.get("location", "/login")))
 check("login page is still public", anon.get("/login").status_code == 200)
-check("public routes changed by this lane are only the four", W.PUBLIC - {"/login", "/api/login", "/api/local-reset", "/healthz", "/api/help"} ==
-      {"/manifest.webmanifest", "/sw.js", "/assets/icon-192.png", "/assets/icon-512.png"})
+check("public routes added since the first login are only these five (the 3D scene file is for the sign-in page)",
+      W.PUBLIC - {"/login", "/api/login", "/api/local-reset", "/healthz", "/api/help"} ==
+      {"/manifest.webmanifest", "/sw.js", "/assets/icon-192.png", "/assets/icon-512.png", "/static/scene3d.js"})
+check("the scene file is served signed out, the other motion files are not",
+      anon.get("/static/scene3d.js", follow_redirects=False).status_code == 200
+      and anon.get("/static/gsap.min.js", follow_redirects=False).status_code in (303, 401)
+      and anon.get("/static/motion.js", follow_redirects=False).status_code in (303, 401))
 
 print(f"\n{'ALL PASSED' if not fails else str(len(fails)) + ' FAILED: ' + '; '.join(fails)}")
 shutil.rmtree(DATA, ignore_errors=True)
