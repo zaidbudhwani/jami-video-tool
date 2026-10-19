@@ -22,6 +22,10 @@ CAPTION_MIN_WORDS, CAPTION_MAX_WORDS = 2, 4
 CAPTION_MIN_SECONDS = 1.0
 
 MUSIC_DB = -22.0
+# The music_db setting is a level in dB (-22 = the default, higher = louder). It is applied as the bed's integrated loudness
+# (LUFS) = music_db + MUSIC_LUFS_OFFSET, so the default bed sits 20 LU under her voice (-34 vs -14 LUFS) and the loudest
+# allowed setting (-14) is still 12 LU under it: the voice is always the main thing, whatever track is used.
+MUSIC_LUFS_OFFSET = -12.0
 VOICE_LUFS = -14.0            # YouTube's playback loudness
 PEAK_LIMIT_DB = -1.0          # no finished video may peak above this (true peak, measured on the ENCODED file)
 TRUE_PEAK_TARGET = -2.0       # what the leveller aims for: AAC encoding adds up to about 1 dB of overshoot on top
