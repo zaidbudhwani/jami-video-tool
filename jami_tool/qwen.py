@@ -11,7 +11,7 @@ import time
 
 import httpx
 
-from . import ai
+from . import ai, settings
 
 DEFAULT_BASE = "https://openrouter.ai/api/v1"
 RETRIES = 2                     # extra tries for busy/temporary errors
@@ -74,6 +74,8 @@ def _is_param_complaint(status, body):
 
 def chat(content_parts, schema, timeout=120.0):
     """One scoring request. Returns (parsed_json, {input_tokens, output_tokens, cost_usd}). Raises QwenError."""
+    if not settings.other_ai_authorized():   # last line of defence: nothing leaves the computer for a provider she has not approved
+        raise QwenError("This provider is not approved for her content", 403)
     key = ai.openrouter_key()
     if not key:
         raise QwenError("No OpenRouter key", 401)

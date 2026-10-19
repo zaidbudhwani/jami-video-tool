@@ -90,7 +90,7 @@ def clean_values(changes):
     import math
     out = {}
     for k, v in (changes if isinstance(changes, dict) else {}).items():
-        if k not in S.DEFAULTS:
+        if k not in S.DEFAULTS or k == "match_engine":   # the website never chooses who reads her pictures
             continue
         want = S.DEFAULTS[k]
         if k == "format":

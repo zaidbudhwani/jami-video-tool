@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 FAKE_KEY = "sk-or-FAKE-TEST-KEY-0123456789"
 os.environ["OPENROUTER_API_KEY"] = FAKE_KEY          # only inside this test process
+os.environ["JAMI_ALLOW_OTHER_AI"] = "1"            # the explicit authorization a hand-run comparison uses (never set on the website)
 
 from jami_tool import ai, assemble, ff, match, qwen, settings  # noqa: E402
 from jami_tool.config import CLAUDE_MODEL  # noqa: E402

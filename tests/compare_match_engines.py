@@ -12,6 +12,7 @@ Per engine it records cost, seconds, stability between runs, accuracy against a 
 other engines, and what the real decision step (match.plan) would do with each run's scores. Scores are injected into
 match.plan, so the decision step never calls a model. Keys and response bodies are never printed or saved.
 """
+import os
 import argparse
 import json
 import random
@@ -433,6 +434,7 @@ def main(argv=None):
     if not a.mock and not a.send_footage_ok:
         print(REFUSAL)
         return 2
+    os.environ["JAMI_ALLOW_OTHER_AI"] = "1"   # this hand-run tool is the separate, explicit authorization (it needs --send-footage-ok or --mock to get here)
     engines = [e.strip() for e in a.engines.split(",") if e.strip()]
     if not engines or any(e not in ENGINES for e in engines) or a.runs < 1:
         print(f"Engines must be from {', '.join(ENGINES)} and --runs at least 1.")

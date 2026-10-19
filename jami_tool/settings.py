@@ -41,6 +41,7 @@ DEFAULTS = {
 }
 
 ENGINES = ("claude", "qwen", "qwen_video")
+EXPERIMENTAL = ("qwen", "qwen_video")   # other outside providers: NOT approved for her content (only Claude is)
 LOCAL_ENGINES = ("clip",)      # on-laptop matcher (jami_tool/localmatch.py): accepted, never the default
 FORMAT_KEYS = ("auto", "house_tour", "recipe", "tips", "market_update", "qa")
 
@@ -66,6 +67,13 @@ def clamp_highlights(value):
     return max(0, min(5, n))
 
 
+def other_ai_authorized():
+    """May an outside AI provider other than Claude be used? Only for a separate, explicit run: the process must have
+    JAMI_ALLOW_OTHER_AI=1 in its environment (a person running an approved comparison by hand does that). The website
+    (JAMI_HOSTED=1) can never be authorized this way, whatever the environment or a request says."""
+    return os.environ.get("JAMI_ALLOW_OTHER_AI") == "1" and os.environ.get("JAMI_HOSTED") != "1"
+
+
 def clamp(s):
     for k, (lo, hi) in LIMITS.items():
         s[k] = min(hi, max(lo, float(s[k])))
@@ -76,7 +84,7 @@ def clamp(s):
     s["highlights"] = clamp_highlights(s.get("highlights"))
     s["cut_retakes"] = s["cut_retakes"] is not False   # on unless she explicitly keeps both takes
     s["hints"] = " ".join(str(s["hints"] or "").split())[:400]
-    if s.get("match_engine") not in ENGINES + LOCAL_ENGINES:
+    if s.get("match_engine") not in ENGINES + LOCAL_ENGINES or (s["match_engine"] in EXPERIMENTAL and not other_ai_authorized()):
         s["match_engine"] = "claude"
     if s["format"] not in FORMAT_KEYS:
         s["format"] = "auto"
