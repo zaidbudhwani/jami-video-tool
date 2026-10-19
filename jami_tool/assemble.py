@@ -8,10 +8,10 @@ import json
 from pathlib import Path
 
 from . import deadstart, ff, match, quality, settings
-from .config import FPS, HDR_TRANSFERS, HEIGHT, MAX_OVERRUN_RATIO, MAX_SHORTFALL_RATIO, TONEMAP, WIDTH
+from .config import FPS, HDR_TRANSFERS, HEIGHT, MAX_OVERRUN_RATIO, MAX_SHORTFALL_RATIO, SCALER, TONEMAP, WIDTH
 from .errors import JamiError
 
-FRAME = (f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
+FRAME = (f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:flags={SCALER},"
          f"crop={WIDTH}:{HEIGHT},setsar=1,fps={FPS},format=yuv420p")
 ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
           "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]

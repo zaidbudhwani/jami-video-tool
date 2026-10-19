@@ -21,14 +21,15 @@ from pathlib import Path
 
 from . import (ai, assemble, captions, denoise, facecrop, ff, highlights, local_copy, longform, match, music, own_audio,
                quality, settings, silence, transcribe, writer)
-from .config import FFMPEG, AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, VOICE_LUFS, WIDTH
+from .config import (FFMPEG, AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, PEAK_LIMIT_DB, TRUE_PEAK_TARGET, VOICE_LUFS,
+                     WIDTH)
 from .errors import JamiError
 from .inputs import find_inputs
 
 
 def loudness_filter(job_dir, src, window):
     """Two passes: measure the sound, then apply exactly what is needed. One pass lands 1-2 dB under the target."""
-    base = f"loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11"
+    base = f"loudnorm=I={VOICE_LUFS}:TP={TRUE_PEAK_TARGET}:LRA=11"
     try:
         p = subprocess.run([FFMPEG, "-hide_banner", "-nostats", *window, "-i", src, "-vn", "-af", base + ":print_format=json",
                             "-f", "null", "-"], cwd=job_dir, capture_output=True, text=True, encoding="utf-8",
@@ -41,6 +42,66 @@ def loudness_filter(job_dir, src, window):
                 f":measured_thresh={vals['input_thresh']}:offset={vals['target_offset']}:linear=true")
     except Exception:
         return base   # if measuring fails the single pass still works
+
+
+# Last safety on the sound before encoding: catches peaks the leveller lets through (its own overshoot, the music added on
+# top). Run at 4x the sample rate so it also catches the peaks BETWEEN samples, which is where AAC encoding pushes a file
+# over. Only touches the loudest instants; speech level is unchanged. level=0: never turns the sound up.
+def peak_guard(ceiling_db):
+    return (f"aresample={4 * int(AUDIO_RATE)},alimiter=limit={10 ** (ceiling_db / 20):.4f}:attack=1:release=20:level=0"
+            f":latency=1,aresample={AUDIO_RATE}")
+
+
+PEAK_GUARD = peak_guard(TRUE_PEAK_TARGET)
+
+
+def measure_loudness(path):
+    """Integrated loudness (LUFS) and true peak (dBTP) of a file's sound, as a player decodes it. None if unreadable."""
+    p = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "ebur128=peak=true",
+                        "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    tail = p.stderr[p.stderr.rfind("Summary:"):]
+    i, tp = re.search(r"I:\s+(-?[\d.]+|-inf)", tail), re.search(r"Peak:\s+(-?[\d.]+|-inf)", tail)
+    if not i or not tp:
+        return None
+    return {"lufs": float(i.group(1)), "true_peak": float(tp.group(1))}
+
+
+def enforce_peak(job_dir, out):
+    """Re-measure the ENCODED file; if AAC pushed a peak over PEAK_LIMIT_DB, shave just those peaks (picture copied).
+    Each try starts again from the first encode, so the finished sound has been re-encoded once at most.
+    Returns the true peak after the check, or None if it could not be measured."""
+    job_dir = Path(job_dir)
+    m = measure_loudness(job_dir / out)
+    if not m or not math.isfinite(m["true_peak"]) or m["true_peak"] <= PEAK_LIMIT_DB:
+        return m and m["true_peak"]
+    first = Path(out).with_name(Path(out).stem + "_loud.mp4")
+    tmp = Path(out).with_name(Path(out).stem + "_peak.mp4")
+    (job_dir / out).replace(job_dir / first)
+    orig = peak = m["true_peak"]
+    ceiling = PEAK_LIMIT_DB
+    try:
+        for k in range(4):   # usually one try. A lower ceiling on the peaks only: speech loudness stays where it was
+            ceiling -= peak - PEAK_LIMIT_DB + 0.2
+            shave = (peak_guard(ceiling) if k < 3
+                     else f"volume={PEAK_LIMIT_DB - 0.5 - orig:.2f}dB")   # last resort: everything down
+            ff.run(["-i", first, "-map", "0:v", "-map", "0:a", "-c:v", "copy", "-af", shave,
+                    "-c:a", "aac", "-b:a", "192k", "-ar", AUDIO_RATE, "-map_metadata", "-1", "-movflags", "+faststart",
+                    tmp], cwd=job_dir, what="Final sound level check")
+            m = measure_loudness(job_dir / tmp)
+            if not m:
+                break
+            peak = m["true_peak"]
+            if peak <= PEAK_LIMIT_DB:
+                break
+        if m:
+            (job_dir / tmp).replace(job_dir / out)
+    finally:
+        if not (job_dir / out).exists():
+            (job_dir / first).replace(job_dir / out)   # never lose the video over the level check
+        (job_dir / first).unlink(missing_ok=True)
+        (job_dir / tmp).unlink(missing_ok=True)
+    m = measure_loudness(job_dir / out)
+    return m and m["true_peak"]
 
 
 MAX_RATE, BUF_SIZE = "8M", "16M"   # keeps a minute of busy footage near 60 MB at most: quick to send to a phone
@@ -61,9 +122,9 @@ def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=No
     level = f"{src}{loudness_filter(job_dir, voice or video, window)},aresample={AUDIO_RATE},aformat=channel_layouts=stereo"
     if music_wav:
         args += ["-i", music_wav]
-        audio = f"{level}[vo];[vo][{2 if voice else 1}:a]amix=inputs=2:duration=first:normalize=0[a]"
+        audio = f"{level}[vo];[vo][{2 if voice else 1}:a]amix=inputs=2:duration=first:normalize=0,{PEAK_GUARD}[a]"
     else:
-        audio = f"{level}[a]"
+        audio = f"{level},{PEAK_GUARD}[a]"
     graph = f"[0:v]subtitles={ass}[v];{audio}"
     ff.run([*args, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-maxrate", MAX_RATE, "-bufsize", BUF_SIZE,
@@ -71,6 +132,7 @@ def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=No
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
             "-c:a", "aac", "-b:a", "192k", "-ar", AUDIO_RATE, "-shortest", "-map_metadata", "-1", "-map_chapters", "-1",
             "-movflags", "+faststart", out], cwd=job_dir, what="Final render")
+    return enforce_peak(job_dir, out)
 
 
 def fix_words(words):

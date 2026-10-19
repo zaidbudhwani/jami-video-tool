@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from . import ai, ff, local_copy, own_audio, settings, silence, transcribe
-from .config import CLAUDE_MODEL, HDR_TRANSFERS, HEIGHT, OUT_DIR, TONEMAP
+from .config import CLAUDE_MODEL, HDR_TRANSFERS, HEIGHT, OUT_DIR, SCALER, TONEMAP
 from .errors import JamiError, NoSpeechError
 
 MIN_LEN, MAX_LEN = 25.0, 58.0      # seconds a Short may be cut to (before pauses and fillers are taken out)
@@ -555,7 +555,7 @@ def cut_window(src, start, end, out, prev_end=None, next_start=None, duration=No
     video = next((x for x in info["streams"] if x.get("codec_type") == "video"), None)
     hdr = bool(video) and video.get("color_transfer") in HDR_TRANSFERS
     # never bigger than a Short needs: a 4K clip keeps 1920 rows, which is all the face-centred crop can use
-    vf = (TONEMAP if hdr else "") + f"scale=-2:'min(ih,{HEIGHT})',format=yuv420p"
+    vf = (TONEMAP if hdr else "") + f"scale=-2:'min(ih,{HEIGHT})':flags={SCALER},format=yuv420p"
     audio = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"] if ff.has_stream(info, "audio") else ["-an"]
     ff.run(["-xerror", "-ss", f"{s:.3f}", "-i", src, "-t", f"{e - s:.3f}", "-vf", vf,
             "-c:v", "libx264", "-preset", "fast", "-crf", "18",

@@ -15,6 +15,20 @@ FILLERS = {"um", "umm", "uh", "uhh", "uhm", "er", "erm", "ah", "hmm", "hm", "mm"
 FILLER_PAD = 0.04   # tight cut around a removed "um" so it doesn't sound chopped
 
 
+JOIN_FADE = 0.005   # 5 ms fade on each side of a cut: removes the click where two pieces of sound meet, too short to hear
+
+
+def join_fades(i, a, b, n):
+    """Filter text for kept piece i of n (a..b seconds): a 5 ms fade where it meets another piece, nothing at the
+    very start or end of the sound. A hard cut between two waveforms leaves a step that plays as a click."""
+    f = ""
+    if i > 0:
+        f += f",afade=t=in:st=0:d={JOIN_FADE}"
+    if i < n - 1 and b - a > 4 * JOIN_FADE:
+        f += f",afade=t=out:st={b - a - JOIN_FADE:.4f}:d={JOIN_FADE}"
+    return f
+
+
 def is_filler(w):
     return w["word"].strip(" ,.!?-…").lower() in FILLERS
 
@@ -65,7 +79,8 @@ def trim_silence(voice, words, job_dir):
     job_dir = Path(job_dir)
     total = ff.probe(voice)["duration"]
     segs = keep_segments(words, total)
-    parts = "".join(f"[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS[s{i}];" for i, (a, b) in enumerate(segs))
+    parts = "".join(f"[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS{join_fades(i, a, b, len(segs))}[s{i}];"
+                    for i, (a, b) in enumerate(segs))
     chain = "".join(f"[s{i}]" for i in range(len(segs)))
     out = job_dir / "voice_trimmed.wav"
     ff.run(["-i", voice, "-filter_complex", f"{parts}{chain}concat=n={len(segs)}:v=0:a=1,aresample={AUDIO_RATE}[a]",

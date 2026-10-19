@@ -23,6 +23,12 @@ CAPTION_MIN_SECONDS = 1.0
 
 MUSIC_DB = -22.0
 VOICE_LUFS = -14.0            # YouTube's playback loudness
+PEAK_LIMIT_DB = -1.0          # no finished video may peak above this (true peak, measured on the ENCODED file)
+TRUE_PEAK_TARGET = -2.0       # what the leveller aims for: AAC encoding adds up to about 1 dB of overshoot on top
+
+# Resizing filter for every scale step. ffmpeg's default (bicubic, fast rounding, chroma not interpolated) is softer;
+# lanczos keeps more detail when a square, sideways or 1080p clip is enlarged for the 1080x1920 frame. No effect added.
+SCALER = "lanczos+accurate_rnd+full_chroma_int"
 
 # Clips vs voice length sanity checks ("far apart" = fail loudly)
 MAX_SHORTFALL_RATIO = 0.5     # clips cover less than half the voice -> fail

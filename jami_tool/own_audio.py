@@ -10,13 +10,13 @@ from pathlib import Path
 
 from . import facecrop, ff, settings, silence, transcribe
 from .assemble import ENCODE, FRAME, check_clip
-from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, TONEMAP, WIDTH
+from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, SCALER, TONEMAP, WIDTH
 from .errors import JamiError, NoSpeechError
 
 MIN_PART = 15.0  # never make a part shorter than this unless the whole video is
 
 
-FIT = (f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,"
+FIT = (f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:flags={SCALER},"
        f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={FPS},format=yuv420p")
 
 
@@ -76,7 +76,8 @@ def join(clips, job):
 
 def cut_pauses(job, segs):
     """Keep only the spoken segments, cutting video and audio together."""
-    parts = "".join(f"[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}];[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS[a{i}];"
+    parts = "".join(f"[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}];"
+                    f"[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS{silence.join_fades(i, a, b, len(segs))}[a{i}];"
                     for i, (a, b) in enumerate(segs))
     chain = "".join(f"[v{i}][a{i}]" for i in range(len(segs)))
     graph = f"{parts}{chain}concat=n={len(segs)}:v=1:a=1[v][a]"

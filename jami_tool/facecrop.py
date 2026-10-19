@@ -9,7 +9,7 @@ import subprocess
 
 import numpy as np
 
-from .config import FFMPEG, HEIGHT, ROOT, WIDTH
+from .config import FFMPEG, HEIGHT, ROOT, SCALER, WIDTH
 
 MODEL = ROOT / "assets" / "models" / "blaze_face_short_range.tflite"
 SAMPLE_FPS = 2
@@ -120,5 +120,5 @@ def plan_crop(path, info):
     for (_, _, end, _), x in reversed(list(zip(stretches[:-1], xs_px[:-1]))):
         expr = f"if(lt(t\\,{end:.2f})\\,{x}\\,{expr})"
     faces = sum(1 for s in stretches if s[0] == "face")
-    return (f"scale=-2:{HEIGHT},crop={WIDTH}:{HEIGHT}:{expr}:0",
+    return (f"scale=-2:{HEIGHT}:flags={SCALER},crop={WIDTH}:{HEIGHT}:{expr}:0",
             f"{faces} on-camera stretch(es), {len(stretches) - faces} showing the scene")
