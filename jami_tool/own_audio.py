@@ -332,7 +332,7 @@ def prepare(clips, job, reuse=None):
     total = ff.probe(joined)["duration"]
     check_speech(words, total)
 
-    print("2/6 Trimming pauses over 0.7s...")
+    print(f"2/6 Trimming pauses over {settings.get('pause_gap'):g}s...")
     fields = {}
     work = words
     retakes = find_retakes(words) if settings.get("cut_retakes") else []

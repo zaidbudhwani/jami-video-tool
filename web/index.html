@@ -1330,8 +1330,11 @@ function finish(id, r) {
   if (rep.cut_from_end > 1) chips.push(`<span class="chip">Cut about ${secs(rep.cut_from_end)} of unused footage</span>`);
   if (rep.clip_order && (rep.clip_order.moved || []).length) chips.push(`<span class="chip">Put your clips in the order you filmed them</span>`);
   if ((rep.skipped_clips || []).length) chips.push(`<span class="chip">Didn't need ${rep.skipped_clips.length === 1 ? "this clip" : "these clips"}, your voice-over was already covered: ${esc(rep.skipped_clips.join(", "))}</span>`);
-  pendingNote.forEach(t => chips.push(`<span class="chip warn">Not changed yet, sent to the team: ${esc(t)}</span>`));
-  pendingNote = [];
+  // what her typed note did, in her words: the changes made, the ones already true, and the ones the team has to build
+  pendingApplied.forEach(t => chips.push(`<span class="chip">✓ Changed as you asked: ${esc(t)}</span>`));
+  pendingNote.forEach(t => chips.push(isAlready(t) ? `<span class="chip">${esc(t)}</span>`
+    : `<span class="chip warn">Not changed yet, sent to the team: ${esc(t)}</span>`));
+  pendingApplied = []; pendingNote = [];
   (rep.moved || []).forEach(t => chips.push(`<span class="chip">✓ ${esc(t)}</span>`));
   if ((rep.steadied || []).length) chips.push(`<span class="chip">✓ Used a steadier part of ${rep.steadied.length === 1 ? "a shaky clip" : rep.steadied.length + " shaky clips"}</span>`);
   (rep.warnings || []).forEach(w => chips.push(`<span class="chip warn">${esc(w.message)}</span>`));
@@ -1867,7 +1870,8 @@ function resetFeedback(report) {
   updateSummary();
 }
 $("comment").oninput = () => { updateSummary(); syncSend(); };
-let pendingNote = [];
+let pendingNote = [], pendingApplied = [];
+const isAlready = t => /^Already (that way|as far as it goes):/.test(t);   // notes from the typed-note reader that need no team action
 
 // Ask for a remake. On a problem the reason shows in plain words right where she is (errEl) and nothing is lost.
 async function askRemake(body, errEl) {
@@ -1882,10 +1886,14 @@ async function askRemake(body, errEl) {
   if (!res.ok) { if (errEl) errEl.textContent = r.detail || "I couldn't send that. Please try again."; return false; }
   if (!body.remake) return r;
   if (!r.job_id) {  // her note didn't map to anything the video can change
-    if (errEl) errEl.textContent = "I couldn't turn that into a change yet. I've sent it to the team: " + (r.unsupported || []).join("; ");
+    const notes = r.unsupported || [], asked = notes.filter(t => !isAlready(t)), same = notes.filter(isAlready);
+    if (errEl) errEl.textContent = asked.length ? "I couldn't turn that into a change yet. I've sent it to the team: " + asked.join("; ")
+      : same.length ? "Nothing to change. " + same.join(" ")
+      : "I didn't find anything in that to change, so I didn't remake the video. Tell me what to change, for example \"make the captions bigger\".";
     return false;
   }
   version += 1;
+  pendingApplied = r.applied || [];
   pendingNote = r.unsupported || [];
   show("working"); setStep(1, "Remaking with your changes");
   try { localStorage.setItem("lastJob", r.job_id); } catch (_) {}

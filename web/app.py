@@ -1222,6 +1222,8 @@ async def feedback(job_id: str, request: Request):
         long_job = _job_is_long(job_id)
         if not long_job or isinstance(n, bool) or not isinstance(n, (int, float)) or not 1 <= int(n) <= 5:
             merged.pop("highlights")
+            if "highlights" in typed:   # she typed it: say so instead of silently dropping it
+                unsupported.append("Choosing how many Shorts only works for a video made from one long video.")
         else:
             merged["highlights"] = int(n)
     applied = describe(merged)

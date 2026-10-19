@@ -43,6 +43,9 @@ def clean(words):
 def keep_segments(words, total):
     """Spans of the original audio to keep: long pauses and filler words are cut."""
     gap = settings.get("pause_gap")
+    # Room left on each side of a cut pause. Under half the setting, so a cut pause always comes out shorter than it was:
+    # with a fixed 0.25 s a "Shorter pauses" setting under 0.5 s made the two pieces overlap and repeat a bit of sound.
+    pad = min(SILENCE_KEEP, round(gap * 0.4, 3))
     kept = clean(words)
     filler_times = [(w["start"], w["end"]) for w in words if w not in kept]
     segs = []
@@ -51,8 +54,8 @@ def keep_segments(words, total):
     for w in kept[1:]:
         had_filler = any(prev_end <= fs < w["start"] for fs, _ in filler_times)
         if w["start"] - prev_end > gap:
-            segs.append((start, prev_end + SILENCE_KEEP))
-            start = w["start"] - SILENCE_KEEP
+            segs.append((start, prev_end + pad))
+            start = w["start"] - pad
         elif had_filler:
             segs.append((start, prev_end + FILLER_PAD))
             start = w["start"] - FILLER_PAD

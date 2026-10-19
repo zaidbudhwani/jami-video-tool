@@ -290,7 +290,7 @@ def main(argv=None):
     if voice:
         print("1/6 Transcribing voice-over...")
         words = fix_words(transcribe.transcribe(voice, job, a.reuse))
-        print("2/6 Trimming pauses over 0.7s...")
+        print(f"2/6 Trimming pauses over {settings.get('pause_gap'):g}s...")
         voice_wav, words, length = silence.trim_silence(voice, words, job)
         print(f"  {ff.probe(voice)['duration']:.1f}s -> {length:.1f}s")
         if length > MAX_SECONDS:
