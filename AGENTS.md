@@ -83,9 +83,11 @@ Known sharp edges:
   `jami_tool/longform.py` writes the YouTube post (`longform.json`) and `long.srt`, `pipeline.long_video` runs it. Details, file shapes and
   routes are in docs/REFERENCE.md ("Long video mode"). Only transcript text may go to Claude in this mode: never a picture, a video piece or a file name.
   The long video itself is never re-rendered. Every AI step has a no-AI fallback.
-- **Footage hold (9 Oct 2026):** none of the client's footage or words goes to any outside AI until she approves. Run her real files with
-  `ANTHROPIC_API_KEY=` blank and `--no-writer`; test AI paths with fake clients or synthetic text that is not hers. Never run
-  `tests/e2e_site.py --ai` on her files.
+- **Footage rule (hold set 9 Oct 2026, eased 19 Oct 2026):** the client approved still pictures and her words going to **Claude**
+  (answer relayed by Zaid). Nothing of hers goes to any other outside service (OpenRouter/Qwen, any new vendor) without a fresh
+  yes; long video mode still sends only transcript text. Test AI paths with fake clients or synthetic text where you can; a real
+  Claude run on her clips is allowed but costs a few cents, so do it on purpose and not in a loop. Never run
+  `tests/e2e_site.py --ai` unless Zaid asks. A client's listing footage (not her own) still gets the "keep my pictures private" box.
 - Everything Jami sees is plain English: no file paths, no code words, no blame. Her files are named only as she named them.
 - Copy about a property or a place describes the place, never who it suits (Fair Housing: no "family-friendly", "safe area", "perfect for").
 - Nothing posts automatically and the tool never emails or texts anyone. No posting APIs, no social logins.
