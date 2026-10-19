@@ -124,7 +124,10 @@ see `../AGENTS.md`, "Known sharp edges").
 - The install has run from nothing on one computer. A clean computer, the GitHub sign-in step, iPhone behaviour and a 150 MB
   cellular upload are **not yet proven**.
 - The free public link changes at every restart and works only while the computer is awake.
-- Clip matching is an AI's reading of still pictures: it is right most of the time on the one house tour measured (about 82%
-  of the on-screen time shows what she is saying, against 24% with no matching), but one tour is not enough to claim more.
-  About 40% of that tour's narration has no clip that shows it (a script/filming issue, not a matching one).
+- Clip matching is an AI's reading of still pictures. On the one house tour measured (a model-made answer key, no independent
+  held-out houses) the figures are kept apart on purpose (`tests/matching_accuracy_report.py` recomputes them from the saved
+  timeline): **footage coverage 58%** (the narration that at least one filmed clip can show; the other 42%, about 19 s, is a
+  filming/script issue, not a matching one); **accuracy during supported narration 82%** (her own order: 24%); **accuracy across
+  all narration 48%** (her own order: 14%); **contradictory visuals 2% of supported and 1% of all narration** (her own order:
+  35% and 20%). "82% of the video shows what she says" is therefore too broad. One tour is not enough to claim more.
 - The human-time saving (hours down to about 20 minutes) is the client's goal and has **not** been measured yet.

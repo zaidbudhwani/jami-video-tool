@@ -380,7 +380,8 @@ square counts. Similarities are centred per phrase and per frame, and a score is
 and 10 (fixed rules, nothing learned; picked on half of her tour's phrases). Embeddings are cached in
 `match/clip_embeddings.npz`; `match_twice` is ignored (same answer every time). Missing model files give her order with
 an even split and a plain reason. On her house tour (`tests/evaluate_local_matcher.py`, offline) the finished plan had
-the right clip on screen 78% of the time (Claude 82%, her own order 24%; 69% on the held-out half of the phrases), but
+the right clip on screen 78% of the supported narration (the 58% of the narration some clip can show; Claude 82%, her own
+order 24%; 69% on the held-out half of the phrases, a split inside one tour, not new houses), but
 its top phrase per clip was right for only 2 of 11 clips (Claude 8), and nearby settings scored anywhere from 24% to
 79% (median 45%), so it is an option, not a replacement for Claude. Tests: `tests/test_localmatch.py`.
 
@@ -687,3 +688,21 @@ players entering when a result loads, and the week card, its sentence and its re
   written directly with GSAP instead.
 - **Tests:** `E2E_PORT=8131 E2E_ONLY=motion venv\Scripts\python tests\e2e_site.py` (served files, each animation ends clean,
   repeated polls do nothing, wheel scrolling works, reduced motion is respected).
+
+### How the clip-matching accuracy is stated (and why)
+
+The first headline, "82% of the video shows what she says", divided by the time of the phrases that at least one clip can
+illustrate and left the rest out. It answers "when a suitable clip exists, does the planner put it on screen?". It does not
+say how much of the narration is shown properly. `tests/matching_accuracy_report.py` recomputes four separate figures from
+the saved finished-video timeline of the one measured tour (11 clips, 19 phrases, 45.9 s, an answer key made by a model):
+
+| Figure | Claude (finished video) | Her own order, even split |
+|---|---|---|
+| Footage coverage: narration some clip can illustrate | 58.4% (26.8 s of 45.9 s); 41.6% (19.1 s) has no clip that shows it | the same footage, the same 58.4% |
+| Accuracy during supported narration | 81.7% | 24.3% |
+| Accuracy across all narration (coverage x the line above) | 47.7% | 14.2% |
+| Contradictory visuals (a clip the key says contradicts the phrase), supported / all narration | 2.1% / 1.2% | 34.5% / 20.2% |
+
+Limits that stay attached: one tour; the key is a model's labelling, not a person's; there are no independent held-out houses
+(splitting phrases inside the same tour shows nothing about a new house); "supported" is the key's judgement of what the
+filmed clips can show.
