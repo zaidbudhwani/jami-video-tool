@@ -237,7 +237,14 @@ def fake_run(cmd, **kw):
     return _Done()
 
 
+def fake_tree(cmd, timeout, **kw):     # the website runs the pipeline through proc.run_tree (it stops the whole tree on a timeout)
+    seen["timeout"] = timeout
+    return _Done()
+
+
 W.subprocess.run = fake_run
+_orig_tree = W.proc.run_tree
+W.proc.run_tree = fake_tree
 try:
     (OUT / "web-to-1.owner").write_text("jami")
     W.jobs["web-to-1"] = {"status": "queued", "highlights": 2}
@@ -248,6 +255,7 @@ try:
     t_norm = seen["timeout"]
 finally:
     W.subprocess.run = _orig_run
+    W.proc.run_tree = _orig_tree
 check("a Shorts job gets the long timeout, an ordinary one the old one", t_long == W.RENDER_TIMEOUT_LONG and t_norm == W.RENDER_TIMEOUT,
       (t_long, t_norm))
 
