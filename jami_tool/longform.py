@@ -10,7 +10,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from . import ai, captions, formats, highlights, local_copy, own_audio, transcribe, writer
+from . import ai, captions, facts, formats, highlights, local_copy, own_audio, transcribe, writer
 from .config import CLAUDE_MODEL
 
 TITLE_MAX = 70
@@ -420,6 +420,7 @@ def _problems(kit, transcript, prop, examples, hints):
             for x in _bad_links(text, transcript, hints)]
     out += [f"Says {w!r} but she never said that. Only use facts from her words." for w in writer.unsaid_claims(text, transcript)]
     out += [f"Uses the number {v!r}, but she never said that number." for v in writer.unsaid_numbers(text, transcript, hints)]
+    out += [it["ai"] for it in facts.items(text, transcript, writer.hint_names(hints))]
     out += [f"Names {p!r}, but she never said that place." for p in writer.invented_places(text, transcript, hints)]
     if writer.EMOJI.search(text) and not writer.EMOJI.search(examples):
         out.append("Emojis used, but her examples don't use them.")

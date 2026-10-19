@@ -10,7 +10,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from . import formats, settings
+from . import facts, formats, settings
 from .config import CLAUDE_MODEL, PROMPTS_DIR
 from .errors import JamiError
 
@@ -413,6 +413,8 @@ def check_items(copy, examples, transcript="", prop=None, hints=None):
         for v in unsaid_numbers(text, transcript, hint_names(hints)):
             add("number", f"Uses the number {v!r}, but she never said that number. Every number must be one she says in the video.",
                 f"The copy has the number {v}, and I did not hear that number in your video. Please check it.")
+        for it in facts.items(text, transcript, hint_names(hints)):   # a number she said, used for the wrong thing
+            add(it["kind"], it["ai"], it["plain"])
         for pl in invented_places(text, transcript, hints):
             add("place", f"Names {pl!r}, but she never said that place. Only use places she names.",
                 f"The copy names {pl}, and I did not hear you say that place. Please check it.")
