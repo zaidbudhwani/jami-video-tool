@@ -33,6 +33,7 @@ OUT = DATA_DIR / "out"
 OUT.mkdir(parents=True, exist_ok=True)
 UPLOADS = OUT / "_uploads"
 from jami_tool.config import AUDIO_EXT, VIDEO_EXT
+from jami_tool import proc
 JOB_RE = re.compile(r"^[a-z0-9-]+\Z")   # \Z, not $: a trailing newline must not slip through
 SERVE = {"copy.json": "application/json", "ai_prompt.txt": "text/plain"}
 VIDEO_OUT = re.compile(r"^final(_part\d{1,2})?\.mp4$")
@@ -474,6 +475,10 @@ def _run(job_id, folder, user, extra=()):
             pass
 
 
+def _pipeline_command(folder, job_id, extra=()):
+    return [sys.executable, "-u", "-W", "ignore", "-m", "jami_tool.pipeline", str(folder), "--job-id", job_id, *extra]
+
+
 def _run_inner(job_id, folder, user, extra=()):
     log = OUT / f"{job_id}.log"
     limit = RENDER_TIMEOUT_LONG if jobs[job_id].get("highlights") else RENDER_TIMEOUT
@@ -483,9 +488,10 @@ def _run_inner(job_id, folder, user, extra=()):
         jobs[job_id]["status"] = "running"
         jobs[job_id]["started_at"] = time.time()
         try:
-            p = subprocess.run([sys.executable, "-u", "-W", "ignore", "-m", "jami_tool.pipeline", str(folder),
-                                "--job-id", job_id, *extra], cwd=ROOT, env=env, stdout=fh, stderr=subprocess.STDOUT,
-                               timeout=limit)
+            # run_tree, not subprocess.run: on a timeout it stops the pipeline AND the ffmpeg processes it started, and
+            # waits for them to be gone before the lock is released and the next video can start
+            p = proc.run_tree(_pipeline_command(folder, job_id, extra), timeout=limit, cwd=ROOT, env=env, stdout=fh,
+                              stderr=subprocess.STDOUT)
         except subprocess.TimeoutExpired:
             fh.write("\nTimed out after %d minutes\n" % (limit // 60))
             p = types.SimpleNamespace(returncode=1)
