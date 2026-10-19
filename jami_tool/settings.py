@@ -32,7 +32,7 @@ DEFAULTS = {
     "start_at_hook": False,      # talking mode: drop a greeting before the real first line ("Hi everybody, it's Jami") when asked to
     "highlights": 0,             # long video mode: 0 = off, 1-5 = how many Shorts to cut from ONE long talking video (over 75 s)
     "match_twice": False,        # opt-in: Claude scores the clips twice and the two are averaged (steadier, twice the cost)
-    "match_engine": "claude",    # experiment, not in any web page: claude | qwen | qwen_video (who scores the clip matching)
+    "match_engine": "claude",    # experiment, not in any web page: claude | qwen | qwen_video | clip (who scores the clip matching; clip = on this laptop)
     "stabilize": True,           # shaky clip: use a steadier part of the same clip
     "framing": "auto",           # auto (face-centred crop, else bars) | fill (centre crop) | fit (bars)
     "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
@@ -41,6 +41,7 @@ DEFAULTS = {
 }
 
 ENGINES = ("claude", "qwen", "qwen_video")
+LOCAL_ENGINES = ("clip",)      # on-laptop matcher (jami_tool/localmatch.py): accepted, never the default
 FORMAT_KEYS = ("auto", "house_tour", "recipe", "tips", "market_update", "qa")
 
 # Guard rails so a button can't break the brief's rules
@@ -75,7 +76,7 @@ def clamp(s):
     s["highlights"] = clamp_highlights(s.get("highlights"))
     s["cut_retakes"] = s["cut_retakes"] is not False   # on unless she explicitly keeps both takes
     s["hints"] = " ".join(str(s["hints"] or "").split())[:400]
-    if s.get("match_engine") not in ENGINES:
+    if s.get("match_engine") not in ENGINES + LOCAL_ENGINES:
         s["match_engine"] = "claude"
     if s["format"] not in FORMAT_KEYS:
         s["format"] = "auto"

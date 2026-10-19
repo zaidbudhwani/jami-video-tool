@@ -372,6 +372,18 @@ a long tour) and is only worth it if a video keeps coming out differently betwee
 NOTE: this sends still frames of her footage to Anthropic (the original brief said transcript only). **Since 9 Oct 2026 nothing of hers may go to an outside AI until Jami herself approves**; runs on her real files use a blank key (see "Long video mode").
 Zaid decided on 2 Oct 2026 to have it on by default. Filenames are never sent.
 
+**On-laptop matcher (experiment, off by default).** Setting `match_engine: "clip"` (not on any page, not remembered,
+never the default) scores the same still frames with CLIP ViT-B/32 running on this computer (`jami_tool/localmatch.py`,
+model files in `assets/models/clip/`, onnxruntime on the CPU). Nothing is sent anywhere and no key is needed; it takes
+a few seconds. Each frame is cut into three 224x224 squares (top, middle, bottom) and compared with the phrase; the best
+square counts. Similarities are centred per phrase and per frame, and a score is 5 plus that / 0.01, kept between 0
+and 10 (fixed rules, nothing learned; picked on half of her tour's phrases). Embeddings are cached in
+`match/clip_embeddings.npz`; `match_twice` is ignored (same answer every time). Missing model files give her order with
+an even split and a plain reason. On her house tour (`tests/evaluate_local_matcher.py`, offline) the finished plan had
+the right clip on screen 78% of the time (Claude 82%, her own order 24%; 69% on the held-out half of the phrases), but
+its top phrase per clip was right for only 2 of 11 clips (Claude 8), and nearby settings scored anywhere from 24% to
+79% (median 45%), so it is an option, not a replacement for Claude. Tests: `tests/test_localmatch.py`.
+
 Disclosure: optional since Jami's 2 Oct 2026 email ("mostly on print material"). Fill in
 `prompts/disclosure.txt` to have a line added to every description.
 

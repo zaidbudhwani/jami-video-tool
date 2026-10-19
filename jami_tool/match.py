@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import ai, ff, qwen, settings
+from . import ai, ff, localmatch, qwen, settings
 from .config import CLAUDE_MODEL, TONEMAP
 
 VERSION = 1                  # bump when the prompt or frame plan changes (invalidates cached scores)
@@ -137,7 +137,8 @@ def extract_frames(checked, per_clip, out_dir):
 def cache_key(checked, per_clip, phr, engine="claude"):
     h = hashlib.sha1(f"{VERSION}|{CLAUDE_MODEL}".encode())
     if engine != "claude":
-        h.update(f"|{engine}|{ai.QWEN_MODEL}".encode())   # claude's key is unchanged, so saved scores still match
+        model = f"{localmatch.MODEL_ID}|{localmatch.VERSION}" if engine == "clip" else ai.QWEN_MODEL
+        h.update(f"|{engine}|{model}".encode())   # claude's key is unchanged, so saved scores still match
     for (clip, _, _, skip), ts in zip(checked, per_clip):
         h.update(f"{Path(clip).stat().st_size}|{skip:.2f}|{ts}".encode())   # size, not name: remakes keep the key
     h.update("|".join(p["text"].lower() for p in phr).encode())
@@ -222,6 +223,8 @@ def ask_model(engine, frames, per_clip, phr, videos=None):
     """Score every frame x phrase with the chosen engine -> (scores, usage)."""
     if engine in ("qwen", "qwen_video"):
         return ask_qwen(engine, frames, per_clip, phr, videos)
+    if engine == "clip":   # on this laptop: nothing is sent anywhere
+        return localmatch.ask(frames, per_clip, phr)
     return ask_claude(frames, per_clip, phr)
 
 
@@ -443,10 +446,15 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
     t0 = time.time()
     engine = settings.get("match_engine")
     qwen_engine = engine in ("qwen", "qwen_video")
-    info = {"used": False, "model": ai.QWEN_MODEL if qwen_engine else CLAUDE_MODEL, "engine": engine}
+    local = engine == "clip"
+    info = {"used": False, "model": localmatch.MODEL_ID if local else ai.QWEN_MODEL if qwen_engine else CLAUDE_MODEL,
+            "engine": engine}
     try:
         # The user chose the engine: never quietly use another one (and never send anything without its key)
-        if not (ai.has_openrouter_key() if qwen_engine else ai.has_key()):
+        if local and not localmatch.available():
+            print("  clip matching: the on-laptop matcher's files are missing, so her order with an even split is used")
+            return None, {**info, "reason": "the on-laptop matcher's files are missing"}, []
+        if not local and not (ai.has_openrouter_key() if qwen_engine else ai.has_key()):
             return None, {**info, "reason": "no OpenRouter key" if qwen_engine else "no API key"}, []
         usable = [d for _, d, _, _ in checked]
         phr = phrases(words, target_len)
@@ -456,7 +464,7 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
         mdir = Path(job_dir) / "match"
         mdir.mkdir(exist_ok=True)
         key = cache_key(checked, per_clip, phr, engine)
-        passes, done = (2 if settings.get("match_twice") else 1), 1
+        passes, done = (2 if settings.get("match_twice") and not local else 1), 1   # the local matcher never varies
 
         cached = None
         for src in ([Path(reuse) / "match" / "scores.json"] if reuse else []):
@@ -475,7 +483,7 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None):
                 frames, videos = None, extract_videos(checked, per_clip, mdir / "videos", info)
             else:
                 frames = extract_frames(checked, per_clip, mdir / "frames")
-            scores, usage, done = (ask_claude_times(passes, frames, per_clip, phr, engine, videos) if qwen_engine
+            scores, usage, done = (ask_claude_times(passes, frames, per_clip, phr, engine, videos) if engine != "claude"
                                    else ask_claude_times(passes, frames, per_clip, phr))
         info["passes"] = done
         (mdir / "scores.json").write_text(json.dumps({"key": key, "engine": engine, "passes": done, "phrases": [p["text"] for p in phr],
