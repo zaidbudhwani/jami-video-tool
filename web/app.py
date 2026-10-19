@@ -556,16 +556,25 @@ def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Opt
     if bad:
         raise HTTPException(400, "These aren't video files: " + ", ".join(bad))
 
+    sizes = [_upload_size(c) for c in clips] + ([_upload_size(voice)] if voice else [])
+    if any(n <= 0 for n in sizes):
+        raise HTTPException(400, "One of the files is empty (0 bytes). Check it opens on your phone, then pick it again.")
+    _check_capacity(sizes)   # the same limits as the chunked route, before a single file is written
     user = request.state.user
     job_id = f"web-{datetime.now():%Y%m%d-%H%M%S-%f}"[:25]
     folder = UPLOADS / job_id
     folder.mkdir(parents=True)
-    for i, c in enumerate(clips, 1):
-        with open(folder / f"{i:02d}{Path(c.filename).suffix.lower()}", "wb") as fh:
-            shutil.copyfileobj(c.file, fh)
-    if voice:  # no voice-over = use the clips' own sound
-        with open(folder / f"voice{Path(voice.filename).suffix.lower()}", "wb") as fh:
-            shutil.copyfileobj(voice.file, fh)
+    try:
+        for i, c in enumerate(clips, 1):
+            with open(folder / f"{i:02d}{Path(c.filename).suffix.lower()}", "wb") as fh:
+                shutil.copyfileobj(c.file, fh)
+        if voice:  # no voice-over = use the clips' own sound
+            with open(folder / f"voice{Path(voice.filename).suffix.lower()}", "wb") as fh:
+                shutil.copyfileobj(voice.file, fh)
+    except OSError:
+        shutil.rmtree(folder, ignore_errors=True)   # never leave half a video behind
+        raise HTTPException(507, "I couldn't save your files: the computer running the Video Maker may be out of space. "
+                                 "Please let us know.")
     empty = [f.name for f in folder.iterdir() if f.is_file() and f.stat().st_size == 0]
     if empty:
         shutil.rmtree(folder, ignore_errors=True)
@@ -592,6 +601,95 @@ CHUNK_MAX = 32 * 1024 * 1024          # largest piece the server accepts in one 
 MAX_TOTAL = 6 * 1024 ** 3             # one video's files together
 MIN_FREE = 2 * 1024 ** 3              # keep this much of the disk free for the render itself
 VOICE_MAX_RAW = 20 * 60               # a voice-over longer than this can't be a Short in any trimming
+FORM_OVERHEAD = 16 * 1024 * 1024      # what a multipart body adds on top of the files themselves
+
+
+def _check_capacity(sizes):
+    """The limits BOTH upload routes share: all of one video's files together, and the disk space left for them."""
+    total = sum(sizes)
+    if total > MAX_TOTAL:
+        raise HTTPException(400, f"That's {total / 1024 ** 3:.1f} GB in total, more than one video can use. "
+                                 "Try fewer or shorter clips.")
+    if shutil.disk_usage(UPLOADS.parent).free - total < MIN_FREE:
+        raise HTTPException(507, "The computer running the Video Maker is almost out of space, so I can't take these files "
+                                 "right now. Please let us know.")
+
+
+def _upload_size(f):
+    """Bytes in an uploaded file (already received by the time the route runs)."""
+    size = getattr(f, "size", None)
+    if isinstance(size, int):
+        return size
+    pos = f.file.tell()
+    f.file.seek(0, 2)
+    n = f.file.tell()
+    f.file.seek(pos)
+    return n
+
+
+class OldUploadGuard:
+    """The single-request upload (POST /api/jobs) is parsed BEFORE its route runs, so the route alone can't stop a huge body.
+    This guard looks at the declared size first, counts the bytes as they arrive when no size is declared, and refuses
+    with the same plain messages the chunked route gives. Everything else passes straight through."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != "/api/jobs":
+            return await self.app(scope, receive, send)
+        limit = MAX_TOTAL + FORM_OVERHEAD
+        try:
+            declared = int(dict(scope["headers"]).get(b"content-length", b"0") or 0)
+        except ValueError:
+            declared = 0
+        refusal = None
+        if declared > limit:
+            refusal = (413, "That's more than one video can use. Try fewer or shorter clips.")
+        elif declared and shutil.disk_usage(UPLOADS.parent).free - declared < MIN_FREE:
+            refusal = (507, "The computer running the Video Maker is almost out of space, so I can't take these files right now. "
+                            "Please let us know.")
+        started, seen, tripped = [False], [0], [False]
+
+        class TooBig(Exception):
+            pass
+
+        async def counted():
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen[0] += len(msg.get("body") or b"")
+                if seen[0] > limit:
+                    tripped[0] = True
+                    raise TooBig()
+            return msg
+
+        async def watched(msg):
+            if tripped[0]:
+                # the form parser turned our stop into a generic "error parsing the body": say what really happened, once
+                if not started[0] and msg["type"] == "http.response.start":
+                    started[0] = True
+                    await reply(413, "That's more than one video can use. Try fewer or shorter clips.")
+                return
+            if msg["type"] == "http.response.start":
+                started[0] = True
+            await send(msg)
+
+        async def reply(status, text):
+            body = json.dumps({"detail": text}).encode()
+            await send({"type": "http.response.start", "status": status,
+                        "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+            await send({"type": "http.response.body", "body": body})
+
+        if refusal:
+            return await reply(*refusal)
+        try:
+            await self.app(scope, counted, watched)
+        except TooBig:
+            if not started[0]:
+                await reply(413, "That's more than one video can use. Try fewer or shorter clips.")
+
+
+app.add_middleware(OldUploadGuard)
 
 
 def _pending(job_id):
@@ -792,13 +890,7 @@ async def upload_start(request: Request):
         raise HTTPException(400, "That request wasn't understood. Please pick your files again.")
     if any(s <= 0 for s in sizes):
         raise HTTPException(400, "One of the files is empty (0 bytes). Check it opens on your phone, then pick it again.")
-    if sum(sizes) > MAX_TOTAL:
-        raise HTTPException(400, f"That's {sum(sizes) / 1024 ** 3:.1f} GB in total, more than one video can use. "
-                                 "Try fewer or shorter clips.")
-    free = shutil.disk_usage(UPLOADS.parent).free
-    if free - sum(sizes) < MIN_FREE:
-        raise HTTPException(507, "The computer running the Video Maker is almost out of space, so I can't take these files "
-                                 "right now. Please let us know.")
+    _check_capacity(sizes)
     user = request.state.user
     job_id = f"web-{datetime.now():%Y%m%d-%H%M%S-%f}"[:25]
     folder = UPLOADS / job_id
