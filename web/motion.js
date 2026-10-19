@@ -284,6 +284,10 @@
     }
     watchReveal($("safeLine"), function (el) { enter(el, { y: 4 }); });
 
+    /* 1b. a quiet scene of its own on My videos (the weekly goal) and on the Team page (a results skyline) */
+    var slot = document.querySelector("[data-scene3d]");
+    if (slot) placeHero(slot, { kind: slot.getAttribute("data-scene3d"), height: 150 });
+
     /* 2. results (index.html) */
     var done = $("done");
     watchReveal(done, function (el) {

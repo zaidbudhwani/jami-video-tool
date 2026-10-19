@@ -1,8 +1,10 @@
-// The 3D scenes of the Video Maker. Four different ones, each for one place:
+// The 3D scenes of the Video Maker. Six different ones, each for one place:
 //   work  : her clips orbit a phone and are drawn into it as the video is made   (processing screen)
 //   house : a little house with its door and warm windows, a key circling it      (sign-in page)
 //   flow  : clips -> captions -> finished card, with light flowing through       (start page, nothing chosen yet)
 //   ready : the finished video's picture on a card, platform badges flying in     (result page)
+//   week  : seven day blocks, three to five rise and glow (the weekly goal)      (My videos)
+//   skyline: a calm grid of towers with a light band reading across them         (Team page)
 // Source file. Built with `npm run build:3d` (esbuild + three.js, tree-shaken) into web/vendor/scene3d.js.
 // Nothing here changes data: it only draws. web/motion.js (and the sign-in page) mount it; never with reduced motion or
 // without WebGL, and it stops drawing when the tab or its box is not visible.
@@ -397,8 +399,97 @@ function buildReady(ctx) {
   };
 }
 
+// ================================================================ scene: week (My videos)
+// Her week as a picture: seven rounded day blocks on a soft base. A calm wave rises across them and three to five of the
+// days glow in the brand colour and stand taller, like the "3 to 5 videos a week" goal being met. Nothing is real data.
+function buildWeek(ctx) {
+  const { scene, brand, accent } = ctx;
+  const g = new Group();
+  scene.add(g);
+  const base = new Mesh(new BoxGeometry(4.0, 0.08, 1.0), new MeshStandardMaterial({ color: 0xe8eff6, roughness: 0.85 }));
+  base.position.y = -0.62;
+  const glow = new Mesh(new CircleGeometry(2.4, 48), new MeshBasicMaterial({ map: glowTexture("rgba(108,174,223,.35)"), transparent: true, depthWrite: false }));
+  glow.rotation.x = -Math.PI / 2; glow.position.y = -0.575;
+  g.add(base, glow);
+  const lit = [1, 2, 4, 5];   // four of seven days: inside the goal
+  const on = new Color(brand), deep = new Color(accent), off = new Color(0xd3dfea);
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const mat = new MeshPhysicalMaterial({ color: off.clone(), roughness: 0.45, clearcoat: 0.5 });
+    const m = new Mesh(new BoxGeometry(0.36, 1, 0.36), mat);
+    m.position.x = (i - 3) * 0.52;
+    g.add(m);
+    const cap = lit.includes(i) ? new Mesh(new CircleGeometry(0.1, 24), new MeshBasicMaterial({ map: glowTexture("rgba(255,255,255,.95)"), transparent: true, depthWrite: false, blending: AdditiveBlending })) : null;
+    if (cap) g.add(cap);
+    days.push({ m, mat, cap, i, goal: lit.includes(i) ? 0.75 + ((i * 7) % 5) * 0.09 : 0.22 + ((i * 3) % 4) * 0.04 });
+  }
+  return {
+    camera: { pos: [0, 0.35, 5.4], fov: 30 },
+    update(S) {
+      g.rotation.y = Math.sin(S.t * 0.3) * 0.28 + S.tiltY * 0.8;
+      g.rotation.x = 0.22 + S.tiltX * 0.4;
+      g.position.y = 0.05;
+      const cycle = (S.t % 9) / 9;   // rises over the first part, rests, then settles back softly
+      const rise = cycle < 0.55 ? easeOut(cycle / 0.55) : cycle < 0.85 ? 1 : 1 - 0.35 * easeOut((cycle - 0.85) / 0.15);
+      days.forEach(d => {
+        const k = clamp01(rise * 1.6 - d.i * 0.09);
+        const h = 0.12 + (d.goal - 0.12) * easeOut(k) + Math.sin(S.t * 1.4 + d.i) * 0.012;
+        d.m.scale.y = h;
+        d.m.position.y = -0.58 + h / 2;
+        d.mat.color.copy(off).lerp(lit.includes(d.i) ? (d.i % 2 ? on : deep) : off, lit.includes(d.i) ? k : 0);
+        if (d.cap) { d.cap.position.set(d.m.position.x, -0.58 + h + 0.12, 0.2); d.cap.material.opacity = k * (0.7 + 0.3 * Math.sin(S.t * 2 + d.i)); }
+      });
+    },
+  };
+}
+
+// ================================================================ scene: skyline (Team page)
+// A calm results skyline: a small grid of slim towers of different heights that breathe slowly, with a thin band of light
+// sweeping across them like a chart being read. Quiet and slow on purpose.
+function buildSkyline(ctx) {
+  const { scene, brand, accent } = ctx;
+  const g = new Group();
+  scene.add(g);
+  const floor = new Mesh(new PlaneGeometry(4.2, 2.6), new MeshBasicMaterial({ map: glowTexture("rgba(44,118,174,.35)"), transparent: true, depthWrite: false }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.6;
+  g.add(floor);
+  const cols = 7, rows = 3, towers = [];
+  const c1 = new Color(brand), c2 = new Color(accent), pale = new Color(0xeef3f8);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const n = r * cols + c;
+    const h = 0.25 + (((n * 37) % 23) / 23) * 0.95 * (1 - r * 0.18);
+    const mat = new MeshStandardMaterial({ color: pale.clone().lerp(r === 0 ? c1 : c2, 0.45 + r * 0.2), roughness: 0.5 });
+    const m = new Mesh(new BoxGeometry(0.3, 1, 0.3), mat);
+    m.position.set((c - (cols - 1) / 2) * 0.46, 0, (r - 1) * 0.46);
+    g.add(m);
+    towers.push({ m, mat, h, c, base: mat.color.clone() });
+  }
+  const band = new Mesh(new PlaneGeometry(0.16, 2.2), new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.0, depthWrite: false, blending: AdditiveBlending, side: DoubleSide }));
+  band.rotation.x = -Math.PI / 2; band.position.y = 0.9;
+  g.add(band);
+  const hi = new Color(0xffffff);
+  return {
+    camera: { pos: [0, 0.3, 5.0], fov: 30 },
+    update(S) {
+      g.rotation.y = -0.35 + Math.sin(S.t * 0.18) * 0.22 + S.tiltY * 0.7;
+      g.rotation.x = 0.42 + S.tiltX * 0.3;
+      g.position.y = 0.2;   // lifted so the front row is not cut off at the bottom of its box
+      const sweep = ((S.t * 0.22) % 1.4) - 0.2;   // 0..1 across, then a pause
+      const sx = (sweep - 0.5) * 3.4;
+      band.position.x = sx;
+      band.material.opacity = sweep > 0 && sweep < 1 ? 0.18 : 0;
+      towers.forEach(t => {
+        const h = t.h * (0.92 + 0.08 * Math.sin(S.t * 0.7 + t.c * 0.6));
+        t.m.scale.y = h; t.m.position.y = -0.6 + h / 2;
+        const near = Math.max(0, 1 - Math.abs(t.m.position.x - sx) / 0.5) * (sweep > 0 && sweep < 1 ? 1 : 0);
+        t.mat.color.copy(t.base).lerp(hi, near * 0.35);
+      });
+    },
+  };
+}
+
 // ================================================================ engine
-const BUILDERS = { work: buildWork, house: buildHouse, flow: buildFlow, ready: buildReady };
+const BUILDERS = { work: buildWork, house: buildHouse, flow: buildFlow, ready: buildReady, week: buildWeek, skyline: buildSkyline };
 
 export function supported() {
   try {
@@ -407,7 +498,7 @@ export function supported() {
   } catch (_) { return false; }
 }
 
-// opts.kind: "work" (default) | "house" | "flow" | "ready".  opts.idle: for "work", nothing is being made: clips just orbit.
+// opts.kind: "work" (default) | "house" | "flow" | "ready" | "week" | "skyline".  opts.idle: for "work", nothing is being made: clips just orbit.
 export function mount(container, opts) {
   opts = opts || {};
   const kind = BUILDERS[opts.kind] ? opts.kind : "work";

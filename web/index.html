@@ -87,6 +87,7 @@
   .voice.missing p { margin: 0 0 10px; }
   .vbtns { display: flex; flex-wrap: wrap; gap: 8px; }
   .vbtns button, .lite { min-height: 44px; padding: 0 14px; }
+  .vbtns #recGo { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
   .rec { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .rec .dot { width: 14px; height: 14px; border-radius: 50%; background: #c0392b; flex: none; }
   .rec .time { font: 600 20px var(--sans); font-variant-numeric: tabular-nums; }
@@ -153,6 +154,13 @@
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 4px; }
   .chip { font-size: 14px; border-radius: 18px; padding: 4px 12px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
   .chip.warn { background: var(--warn-soft); color: var(--warn); }
+  .notehead { font-size: 13px; font-weight: 600; color: var(--muted); margin: 12px 0 6px; }
+  .notehead:first-child { margin-top: 0; }
+  /* the change panel is long: keep "Remake video" in reach while she scrolls through it */
+  /* the summary rides along with the button, so "Will change: ..." always sits right above Remake */
+  #remakeDock { position: sticky; bottom: 0; z-index: 3; background: var(--card); margin: 0 -4px; padding: 2px 4px 12px; border-radius: 12px 12px 0 0; }
+  #fbCard #remake { box-shadow: 0 6px 20px rgba(20,50,80,.22); }
+  #fbCard #remake:disabled { opacity: 1; background: var(--bg2, var(--line)); color: var(--muted); box-shadow: 0 6px 20px rgba(20,50,80,.12); }   /* solid, so text never shows through */
   .field { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: var(--bg); }
   .field .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
   .field .top .label { margin: 0; }
@@ -477,9 +485,11 @@
       </details>
 
       <label class="check"><input type="checkbox" id="remember"> Use these settings for all my future videos</label>
-      <div class="summary" id="summary" role="status"></div>
-      <p id="fbErr" class="err-box" role="alert"></p>
-      <button class="big" id="remake" disabled>Remake video</button>
+      <div id="remakeDock">
+        <div class="summary" id="summary" role="status"></div>
+        <p id="fbErr" class="err-box" role="alert"></p>
+        <button class="big" id="remake" disabled>Remake video</button>
+      </div>
       <div class="quiet-row">
         <button class="linkbtn" id="sendOnly" disabled>Just send a note to the team</button>
         <button class="linkbtn" id="backNormal">Back to normal settings</button>
@@ -546,7 +556,7 @@
 
     <div class="card" id="didCard">
       <h2>What I did</h2>
-      <div class="chips" id="notes"></div>
+      <div id="notes"></div>
       <details class="more" id="didBox"><summary>Which clip is where</summary><div id="didList"></div></details>
       <details class="more" id="transBox"><summary>What the captions say</summary><div id="transcript"></div></details>
     </div>
@@ -822,7 +832,7 @@ function drawVoice() {
     if (own) $("recRedo").onclick = () => { recState = "idle"; setVoice(null); startRecording(); };
     return;
   }
-  box.innerHTML = `<p>No voice-over. We'll use the sound recorded in your clips.</p><div class="vbtns">${canRecord ? '<button id="recGo">Record my voice-over</button>' : ""}<button id="voicePick">Choose a voice recording</button></div>${recMsg ? `<p class="help-line warn" role="alert" style="margin-top:10px">${esc(recMsg)}</p>` : ""}`;
+  box.innerHTML = `<p>No voice-over. We'll use the sound recorded in your clips.</p><div class="vbtns">${canRecord ? '<button id="recGo">' + ICON.mic + '<span>Record my voice-over</span></button>' : ""}<button id="voicePick">Choose a voice recording</button></div>${canRecord && !recMsg ? '<p class="muted" id="micHint" style="margin:8px 0 0;font-size:13px">Your phone will ask to use the microphone. Tap Allow.</p>' : ""}${recMsg ? `<p class="help-line warn" role="alert" style="margin-top:10px">${esc(recMsg)}</p>` : ""}`;
   if (canRecord) $("recGo").onclick = startRecording;
   $("voicePick").onclick = () => $("voiceFile").click();
 }
@@ -1326,7 +1336,10 @@ function finish(id, r) {
   if ((rep.steadied || []).length) chips.push(`<span class="chip">✓ Used a steadier part of ${rep.steadied.length === 1 ? "a shaky clip" : rep.steadied.length + " shaky clips"}</span>`);
   (rep.warnings || []).forEach(w => chips.push(`<span class="chip warn">${esc(w.message)}</span>`));
   if (rep.ai_error && rep.ai_error.message) chips.push(`<span class="chip warn">${esc(rep.ai_error.message)}</span>`);
-  $("notes").innerHTML = chips.join("");
+  // two plain groups: what was done for her, then anything worth knowing (the amber notes)
+  const done = chips.filter(x => !x.includes('class="chip warn"')), know = chips.filter(x => x.includes('class="chip warn"'));
+  $("notes").innerHTML = `<div class="notehead" id="notesDone">Done for you</div><div class="chips">${done.join("")}</div>`
+    + (know.length ? `<div class="notehead" id="notesKnow">Worth knowing</div><div class="chips">${know.join("")}</div>` : "");
   const fc = $("fmtChange");
   if (fc) fc.onclick = () => { openChange(); $("moreOpts").open = true; $("fmtSel").scrollIntoView({ behavior: "smooth", block: "center" }); $("fmtSel").focus(); };
 

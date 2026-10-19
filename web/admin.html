@@ -68,12 +68,36 @@
   label.check { min-height: 44px; }
   label.check input { width: 22px; height: 22px; flex: none; }
   input, select { min-height: 44px; }
+  /* shared top bar (same as the start page): New video, My videos, and an account menu */
+  .nav { display: flex; align-items: center; gap: 2px; min-height: 52px; max-width: 760px; margin: 0 auto; padding: 4px 8px 0; position: relative; }
+  .nav .grow { flex: 1; }
+  .nav a, .nav .navbtn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 0; background: none;
+                          color: var(--ink); font: 600 15px var(--sans); text-decoration: none; cursor: pointer; }
+  .nav a:hover, .nav .navbtn:hover { background: var(--accent-soft); }
+  .nav a.cur { color: var(--accent); background: var(--accent-soft); }
+  .menu { position: absolute; right: 8px; top: 52px; z-index: 5; min-width: 170px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 4px; }
+  .menu a, .menu button { display: flex; width: 100%; min-height: 44px; align-items: center; border-radius: 8px; }
+  .navuser { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hidden { display: none !important; }
 </style>
+<link rel="stylesheet" href="/static/lenis.css">
+<script defer src="/static/gsap.min.js"></script>
+<script defer src="/static/lenis.min.js"></script>
+<script defer src="/static/motion.js"></script>
 </head>
 <body>
+<nav class="nav" id="nav" aria-label="Main">
+  <a href="/" id="navNew">New video</a>
+  <a href="/videos" id="navVideos">My videos</a>
+  <span class="grow"></span>
+  <span id="acct" class="hidden">
+    <button class="navbtn" id="acctBtn" aria-haspopup="true" aria-expanded="false"><span class="navuser" id="navUser"></span>&nbsp;&#9662;</button>
+    <div class="menu hidden" id="acctMenu"><a href="/admin" id="adminLink" class="hidden cur">Team page</a><button class="navbtn" id="navSignout">Sign out</button></div>
+  </span>
+</nav>
 <main>
   <h1>Team page</h1>
-  <p class="muted" style="margin:0"><a href="/videos">&larr; Back to My videos</a> · <a href="/">Make a video</a></p>
+  <div id="sceneSlot" data-scene3d="skyline" aria-hidden="true" style="margin-top:12px"></div>
 
   <h2>How things are</h2>
   <div class="card">
@@ -83,7 +107,7 @@
 
   <h2>Results for the class report</h2>
   <div class="card" id="results"><span class="muted">Loading…</span></div>
-  <p class="meta" style="margin:8px 0 0"><a href="/api/admin/results.csv" download>Download these numbers as a spreadsheet</a></p>
+  <p class="meta" style="margin:8px 0 0"><a href="/api/admin/results.csv" download style="display:inline-flex;align-items:center;min-height:44px">Download these numbers as a spreadsheet</a></p>
 
   <h2>Videos that didn't finish <span class="muted" id="failCount"></span></h2>
   <div id="fails"><p class="muted">Loading…</p></div>
@@ -257,6 +281,22 @@ document.querySelectorAll(".peek").forEach(b => {
   b.addEventListener("keyup", off);
   b.addEventListener("contextmenu", e => e.preventDefault());   // long-press on phones
 });
+</script>
+<script>
+// shared top bar: the account menu (who is signed in, Team page for admins, Sign out)
+(function () {
+  const g = id => document.getElementById(id);
+  g("acctBtn").onclick = e => { e.stopPropagation(); const open = g("acctMenu").classList.toggle("hidden") === false; g("acctBtn").setAttribute("aria-expanded", open); };
+  document.addEventListener("click", () => { g("acctMenu").classList.add("hidden"); g("acctBtn").setAttribute("aria-expanded", "false"); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") g("acctMenu").classList.add("hidden"); });
+  g("navSignout").onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
+  fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
+    if (!m || m.local) return;
+    g("navUser").textContent = m.user;
+    g("acct").classList.remove("hidden");
+    g("adminLink").classList.toggle("hidden", !m.admin);
+  }).catch(() => {});
+})();
 </script>
 </body>
 </html>
