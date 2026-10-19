@@ -69,8 +69,9 @@ caption for each, and her Facebook CRM auto-posts kept out of the tool. So the u
   not timed separately. One video at a time (the render lock). A run is stopped after 2 hours; the site refuses over 4 hours.
 - **Cost:** only transcript text goes to Claude: the picks and the long video's post add a few cents on top of about 2 cents per Short.
   With no key it all still works with plain, no-AI picks and a plain post (`source: "fallback"` in `longform.json`).
-- **Footage hold (9 Oct 2026):** until Jami approves, none of her footage or words goes to an AI service. Her real files are built with a blank
-  `ANTHROPIC_API_KEY`. **Do not put the key back in `.env` for her real videos until she has said yes.**
+- **Footage rule (hold 9 Oct 2026, eased 19 Oct 2026):** Jami said yes to still pictures and her words going to Claude (relayed by Zaid), so her
+  real videos may use the Claude key. Nothing of hers goes to any other outside service (OpenRouter/Qwen, any new vendor) without a fresh yes.
+  Long video mode still sends only transcript text. A client's listing footage gets the "Keep my pictures on this computer" box.
 - **If it fails:** the log is `out\<job id>.log`; a Short that fails is left out with a plain note, and the page says how many were made.
   Leftover little folders from a killed run (`<job id>-h1`...) are cleaned up when the video is deleted or made again.
 - **Files and routes:** `report.json` (`mode: "highlights"`, `highlights`, `longform`), `copy.json` (`parts`, one per Short), `longform.json`,
@@ -146,7 +147,7 @@ Settings keys are explained in REFERENCE.md ("Settings reference"), `report.json
 
 ## What was tested and what was not
 
-Long video mode: the three unit test scripts above, the browser part `longvideo`, and real runs on the 150-second Home Value sample with the key blank. **Not tested:** Claude's picks and the Claude YouTube post on her real videos (her footage and words may not go to an AI service until she approves; the Claude path was only tried with fake clients and invented text), her actual old videos, a real phone uploading a long video, and videos over about 30 minutes.
+Long video mode: the three unit test scripts above, the browser part `longvideo`, and real runs on the 150-second Home Value sample with the key blank. **Not tested:** Claude's picks and the Claude YouTube post on her real videos (she approved Claude on 19 Oct 2026, but the Claude path has so far only been tried with fake clients and invented text, not on her real video), her actual old videos, a real phone uploading a long video, and videos over about 30 minutes.
 
 Tested: all unit test scripts (`tests/test_*.py`, see REFERENCE.md "Tests") and the browser parts in a phone-sized Chromium; real videos from the recipe, tour and talking-tips samples; chunked upload with a browser-recorded voice-over (Chrome's fake microphone); the post pack; delete; password change.
 

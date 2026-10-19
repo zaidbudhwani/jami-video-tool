@@ -80,8 +80,9 @@ pipeline with changed settings and reuses the saved transcript and clip scores, 
 | Her clips and finished videos | **nowhere** | stay on this computer; the public link only serves them to signed-in people | n/a |
 | Optional experiment: pictures or short pieces to OpenRouter (Qwen) | OpenRouter | only if `match_engine` is set to a Qwen mode and a key exists | off by default |
 
-**House rule (since 9 Oct 2026): none of the client's footage or words goes to any outside AI until she approves.** Run her real
-files with `ANTHROPIC_API_KEY=` blank and `--no-writer`.
+**House rule (hold set 9 Oct 2026, eased 19 Oct 2026): the client approved still pictures and her words going to Claude. Nothing of
+hers goes to any other outside service (OpenRouter/Qwen, any new vendor) without a fresh yes.** A client's listing footage still
+gets the "Keep my pictures on this computer" box. The hold's history is in `../AGENTS.md`.
 
 ## Installing and running (the Windows scripts)
 

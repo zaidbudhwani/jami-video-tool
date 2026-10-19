@@ -41,7 +41,7 @@ phone or on a computer other than Zaid's, so the plan is: show what is solid, sa
 - That it works perfectly on her iPhone (recording a voice-over in the browser, Save to my phone and Add to Home Screen have not been tried on a real iPhone), or that a 150 MB upload from a phone on cellular works through the link (not yet tried).
 - That it is always on or has a permanent address (it lives on this laptop; the free link changes every restart).
 - Videos longer than 60 seconds (3 minutes is a decision, not a feature yet). The Shorts from a long video are each under 60 seconds.
-- That the AI's choice of moments or its YouTube post has been tried on her own videos. It has not: until she approves, none of her footage or words goes to an AI service, so her real videos use the plain, no-AI picks. A real phone uploading a long video, and videos over about 30 minutes, are also untried.
+- That the AI's choice of moments or its YouTube post has been tried on her own videos. It has not been tried yet: she approved Claude on 19 Oct 2026, so this can now be run on her real videos (a few cents each), but until it has been, her real long videos only had the plain, no-AI picks. A real phone uploading a long video, and videos over about 30 minutes, are also untried.
 - Facebook CRM auto-posts (listings and market updates). She asked to keep those separate; the tool does not touch them.
 - That clip matching is always right (it is judged by an AI and varies a little between runs; the page flags what looks wrong).
 - That the disclosure or brokerage line is settled (it is switched off until Pinnacle's compliance gives the wording).
