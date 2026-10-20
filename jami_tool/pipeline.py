@@ -27,6 +27,14 @@ from .errors import JamiError
 from .inputs import find_inputs
 
 
+def choose_track(folder, opts, no_music=False):
+    """The music for this video: her pick (setting music_track), else a track chosen from the upload folder's name. A
+    remake keeps the folder, so it keeps the track; different videos rotate through the installed tracks."""
+    if no_music or not opts.get("music_on"):
+        return None
+    return music.pick_track(opts.get("music_track", ""), seed=Path(folder).resolve().name)
+
+
 def loudness_filter(job_dir, src, window):
     """Two passes: measure the sound, then apply exactly what is needed. One pass lands 1-2 dB under the target."""
     base = f"loudnorm=I={VOICE_LUFS}:TP={TRUE_PEAK_TARGET}:LRA=11"
@@ -284,7 +292,7 @@ def main(argv=None):
         if not voice and len(clips) == 1 and lengths[0] > highlights.MIN_LONG:
             return long_video(a, opts, clips, job, job_id, t0)
         hl_note = {"clip": None, "kind": "highlights", "message": NEEDS_ONE_LONG_VIDEO}
-    track = None if a.no_music or not opts["music_on"] else music.pick_track()
+    track = choose_track(a.folder, opts, a.no_music)
     fit = {}
 
     if voice:

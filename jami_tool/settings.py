@@ -5,6 +5,7 @@ A remake can add one-off overrides on top. Everything else in config.py stays fi
 """
 import json
 import os
+import re
 from pathlib import Path
 
 from .config import ROOT
@@ -38,6 +39,7 @@ DEFAULTS = {
     "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
     "music_on": True,
     "music_db": -22.0,
+    "music_track": "",           # "" = the tool picks (rotating per video); else the file name of an installed track (assets/music)
 }
 
 ENGINES = ("claude", "qwen", "qwen_video")
@@ -86,6 +88,9 @@ def clamp(s):
     s["hints"] = " ".join(str(s["hints"] or "").split())[:400]
     if s.get("match_engine") not in ENGINES + LOCAL_ENGINES or (s["match_engine"] in EXPERIMENTAL and not other_ai_authorized()):
         s["match_engine"] = "claude"
+    track = s.get("music_track")
+    # a bare file name only (never a path); whether it is installed is checked when the music is picked
+    s["music_track"] = track if isinstance(track, str) and re.fullmatch(r"[\w][\w .()'&,-]{0,118}\.\w{2,4}", track) else ""
     if s["format"] not in FORMAT_KEYS:
         s["format"] = "auto"
     if s["framing"] not in ("auto", "fill", "fit"):
@@ -116,7 +121,7 @@ def get(key):
 # Choices about the look and feel that are worth keeping for every future video. Per-video things (what kind of
 # video it is, the names to listen for, one-off switches) are never saved: they would leak into the next video.
 REMEMBER_KEYS = ("captions_on", "caption_size", "caption_margin", "pause_gap", "remove_fillers", "skip_dead_start",
-                 "stabilize", "framing", "denoise", "music_on", "music_db")
+                 "stabilize", "framing", "denoise", "music_on", "music_db", "music_track")
 
 
 def remember(changes, path=None):
