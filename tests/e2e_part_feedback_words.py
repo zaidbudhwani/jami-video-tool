@@ -14,7 +14,7 @@ J = {"content-type": "application/json"}
 def run(page, ctx):
     BASE = ctx.BASE
     check = ctx.check
-    errors, sent = [], []
+    errors, sent, previews = [], [], []
     answer = {}
     clips = []     # what /api/jobs/<id>/clips answers (the Clip order list)
 
@@ -36,6 +36,11 @@ def run(page, ctx):
         if len(m) == 5 and m[4] == "feedback":
             sent.append(json.loads(req.post_data or "{}"))
             return route.fulfill(status=200, headers=J, body=json.dumps(answer))
+        if len(m) == 6 and m[4] == "feedback" and m[5] == "preview":   # the plain preview: what a remake would change
+            previews.append(json.loads(req.post_data or "{}"))
+            will = list(answer.get("applied") or []) if answer.get("job_id") else []
+            return route.fulfill(status=200, headers=J, body=json.dumps({"plan": "tok-1", "will": will, "keep": [], "cant": [],
+                                                                         "already": [], "guide": [], "question": None, "changes": {}}))
         if len(m) == 5 and m[4] == "clips":
             return route.fulfill(status=200, headers=J, body=json.dumps({"clips": clips}))
         return route.continue_()
@@ -53,6 +58,9 @@ def run(page, ctx):
         p.fill("#comment", text)
         sent.clear()
         p.click("#remake")
+        if answer.get("job_id"):   # something will change: the preview shows first, the remake starts on Confirm
+            p.wait_for_selector("#plan:not(.hidden)", timeout=15000)
+            p.click("#planGo")
 
     print("Feedback in words", flush=True)
 
@@ -63,6 +71,7 @@ def run(page, ctx):
     type_note_and_remake("make the captions bigger, take out the ums and make it sparkle")
     p.wait_for_function("() => document.querySelector('#versionTag .version')", timeout=30000)
     p.wait_for_function("() => !document.getElementById('done').classList.contains('hidden')", timeout=30000)
+    check("words: a typed note is previewed first, then sent with the preview's token", bool(previews) and sent and sent[-1].get("plan") == "tok-1", (previews[-1:], sent[-1:]))
     check("words: the typed note is what was sent", bool(sent) and "bigger" in sent[-1].get("comment", "") and sent[-1].get("remake") is True, sent[-1:])
     notes = p.inner_text("#notes")
     check("words: the change that was made is named", "Changed as you asked: caption size 88" in notes, notes)
