@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (ai, assemble, captions, denoise, facecrop, ff, highlights, local_copy, longform, match, music, own_audio,
+from . import (ai, assemble, captions, denoise, facecrop, ff, final_checks, highlights, local_copy, longform, match, music, own_audio,
                quality, settings, silence, transcribe, writer)
 from .config import (FFMPEG, AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, PEAK_LIMIT_DB, TRUE_PEAK_TARGET, VOICE_LUFS,
                      WIDTH)
@@ -215,6 +215,24 @@ def verify(final):
     return info["duration"]
 
 
+def finished_warnings(video, ass, words, timeline, hers, peak, part=None):
+    """The finished-video checks (black picture, frozen picture, drift, repeats, captions off the frame, true peak) as
+    plain warnings. Read-only; a check that fails to run gives no warning and never stops the video."""
+    print("   Checking the finished video (black or frozen picture, repeats, captions in frame)...")
+    try:
+        found = final_checks.check(video, ass if Path(ass).exists() else None, words,
+                                   final_checks.spans_from_timeline(timeline, hers), peak)
+    except Exception as e:
+        print(f"  finished-video check skipped: {type(e).__name__}: {str(e)[:200]}")
+        return []
+    for w in found:
+        if part:
+            w["part"] = part
+            w["message"] = f"Part {part}: {w['message']}"
+        print(f"  HEADS UP: {w['message']}")
+    return found
+
+
 NEEDS_ONE_LONG_VIDEO = "Long video mode needs one long video; I made a normal video instead."
 
 
@@ -345,9 +363,12 @@ def main(argv=None):
         print(f"5/6 Music{tag}: {track.name if track else 'none'}")
         bed = music.music_bed(track, p1 - p0, job, f"music_bed_part{n}.wav").name if track else None
         print(f"   Rendering {name}...")
-        render(job, Path(video).name, ass, name, voice=voice_in, music_wav=bed,
-               ss=None if voice else p0, dur=None if voice else p1 - p0)
-        outputs.append({"file": name, "length": round(verify(job / name), 2),
+        peak = render(job, Path(video).name, ass, name, voice=voice_in, music_wav=bed,
+                      ss=None if voice else p0, dur=None if voice else p1 - p0)
+        part_len = verify(job / name)
+        warnings += finished_warnings(job / name, job / ass, part_words, tl if voice else None, hers, peak,
+                                      n if len(parts) > 1 else None)
+        outputs.append({"file": name, "length": round(part_len, 2),
                         "size_mb": round((job / name).stat().st_size / 1048576, 1),
                         "text": " ".join(w["word"] for w in part_words)})
         if settings.get("captions_on"):
