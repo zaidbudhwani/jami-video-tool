@@ -305,6 +305,19 @@ def _rule_changes(low, cur):
     return got
 
 
+# Which clip plays where: words can't say WHICH clip she wants, but the Clip order control can. The page shows this sentence
+# as a pointer to that control (and opens it), not as a request sent to the team.
+CLIP_GUIDE = ("To choose which clip plays where, use Clip order below: move the clip you want to its place, "
+              "then tap Make it in this order.")
+_CLIP_PLACE = re.compile(
+    r"\b(?:last|first|opening|ending|final|middle|end|start|beginning|second|third)\s+(?:part|section|bit|clip|shot|scene|few seconds)\b"
+    r".{0,40}\b(?:clips?|shots?|footage|scene|different|another|show|instead)\b"
+    r"|\b(?:different|another|other|wrong|better)\s+(?:clip|shot|scene|footage)\b"
+    r"|\b(?:swap|switch|replace|change|move)\b.{0,30}\b(?:clips?|shots?|scenes?)\b"
+    r"|\b(?:clips?|shots?|scene)\b.{0,30}\b(?:first|last|at the end|at the start|at the beginning|in the middle|instead|earlier|later)\b",
+    re.I)
+
+
 def _keyword_fallback(note, cur):
     """Read the note in plain phrases. -> (changes, [parts of the note that could not be turned into a change])."""
     c, bad = {}, []
@@ -357,9 +370,15 @@ def _keyword_fallback(note, cur):
         if got:
             c.update(got)
             continue
+        if _CLIP_PLACE.search(low):           # which clip plays where: point her to Clip order
+            if CLIP_GUIDE not in bad:
+                bad.append(CLIP_GUIDE)
+            continue
         if _PRAISE.match(low) or (question or _QUESTION_START.match(low)) and not _ACTION.search(low):
             continue                         # praise, "thanks", or a plain question: nothing to change, nothing to report
         bad.append(_plain(clause))
+    if CLIP_GUIDE in bad:   # "swap the kitchen clip and the deck clip": the second half belongs to the same ask
+        bad = [x for x in bad if x == CLIP_GUIDE or not re.search(r"\b(?:clips?|shots?|scenes?)\b", x, re.I)]
     return c, [b for b in bad if b]
 
 
@@ -368,7 +387,9 @@ def _keyword_fallback(note, cur):
 def _finish(changes, unsupported, cur):
     """Clean what a reader produced and say honestly what did not change. -> (changes, unsupported)."""
     from jami_tool.writer import fh_hits, hype_hits
-    unsupported = list(unsupported)
+    # the AI reader may describe a clip-placement ask in its own words: the same pointer to Clip order, once
+    guided = [u for u in unsupported if u == CLIP_GUIDE or _CLIP_PLACE.search(str(u))]
+    unsupported = [u for u in unsupported if u not in guided] + ([CLIP_GUIDE] if guided else [])
     clean = {}
     for k, v in clean_values(changes).items():
         if k == "caption_fixes":

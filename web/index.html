@@ -325,6 +325,10 @@
   .how li { min-width: 130px; font-size: 13.5px; padding: 9px 11px; }
   .how li b { color: var(--ink); }
   @media (max-width: 560px) { .how { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .how li { min-width: 0; } }
+  .guide-box { background: var(--accent-soft); color: var(--ink); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; }
+  .flash { animation: flash 1.8s ease 1; }
+  @keyframes flash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 25% { box-shadow: 0 0 0 4px var(--accent); } }
+  @media (prefers-reduced-motion: reduce) { .flash { animation: none; outline: 3px solid var(--accent); } }
 </style>
 <link rel="stylesheet" href="/static/lenis.css">
 <script defer src="/static/gsap.min.js"></script>
@@ -538,7 +542,8 @@
       <label class="check"><input type="checkbox" id="remember"> Use these settings for all my future videos</label>
       <div id="remakeDock">
         <div class="summary" id="summary" role="status"></div>
-        <p id="fbErr" class="err-box" role="alert"></p>
+        <p id="fbGuide" class="guide-box hidden" role="status"></p>
+      <p id="fbErr" class="err-box" role="alert"></p>
         <button class="big" id="remake" disabled>Remake video</button>
       </div>
       <div class="quiet-row">
@@ -1384,7 +1389,7 @@ function finish(id, r) {
   if ((rep.skipped_clips || []).length) chips.push(`<span class="chip">Didn't need ${rep.skipped_clips.length === 1 ? "this clip" : "these clips"}, your voice-over was already covered: ${esc(rep.skipped_clips.join(", "))}</span>`);
   // what her typed note did, in her words: the changes made, the ones already true, and the ones the team has to build
   pendingApplied.forEach(t => chips.push(`<span class="chip">✓ Changed as you asked: ${esc(t)}</span>`));
-  pendingNote.forEach(t => chips.push(isAlready(t) ? `<span class="chip">${esc(t)}</span>`
+  pendingNote.forEach(t => chips.push(isAlready(t) || isGuide(t) ? `<span class="chip">${esc(t)}</span>`
     : `<span class="chip warn">Not changed yet, sent to the team: ${esc(t)}</span>`));
   pendingApplied = []; pendingNote = [];
   (rep.moved || []).forEach(t => chips.push(`<span class="chip">✓ ${esc(t)}</span>`));
@@ -1924,6 +1929,21 @@ function resetFeedback(report) {
 $("comment").oninput = () => { updateSummary(); syncSend(); };
 let pendingNote = [], pendingApplied = [];
 const isAlready = t => /^Already (that way|as far as it goes):/.test(t);   // notes from the typed-note reader that need no team action
+const isGuide = t => /^To choose which clip plays where/.test(t);           // "show a different clip in the last part": use Clip order
+// Point her at the control that does it: open More options at Clip order. One clip (or Shorts from a long video): say why not.
+function showGuide(text) {
+  const g = $("fbGuide"), og = $("orderGroup");
+  if (og.classList.contains("hidden")) {
+    g.textContent = R && R.hl ? "Shorts from a long video use the picture of your long video, so there is no other clip to choose."
+      : "This video has only one clip, so there is no other clip to show there. Add more clips to your next video to choose between them.";
+  } else {
+    g.textContent = text;
+    $("moreOpts").open = true;
+    og.classList.remove("flash"); void og.offsetWidth; og.classList.add("flash");
+    og.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+  }
+  g.classList.remove("hidden");
+}
 
 // Ask for a remake. On a problem the reason shows in plain words right where she is (errEl) and nothing is lost.
 async function askRemake(body, errEl) {
@@ -1938,9 +1958,12 @@ async function askRemake(body, errEl) {
   if (!res.ok) { if (errEl) errEl.textContent = r.detail || "I couldn't send that. Please try again."; return false; }
   if (!body.remake) return r;
   if (!r.job_id) {  // her note didn't map to anything the video can change
-    const notes = r.unsupported || [], asked = notes.filter(t => !isAlready(t)), same = notes.filter(isAlready);
+    const notes = r.unsupported || [], guide = notes.find(isGuide);
+    const asked = notes.filter(t => !isAlready(t) && !isGuide(t)), same = notes.filter(isAlready);
+    if (guide) showGuide(guide);
     if (errEl) errEl.textContent = asked.length ? "I couldn't turn that into a change yet. I've sent it to the team: " + asked.join("; ")
       : same.length ? "Nothing to change. " + same.join(" ")
+      : guide ? ""
       : "I didn't find anything in that to change, so I didn't remake the video. Tell me what to change, for example \"make the captions bigger\".";
     return false;
   }
@@ -1956,6 +1979,7 @@ async function sendFeedback(remake) {
   const body = { changes: remake ? changes() : {}, remember: $("remember").checked, comment: $("comment").value, remake,
                  by_hand_minutes: +$("byHand").value || null };
   $("fbErr").textContent = "";
+  $("fbGuide").classList.add("hidden");
   const r = await askRemake(body, $("fbErr"));
   if (r && !remake) { $("sendOnly").textContent = "Thanks! Sent ✓"; $("comment").value = ""; $("byHand").value = ""; syncSend(); }
 }

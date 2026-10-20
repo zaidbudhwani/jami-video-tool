@@ -16,6 +16,7 @@ def run(page, ctx):
     check = ctx.check
     errors, sent = [], []
     answer = {}
+    clips = []     # what /api/jobs/<id>/clips answers (the Clip order list)
 
     def report(job_id):
         return {"job_id": job_id, "mode": "voice", "length": 31.2, "music": None, "denoised": False, "copy": "ok",
@@ -36,7 +37,7 @@ def run(page, ctx):
             sent.append(json.loads(req.post_data or "{}"))
             return route.fulfill(status=200, headers=J, body=json.dumps(answer))
         if len(m) == 5 and m[4] == "clips":
-            return route.fulfill(status=200, headers=J, body='{"clips": []}')
+            return route.fulfill(status=200, headers=J, body=json.dumps({"clips": clips}))
         return route.continue_()
 
     p = page.context.new_page()
@@ -102,6 +103,31 @@ def run(page, ctx):
     err = p.inner_text("#fbErr")
     check("words: an impossible-only note says it was sent to the team and names it",
           "sent it to the team" in err and "make it sparkle" in err, err)
+
+    # 5. "show a different clip in the last part": a pointer to Clip order, opened for her, not "sent to the team"
+    GUIDE = ("To choose which clip plays where, use Clip order below: move the clip you want to its place, "
+             "then tap Make it in this order.")
+    clips[:] = [{"n": 1, "name": "kitchen.mp4"}, {"n": 2, "name": "deck.mp4"}, {"n": 3, "name": "yard.mp4"}]
+    answer.clear()
+    answer.update({"ok": True, "applied": [], "unsupported": [GUIDE], "remembered": []})
+    type_note_and_remake("edit the last part to show a different clip")
+    p.wait_for_function("() => !document.getElementById('fbGuide').classList.contains('hidden')", timeout=15000)
+    check("words: a which-clip-where note shows the Clip order pointer", p.inner_text("#fbGuide") == GUIDE, p.inner_text("#fbGuide"))
+    check("words: ...not as 'sent to the team' and not as an error", p.inner_text("#fbErr").strip() == "", p.inner_text("#fbErr"))
+    check("words: ...More options opens at Clip order, with her three clips to move",
+          p.evaluate("document.getElementById('moreOpts').open") and p.locator("#orderGroup").is_visible()
+          and p.locator("#reorderList li").count() == 3, p.locator("#reorderList li").count())
+    p.wait_for_timeout(900)
+    box = p.locator("#orderGroup").bounding_box()
+    check("words: ...and Clip order is scrolled into view", box and 0 <= box["y"] < 900, box)
+    check("words: ...no remake was started", p.locator("#working").is_hidden())
+
+    # 6. the same note on a one-clip video: say plainly why there is nothing to choose
+    clips[:] = [{"n": 1, "name": "talk.mp4"}]
+    type_note_and_remake("edit the last part to show a different clip")
+    p.wait_for_function("() => !document.getElementById('fbGuide').classList.contains('hidden')", timeout=15000)
+    check("words: on a one-clip video it says there is no other clip to show", "only one clip" in p.inner_text("#fbGuide"), p.inner_text("#fbGuide"))
+    clips[:] = []
 
     check("words: no JavaScript errors", not errors, errors)
     p.close()

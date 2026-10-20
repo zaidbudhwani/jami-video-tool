@@ -38,6 +38,13 @@ check("no AI client with the key blanked", REAL_CLIENT() is None)
 D = S.DEFAULTS
 # (note, settings the video was made with (on top of the defaults), expected changes, expected unsupported)
 PHRASES = [
+    # which clip plays where: words can't pick the clip, so she is pointed to Clip order (not "sent to the team")
+    ("edit the last part to show a diffrent clip", {}, {}, [I.CLIP_GUIDE]),
+    ("use a different clip at the start", {}, {}, [I.CLIP_GUIDE]),
+    ("swap the kitchen clip and the deck clip", {}, {}, [I.CLIP_GUIDE]),
+    ("put the deck clip last", {}, {}, [I.CLIP_GUIDE]),
+    ("the wrong clip shows when I talk about the garage", {}, {}, [I.CLIP_GUIDE]),
+    ("make the captions bigger and show a different clip at the end", {}, {"caption_size": 88}, [I.CLIP_GUIDE]),
     # verifier's extra phrasings (typos, "X instead of Y", retakes, no stray pause change from "more natural")
     ("captoins are to small", {}, {"caption_size": 88}, []),
     ("it keeps saying Cedar Rapid instead of Cedar Rapids", {}, {"caption_fixes": {"Cedar Rapid": "Cedar Rapids"}}, []),
