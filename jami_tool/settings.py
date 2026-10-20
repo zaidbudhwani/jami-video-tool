@@ -38,7 +38,11 @@ DEFAULTS = {
     "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
     "music_on": True,
     "music_db": -22.0,
+    "pins": [],                  # per-video "Change this shot": [{"start": s, "end": e, "clip": n}] shows her clip n
+                                 # (1 = her first clip) at that moment of the finished video. Never remembered.
 }
+
+MAX_PINS = 30
 
 ENGINES = ("claude", "qwen", "qwen_video")
 EXPERIMENTAL = ("qwen", "qwen_video")   # other outside providers: NOT approved for her content (only Claude is)
@@ -74,6 +78,36 @@ def other_ai_authorized():
     return os.environ.get("JAMI_ALLOW_OTHER_AI") == "1" and os.environ.get("JAMI_HOSTED") != "1"
 
 
+def clean_pins(value):
+    """A tidy list of pins: whole clip numbers from 1, times in seconds (0 to 600) with end after start, at most
+    MAX_PINS. Junk entries are dropped, never guessed at. When two pins overlap, the later one in the list wins."""
+    out = []
+    for p in value if isinstance(value, list) else []:
+        if not isinstance(p, dict):
+            continue
+        try:
+            vals = [p.get("start"), p.get("end"), p.get("clip")]
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) == float("inf") for v in vals):
+                continue
+            start, end = (round(min(600.0, max(0.0, float(v))), 2) for v in vals[:2])
+            clip = vals[2]
+            if clip != int(clip) or not 1 <= clip <= 99 or end - start < 0.1:
+                continue
+        except (TypeError, ValueError, OverflowError):
+            continue
+        new = {"start": start, "end": end, "clip": int(clip)}
+        out = [q for q in out if q["end"] <= start or q["start"] >= end]   # the later choice for the same moment wins
+        out.append(new)
+    out = out[-MAX_PINS:]
+    return sorted(out, key=lambda q: q["start"])
+
+
+def merge_pins(old, new):
+    """The pins of the version she is looking at, plus the ones she just chose (a new one replaces an old one at the
+    same moment)."""
+    return clean_pins(list(old if isinstance(old, list) else []) + list(new if isinstance(new, list) else []))
+
+
 def clamp(s):
     for k, (lo, hi) in LIMITS.items():
         s[k] = min(hi, max(lo, float(s[k])))
@@ -83,6 +117,7 @@ def clamp(s):
     s["start_at_hook"] = s["start_at_hook"] is True
     s["highlights"] = clamp_highlights(s.get("highlights"))
     s["cut_retakes"] = s["cut_retakes"] is not False   # on unless she explicitly keeps both takes
+    s["pins"] = clean_pins(s.get("pins"))
     s["hints"] = " ".join(str(s["hints"] or "").split())[:400]
     if s.get("match_engine") not in ENGINES + LOCAL_ENGINES or (s["match_engine"] in EXPERIMENTAL and not other_ai_authorized()):
         s["match_engine"] = "claude"

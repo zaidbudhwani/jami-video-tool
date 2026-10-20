@@ -116,6 +116,28 @@ def clip_names(clips):
     return [f"Clip {i + 1} ({orig[i]})" if i < len(orig) else f"Clip {i + 1}" for i in range(len(clips))]
 
 
+def apply_pins(clips, checked, slots, pins):
+    """Her "Change this shot" choices, applied to the finished plan (matched or even). Returns (checked, slots, pinned)
+    where pinned = {"applied": [...], "skipped": [...]} for the report."""
+    index = {str(c): i for i, c in enumerate(clips)}
+    usable = [0.0] * len(clips)
+    for c, d, _, _ in checked:
+        usable[index[str(c)]] = d
+    order = [index[str(c)] for c, _, _, _ in checked]
+    if slots:
+        new_order, new_slots, applied, skipped = match.apply_pins(order, slots, usable, pins)
+    else:   # her clips play in full, one after another: only the order can change, lengths are not a limit
+        new_order, _, applied, skipped = match.apply_pins(order, [usable[i] for i in order],
+                                                          [float("inf")] * len(clips), pins)
+        new_slots = None
+    by_index = {index[str(t[0])]: t for t in checked}
+    for a in applied:
+        print(f"  your choice: Clip {a['clip']} at {a['start']:.1f}s")
+    for s in skipped:
+        print(f"  couldn't use your choice of Clip {s['pin']['clip']} at {s['pin']['start']:.1f}s: {s['why']}")
+    return [by_index[i] for i in new_order], new_slots, {"applied": applied, "skipped": skipped}
+
+
 def assemble(clips, target_len, job_dir, words=None, reuse=None):
     job_dir = Path(job_dir)
     norm_dir = job_dir / "normalized"
@@ -160,6 +182,14 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
             else:
                 print(f"  kept the even split ({clip_match.get('reason', '')})")
 
+    pins, pinned = settings.get("pins"), None
+    if pins and len(checked) > 1:
+        checked, slots, pinned = apply_pins(clips, checked, slots, pins)
+        match_warnings = list(match_warnings) + [
+            {"clip": None, "kind": "pin", "message": f"I couldn't show Clip {s['pin']['clip']} at "
+             f"{int(s['pin']['start'] // 60)}:{int(s['pin']['start'] % 60):02d} as you asked: {s['why']}. "
+             "The rest of your changes are in."} for s in pinned["skipped"]]
+
     normed, used, timeline, steadied, unused = [], 0.0, [], [], []
     for i, (clip, dur, hdr, skip) in enumerate(checked, 1):
         out = norm_dir / f"{i:02d}.mp4"
@@ -190,6 +220,8 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
                     print(f"    {clip.name} was shaky at the start, using a steadier part {off:.1f}s in "
                           f"(shake {shake:.1f} -> {now:.1f})")
                     steadied.append(clip.name)
+        if pinned and any(a["pos"] == i - 1 for a in pinned["applied"]) and timeline and timeline[-1]["clip"] == clip.name:
+            timeline[-1]["pinned"] = True   # her own choice for this moment
         normed.append(out)
     (job_dir / "timeline.json").write_text(json.dumps(timeline, indent=1), encoding="utf-8")
 
@@ -209,6 +241,6 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
                     "timeline": timeline,
                     "clip_match": clip_match, "match_warnings": match_warnings,
                     "steadied": steadied, "moved": (clip_match or {}).get("moved", []),
-                    "unused": unused,
+                    "unused": unused, "pins": pinned,
                     "skipped_start": {c.name: s for c, _, _, s in checked if s},
                     "short_by": round(shortfall, 2)}
