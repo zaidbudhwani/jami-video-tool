@@ -1807,6 +1807,47 @@ def ideas_list(request: Request, n: str = "5"):
     return {"ideas": result}
 
 
+SHOTS_CACHE = {}   # (user, text) -> (time, answer): asking again for the same words must not cost another Claude call
+
+
+@app.get("/api/shotlist/sources")
+def shotlist_sources(request: Request):
+    """Her own earlier videos that have words to reuse: [{"job_id", "title"}], newest first, at most 10."""
+    me = request.state.user
+    rows = []
+    for d in OUT.iterdir():
+        if (d.is_dir() and JOB_RE.match(d.name) and not d.name.startswith("_") and d.name != _demo_id()
+                and _read(OUT / f"{d.name}.owner") == me and (_read(d / "transcript.txt") or "").strip()):
+            rows.append((d.stat().st_mtime, d.name))
+    rows.sort(reverse=True)
+    return {"videos": [{"job_id": j, "title": _job_title(j) or "An earlier video"} for _, j in rows[:10]]}
+
+
+@app.post("/api/shotlist")
+async def shotlist_make(request: Request):
+    """{"text": what she plans to say} or {"job_id": one of her videos, to reuse its voice-over words}.
+    Returns {"shots": [{"phrase", "film", "seconds"}], "tips", "warnings", "source": "ai"|"plain"}. Claude when there is a
+    key (her words only), a plain list made on this computer otherwise. Suggestions only."""
+    from jami_tool import shotlist
+    body = await _json_body(request)
+    text = body.get("text")
+    if body.get("job_id"):
+        _mine(request, str(body["job_id"]))
+        text = _read(OUT / str(body["job_id"]) / "transcript.txt") or ""
+    text = " ".join(str(text or "").split())[:shotlist.MAX_TEXT]
+    if not text:
+        raise HTTPException(400, "Type or paste what you plan to say first.")
+    key = (request.state.user, text)
+    hit = SHOTS_CACHE.get(key)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    result = await run_in_threadpool(shotlist.shot_list, text)
+    SHOTS_CACHE[key] = (time.time(), result)
+    if len(SHOTS_CACHE) > 200:
+        SHOTS_CACHE.clear()
+    return result
+
+
 # ---- post pack ----
 PACKS = OUT / "_packs"
 PACK_SLOTS = threading.Semaphore(2)   # a pack is mostly a copy of the video: two at once is plenty

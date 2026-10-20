@@ -75,6 +75,7 @@ pipeline with changed settings and reuses the saved transcript and clip scores, 
 | What | Where | When | Switch |
 |---|---|---|---|
 | Her words (the transcript text) | Anthropic (Claude) | to write titles and captions | no key = fallback copy, nothing sent |
+| The words she types in "Plan my shots" (or an earlier video's transcript she picks) | Anthropic (Claude) | to list the shots her words need | no key = a plain list made on this computer, nothing sent |
 | Small still pictures from her clips | Anthropic (Claude) | to time clips to her words | setting `match_clips` off, or "Keep my pictures on this computer" on an upload |
 | Speech to text | **nowhere**: Whisper runs locally | always local | n/a |
 | Her clips and finished videos | **nowhere** | stay on this computer; the public link only serves them to signed-in people | n/a |

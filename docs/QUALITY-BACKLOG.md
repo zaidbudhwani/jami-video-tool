@@ -38,13 +38,13 @@ Benefit: how much it helps her trust and save the video. Effort/risk: S, M, L.
 | 8 | **Horizontal YouTube output** (idea 9): a "YouTube video (horizontal)" choice; 1920x1080; captions lower third; whole frame or crop explained; length up to her chosen maximum | High for her second use case | L / high (new layout everywhere) | A full test part; real renders of a long talk and a tour |
 | 9 | **Compare versions** at the same moment (idea 5) | Low-medium | S / low | Browser test |
 | 10 | **Clip labels** ("kitchen", "deck") as hints to the matcher (idea 4); never used to invent facts; kept per project | Medium | S-M / low | Matching figures with and without labels on the evaluation set |
-| 11 | **Gentle music ducking** under speech (idea 7) | Low-medium (the bed is already 20 LU under) | S / low | A blind listening comparison on 3 videos, plus loudness numbers |
+| 11 | **Gentle music ducking** under speech (idea 7). **Built, off by default** (branch phase2/ducking-and-shot-list: setting `music_duck`, about 4 dB dip in speech, loudness unchanged, `tests/measure_ducking.py`) | Low-medium (the bed is already 20 LU under) | S / low | Still needed: a blind listening comparison on 3 videos by a person before turning it on |
 
 ## More ideas (ours)
 
 - **Film-for-the-voice-over shot list:** before she films, read her planned script (or last week's voice-over) and list the
   shots it needs ("say 'large deck' -> film the deck from the doorway, 5 seconds, steady"). Coverage (58% on the measured tour)
-  is the biggest loss and it is a filming problem; this attacks it at the source. Uses the existing "What should I film?" box.
+  is the biggest loss and it is a filming problem; this attacks it at the source. Uses the existing "What should I film?" box. **Built** (branch phase2/ducking-and-shot-list): "Plan my shots from what I'll say" on the upload page, `jami_tool/shotlist.py`, POST `/api/shotlist`; Claude with a key, a plain list otherwise. Not yet measured whether it raises coverage.
 - **One-tap "use my last settings"** on the upload page, with the remembered choices listed in words.
 - **A "trust" line on the result page:** "Matched 9 of 11 things you talk about; 2 had no footage" so she knows where to look.
 - **First-run tour for Jami** (three tips, once), not a manual.

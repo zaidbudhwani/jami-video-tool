@@ -461,6 +461,7 @@ Order of precedence: built-in defaults, then her remembered `prefs.json` (look-a
 | `highlights` | 0 (0 to 5) | Long video mode: 0 = off; 1 to 5 = cut that many Shorts from ONE long talking video (over 75 seconds) and write the YouTube post for it. Per video, never remembered. See "Long video mode". |
 | `denoise` | false | Remove background noise (needs `assets/tools/deep-filter*.exe`). |
 | `music_on`, `music_db` | true, -22 (-32 to -14) | Music bed and its level. |
+| `music_duck` | false | Opt-in gentle ducking: the music dips about 4 dB more while she speaks (sidechain from the levelled voice, 150 ms attack, 900 ms release, before the peak guard). Measure with `tests/measure_ducking.py`. Not yet judged by ear: keep off until a blind listening comparison. |
 
 "Use these settings for all my future videos" saves only the look-and-feel keys (`REMEMBER_KEYS`: captions, size, height, pauses,
 fillers, dead start, stabilize, framing, denoise, music). Per-video keys (`hints`, `format`, `cut_retakes`, `start_at_hook`,
@@ -528,6 +529,7 @@ All need a signed-in session unless marked public. "Owner" means the person who 
 | GET `/api/posting/reminder.ics` | `?day=YYYY-MM-DD&time=HH:MM&title=`: a one-hour calendar file; nothing is sent. |
 | GET `/api/videos`, GET `/videos` | My videos data and page. |
 | GET `/api/formats`, GET `/api/ideas?n=5` | Video kinds with their "film this" lists; ideas (cached per person, so repeated taps cost nothing). |
+| POST `/api/shotlist` `{text}` or `{job_id}`, GET `/api/shotlist/sources` | Shot list for what she plans to say (or an earlier video's voice-over words, her own videos only): `{shots: [{phrase, film, seconds}], tips, warnings, source: "ai" or "plain"}`. Claude with a key (her words only), a plain list from the things she names otherwise (`jami_tool/shotlist.py`). Cached per person and text for 10 minutes. |
 | GET `/api/demo`, `/api/demo/thumb`, `/api/demo/video/{n}` | The example video named by `out/_demo.txt`; `{available:false}` when there is none. |
 | GET `/manifest.webmanifest`, `/sw.js`, `/assets/icon-192.png`, `/assets/icon-512.png` | Public: phone-app files. |
 | GET `/admin`, `/api/admin/feedback`, `/api/admin/health`, `/api/admin/failures` | Admin: requests; health card (`disk_free_gb`, `jobs_total`, `jobs_failed`, `key_present`, `last_job_at`, `keep_awake`, `help_contact_set`); last 20 failures. |

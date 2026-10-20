@@ -38,6 +38,7 @@ DEFAULTS = {
     "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
     "music_on": True,
     "music_db": -22.0,
+    "music_duck": False,         # opt-in: the music dips a few dB more while she speaks (not yet judged by ear: keep off)
 }
 
 ENGINES = ("claude", "qwen", "qwen_video")
@@ -81,6 +82,7 @@ def clamp(s):
     s["denoise"] = s["denoise"] is True   # only a real yes: the text "false" must not turn it on
     s["match_twice"] = s["match_twice"] is True   # same: it costs money, so only a real yes
     s["start_at_hook"] = s["start_at_hook"] is True
+    s["music_duck"] = s.get("music_duck") is True   # only a real yes
     s["highlights"] = clamp_highlights(s.get("highlights"))
     s["cut_retakes"] = s["cut_retakes"] is not False   # on unless she explicitly keeps both takes
     s["hints"] = " ".join(str(s["hints"] or "").split())[:400]
@@ -116,7 +118,7 @@ def get(key):
 # Choices about the look and feel that are worth keeping for every future video. Per-video things (what kind of
 # video it is, the names to listen for, one-off switches) are never saved: they would leak into the next video.
 REMEMBER_KEYS = ("captions_on", "caption_size", "caption_margin", "pause_gap", "remove_fillers", "skip_dead_start",
-                 "stabilize", "framing", "denoise", "music_on", "music_db")
+                 "stabilize", "framing", "denoise", "music_on", "music_db", "music_duck")
 
 
 def remember(changes, path=None):

@@ -110,6 +110,14 @@
   .check.top input { margin-top: 3px; flex: none; }
   .idea { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 10px; background: var(--bg); }
   .idea b { font: 600 17px/1.3 var(--serif); display: block; }
+  .shotplan { display: grid; gap: 8px; margin-top: 8px; }
+  .shotplan select { min-height: 44px; }
+  .shot-list { margin: 4px 0 0; padding-left: 22px; }
+  .shot-list li { margin: 8px 0; }
+  .shot-list li b { display: block; }
+  .shot-list li span { color: var(--muted); font-size: 15px; }
+  .shot-tips { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+  .shot-tips li.fh { color: var(--ink); font-weight: 600; }
   .idea ul { margin: 6px 0 8px; padding-left: 20px; color: var(--muted); font-size: 14px; }
   .film { margin-top: 12px; }
   .film summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--accent); }
@@ -388,6 +396,20 @@
         <button id="ideasBtn" class="lite">What should I film this week?</button>
         <p class="help-line hidden" id="ideasMsg" role="status"></p>
         <div id="ideas"></div>
+        <details class="film" id="shotPlan"><summary>Plan my shots from what I'll say</summary>
+          <div class="shotplan">
+            <label class="label" for="shotText">What you plan to say</label>
+            <textarea id="shotText" maxlength="4000" placeholder="e.g. Come see the large deck off the back, then the kitchen with its big island."></textarea>
+            <div class="shot-reuse hidden" id="shotReuseWrap">
+              <label class="label" for="shotReuse">Or reuse the words of an earlier video</label>
+              <select id="shotReuse" class="opt-field"><option value="">Choose a video</option></select>
+            </div>
+            <button id="shotBtn" class="lite">List the shots I need</button>
+            <p class="help-line hidden" id="shotMsg" role="status"></p>
+            <ol id="shotList" class="shot-list"></ol>
+            <ul id="shotTips" class="shot-tips hidden"></ul>
+          </div>
+        </details>
       </div>
     </div>
 
@@ -2067,6 +2089,49 @@ $("ideasBtn").onclick = async () => {
     m.textContent = "Ideas for this week. Use one or ignore them.";
   } catch (_) {
     m.textContent = "I couldn't come up with ideas just now. Try again in a moment.";
+    m.classList.add("warn");
+  }
+  b.disabled = false;
+};
+
+// ---------- shot list: what to film for the words she plans to say ----------
+fetch("/api/shotlist/sources").then(r => r.ok ? r.json() : null).then(j => {
+  if (!j || !Array.isArray(j.videos) || !j.videos.length) return;
+  j.videos.forEach(v => { const o = document.createElement("option"); o.value = v.job_id; o.textContent = v.title; $("shotReuse").appendChild(o); });
+  $("shotReuseWrap").classList.remove("hidden");
+}).catch(() => {});
+$("shotReuse").onchange = () => { if ($("shotReuse").value) $("shotText").value = ""; };
+$("shotText").oninput = () => { if ($("shotText").value.trim()) $("shotReuse").value = ""; };
+function drawShots(j) {
+  const ol = $("shotList"), tips = $("shotTips");
+  ol.innerHTML = ""; tips.innerHTML = "";
+  (j.shots || []).forEach(s => {
+    const li = document.createElement("li");
+    const b = document.createElement("b"); b.textContent = `“${s.phrase}”`;
+    const sp = document.createElement("span"); sp.textContent = `${s.film} About ${s.seconds} seconds.`;
+    li.append(b, sp); ol.appendChild(li);
+  });
+  (j.warnings || []).forEach(w => { const li = document.createElement("li"); li.className = "fh"; li.textContent = w; tips.appendChild(li); });
+  if ((j.shots || []).length) (j.tips || []).forEach(t => { const li = document.createElement("li"); li.textContent = t; tips.appendChild(li); });
+  tips.classList.toggle("hidden", !tips.children.length);
+}
+$("shotBtn").onclick = async () => {
+  const b = $("shotBtn"), m = $("shotMsg");
+  const text = $("shotText").value.trim(), job = $("shotReuse").value;
+  m.classList.remove("hidden", "warn");
+  if (!text && !job) { m.textContent = "Type or paste what you plan to say first."; m.classList.add("warn"); $("shotText").focus(); return; }
+  b.disabled = true; m.textContent = "Reading your words…";
+  try {
+    const r = await fetch("/api/shotlist", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(job ? { job_id: job } : { text }) });
+    if (!r.ok) throw new Error("no");
+    const j = await r.json();
+    drawShots(j);
+    const n = (j.shots || []).length;
+    m.textContent = n ? `${n} shot${n === 1 ? "" : "s"} to film, in the order you say them. Use them or ignore them.`
+      : "I didn't find things to film in those words. Name what you will show, like “the deck” or “the kitchen”.";
+  } catch (_) {
+    m.textContent = "I couldn't make the list just now. Try again in a moment.";
     m.classList.add("warn");
   }
   b.disabled = false;
