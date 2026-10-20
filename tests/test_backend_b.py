@@ -484,9 +484,12 @@ check("only the two icons are served from /assets (even signed in)", jami.get("/
       and anon.get("/assets/make_icons.py", follow_redirects=False).status_code in (303, 401))
 check("other pages still need sign-in", anon.get("/api/videos").status_code == 401 and anon.get("/").status_code in (200, 303) and "/login" in str(anon.get("/", follow_redirects=False).headers.get("location", "/login")))
 check("login page is still public", anon.get("/login").status_code == 200)
-check("public routes added since the first login are only these five (the 3D scene file is for the sign-in page)",
+check("public routes added since the first login are only these six (3D scene for the sign-in page, the link-preview picture)",
       W.PUBLIC - {"/login", "/api/login", "/api/local-reset", "/healthz", "/api/help"} ==
-      {"/manifest.webmanifest", "/sw.js", "/assets/icon-192.png", "/assets/icon-512.png", "/static/scene3d.js"})
+      {"/manifest.webmanifest", "/sw.js", "/assets/icon-192.png", "/assets/icon-512.png", "/assets/og-image.png", "/static/scene3d.js"})
+check("the link-preview picture is served signed out, and the sign-in page names it with a full address",
+      anon.get("/assets/og-image.png").status_code == 200 and 'content="http://testserver/assets/og-image.png"' in anon.get("/login").text
+      and "__ORIGIN__" not in anon.get("/login").text)
 check("the scene file is served signed out, the other motion files are not",
       anon.get("/static/scene3d.js", follow_redirects=False).status_code == 200
       and anon.get("/static/gsap.min.js", follow_redirects=False).status_code in (303, 401)

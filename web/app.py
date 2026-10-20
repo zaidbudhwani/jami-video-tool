@@ -38,7 +38,7 @@ JOB_RE = re.compile(r"^[a-z0-9-]+\Z")   # \Z, not $: a trailing newline must not
 SERVE = {"copy.json": "application/json", "ai_prompt.txt": "text/plain"}
 VIDEO_OUT = re.compile(r"^final(_part\d{1,2})?\.mp4$")
 PUBLIC = {"/login", "/api/login", "/api/local-reset", "/healthz", "/api/help",
-          "/manifest.webmanifest", "/sw.js", "/assets/icon-192.png", "/assets/icon-512.png", "/static/scene3d.js"}
+          "/manifest.webmanifest", "/sw.js", "/assets/icon-192.png", "/assets/icon-512.png", "/assets/og-image.png", "/static/scene3d.js"}
 
 app = FastAPI(title="Jami Video Tool")
 auth.bootstrap()
@@ -251,9 +251,14 @@ def _mine(request, job_id):
     return owner
 
 
+def _with_origin(page, request):
+    """The link-preview image must be a full address; the public link changes at each restart, so it is filled in per request."""
+    return page.replace("__ORIGIN__", str(request.base_url).rstrip("/"))
+
+
 @app.get("/login", response_class=HTMLResponse)
-def login_page():
-    return (Path(__file__).parent / "login.html").read_text(encoding="utf-8")
+def login_page(request: Request):
+    return _with_origin((Path(__file__).parent / "login.html").read_text(encoding="utf-8"), request)
 
 
 @app.post("/api/login")
@@ -514,8 +519,8 @@ def _check_id(job_id):
 
 
 @app.get("/", response_class=HTMLResponse)
-def index():
-    return (Path(__file__).parent / "index.html").read_text(encoding="utf-8")
+def index(request: Request):
+    return _with_origin((Path(__file__).parent / "index.html").read_text(encoding="utf-8"), request)
 
 
 @app.get("/api/prefs")
@@ -1733,7 +1738,7 @@ def job_thumb(job_id: str, request: Request):
 # ---------- video kinds, ideas, post pack, posting log, example video, phone app files ----------
 # These routes sit above the catch-all /api/jobs/{job_id}/{name} below on purpose: it would swallow them.
 WEB_DIR = Path(__file__).parent
-ASSET_FILES = {"icon-192.png", "icon-512.png"}
+ASSET_FILES = {"icon-192.png", "icon-512.png", "og-image.png"}   # og-image: the generic link-preview picture (no footage, no personal details)
 
 
 def _platform_name(value):
@@ -2144,7 +2149,7 @@ def web_static(name: str):
 
 @app.get("/assets/{name}")
 def web_asset(name: str):
-    """Only the two app icons, by exact name: nothing else can be read through this route."""
+    """Only the app icons and the link-preview picture, by exact name: nothing else can be read through this route."""
     if name not in ASSET_FILES or not (WEB_DIR / "assets" / name).is_file():
         raise HTTPException(404)
     return FileResponse(WEB_DIR / "assets" / name, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})

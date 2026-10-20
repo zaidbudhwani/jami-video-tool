@@ -82,10 +82,10 @@ def _run(page, ctx):
         .filter(e => e.offsetParent).map(e => [e.textContent.trim(), Math.round(e.getBoundingClientRect().height)])""")
     check("su: nav targets are at least 44 px tall", ok_nav and all(h >= 44 for _, h in ok_nav), ok_nav)
     page.wait_for_function("document.getElementById('navUser').textContent === 'tester'")
-    check("su: nav has 'New video' and 'My videos'", page.locator("#navNew").inner_text() == "New video"
+    check("su: nav has 'Make a video' and 'My videos'", page.locator("#navNew").inner_text() == "Make a video"
           and page.locator("#navVideos").inner_text() == "My videos")
     page.click("#acctBtn")
-    check("su: the account menu shows Sign out, and Admin for an admin",
+    check("su: the account menu shows Sign out, and the Team page for an admin",
           page.locator("#signout").is_visible() and page.locator("#adminLink").is_visible())
     shot(page, "01-account-menu")
     page.click("h1")

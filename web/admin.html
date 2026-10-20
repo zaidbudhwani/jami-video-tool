@@ -79,6 +79,24 @@
   .menu a, .menu button { display: flex; width: 100%; min-height: 44px; align-items: center; border-radius: 8px; }
   .navuser { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hidden { display: none !important; }
+
+  /* Top bar: one floating pill on every page (after Navbar Gallery: Supaste's floating capsule, IntegratedBio's grouped links) */
+  .nav { position: sticky; top: 8px; z-index: 30; max-width: 760px; margin: 8px auto 4px; padding: 5px; min-height: 58px; gap: 6px;
+         background: var(--card); background: color-mix(in srgb, var(--card) 86%, transparent);
+         -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px);
+         border: 1px solid var(--line); border-radius: 999px; box-shadow: 0 8px 28px rgba(20, 45, 75, .08); }
+  @media (max-width: 800px) { .nav { margin: 8px 12px 4px; } }
+  .nav .logo { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%;
+               background: var(--accent); color: var(--accent-ink); }
+  .nav .logo:hover { background: var(--accent); filter: brightness(1.08); }
+  .nav .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--accent-soft); }
+  .nav .seg a { border-radius: 999px; padding: 0 16px; white-space: nowrap; }
+  .nav .seg a:hover { background: transparent; color: var(--accent); }
+  .nav .seg a.cur { background: var(--card); color: var(--accent); box-shadow: 0 1px 4px rgba(20, 45, 75, .14); }
+  .nav .navbtn { border-radius: 999px; }
+  .menu { top: 62px; border-radius: 16px; }
+  @media (max-width: 420px) { .nav .seg a { padding: 0 11px; font-size: 14px; } .navuser { max-width: 64px; } }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 </style>
 <link rel="stylesheet" href="/static/lenis.css">
 <script defer src="/static/gsap.min.js"></script>
@@ -87,8 +105,8 @@
 </head>
 <body>
 <nav class="nav" id="nav" aria-label="Main">
-  <a href="/" id="navNew">New video</a>
-  <a href="/videos" id="navVideos">My videos</a>
+  <a href="/" class="logo" aria-label="Jami's Video Maker: make a new video"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg></a>
+  <span class="seg"><a href="/" id="navNew">Make a video</a><a href="/videos" id="navVideos">My videos</a></span>
   <span class="grow"></span>
   <span id="acct" class="hidden">
     <button class="navbtn" id="acctBtn" aria-haspopup="true" aria-expanded="false"><span class="navuser" id="navUser"></span>&nbsp;&#9662;</button>

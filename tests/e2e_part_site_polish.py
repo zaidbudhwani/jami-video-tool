@@ -33,7 +33,7 @@ def run(page, ctx):
             p.goto(BASE + url)
             p.wait_for_selector("#acct:not(.hidden)", timeout=10000)
             if scheme == "light":
-                check(f"polish {url}: top bar has New video and My videos", p.locator("#navNew").inner_text() == "New video"
+                check(f"polish {url}: top bar has Make a video and My videos", p.locator("#navNew").inner_text() == "Make a video"
                       and p.locator("#navVideos").inner_text() == "My videos")
                 check(f"polish {url}: the right page is marked current",
                       (p.get_attribute("#navVideos", "aria-current") == "page") == (cur == "navVideos"))

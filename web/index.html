@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jami's Video Maker</title>
 <meta name="theme-color" content="#2c76ae">
+<meta name="description" content="Phone clips in. A finished vertical video and a caption for each place you post, out.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Jami's Video Maker">
+<meta property="og:description" content="Your clips. Your voice. Ready to share.">
+<meta property="og:image" content="__ORIGIN__/assets/og-image.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Jami's Video Maker: Your clips. Your voice. Ready to share.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/assets/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -275,6 +283,48 @@
   .chapters li { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
   .chapters li b { flex: none; min-width: 52px; color: var(--accent); font-variant-numeric: tabular-nums; }
   .chapters li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+  /* Top bar: one floating pill on every page (after Navbar Gallery: Supaste's floating capsule, IntegratedBio's grouped links) */
+  .nav { position: sticky; top: 8px; z-index: 30; max-width: 760px; margin: 8px auto 4px; padding: 5px; min-height: 58px; gap: 6px;
+         background: var(--card); background: color-mix(in srgb, var(--card) 86%, transparent);
+         -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px);
+         border: 1px solid var(--line); border-radius: 999px; box-shadow: 0 8px 28px rgba(20, 45, 75, .08); }
+  @media (max-width: 800px) { .nav { margin: 8px 12px 4px; } }
+  .nav .logo { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%;
+               background: var(--accent); color: var(--accent-ink); }
+  .nav .logo:hover { background: var(--accent); filter: brightness(1.08); }
+  .nav .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--accent-soft); }
+  .nav .seg a { border-radius: 999px; padding: 0 16px; white-space: nowrap; }
+  .nav .seg a:hover { background: transparent; color: var(--accent); }
+  .nav .seg a.cur { background: var(--card); color: var(--accent); box-shadow: 0 1px 4px rgba(20, 45, 75, .14); }
+  .nav .navbtn { border-radius: 999px; }
+  .menu { top: 62px; border-radius: 16px; }
+  @media (max-width: 420px) { .nav .seg a { padding: 0 11px; font-size: 14px; } .navuser { max-width: 64px; } }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* Opening: one promise, one sentence, the upload right under it (after Supahero's Wise hero); the 3D scene beside it */
+  .hero { display: grid; grid-template-columns: 1fr; gap: 6px; align-items: center; text-align: center; margin: 6px 0 16px; }
+  .hero h1 { font: 650 31px/1.12 var(--serif); letter-spacing: -.015em; margin: 6px 0 8px; }
+  .hero .h1-accent { color: var(--accent); }
+  .hero .nw { white-space: nowrap; }
+  @media (max-width: 560px) { .hero .brand-name { display: none; } }
+  .hero .sub { font-size: 16px; max-width: 34em; margin: 0 auto; }
+  .hero .brand { margin: 0; font-size: 12px; }
+  #heroStage:empty { display: none; }
+  #heroStage #stage3d-hero { margin: 0 !important; }
+  @media (min-width: 760px) {
+    main { max-width: 760px; }
+    .hero { grid-template-columns: 1.1fr .9fr; gap: 24px; text-align: left; margin: 14px 0 22px; }
+    .hero:has(#heroStage:empty) { grid-template-columns: 1fr; text-align: center; }
+    .hero h1 { font-size: 40px; }
+    .hero .sub { margin: 0; }
+    .hero:has(#heroStage:empty) .sub { margin: 0 auto; }
+    #pick { max-width: 620px; margin: 0 auto; }
+  }
+  .how { flex-wrap: wrap; margin: 14px 0 0; }
+  .how li { min-width: 130px; font-size: 13.5px; padding: 9px 11px; }
+  .how li b { color: var(--ink); }
+  @media (max-width: 560px) { .how { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .how li { min-width: 0; } }
 </style>
 <link rel="stylesheet" href="/static/lenis.css">
 <script defer src="/static/gsap.min.js"></script>
@@ -283,22 +333,22 @@
 </head>
 <body>
 <nav class="nav" id="nav" aria-label="Main">
-  <a href="/" id="navNew" class="cur" aria-current="page">New video</a>
-  <a href="/videos" id="navVideos">My videos</a>
+  <a href="/" class="logo" aria-label="Jami's Video Maker: make a new video"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg></a>
+  <span class="seg"><a href="/" id="navNew" class="cur" aria-current="page">Make a video</a><a href="/videos" id="navVideos">My videos</a></span>
   <span class="grow"></span>
   <span id="acct" class="hidden">
     <button class="navbtn" id="acctBtn" aria-haspopup="true" aria-expanded="false"><span class="navuser" id="navUser"></span>&nbsp;&#9662;</button>
-    <div class="menu hidden" id="acctMenu"><a href="/admin" id="adminLink" class="hidden">Admin</a><button class="navbtn" id="signout">Sign out</button></div>
+    <div class="menu hidden" id="acctMenu"><a href="/admin" id="adminLink" class="hidden">Team page</a><button class="navbtn" id="signout">Sign out</button></div>
   </span>
 </nav>
 <main>
-  <header id="hdr">
-    <div class="mark" aria-hidden="true">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg>
+  <header id="hdr" class="hero">
+    <div class="hero-text">
+      <div class="brand"><span class="brand-name">Jami's Video Maker · </span>Jami Gordon · Pinnacle Realty</div>
+      <h1><span class="nw">Your clips.</span> <span class="nw">Your voice.</span> <span class="h1-accent nw">Ready to share.</span></h1>
+      <p class="sub" id="subLine">Add your phone clips and, if you like, a voice-over. Get back a finished vertical video and a caption for each place you post.</p>
     </div>
-    <h1>Jami's Video Maker</h1>
-    <p class="sub" id="subLine">Drop in your clips. Get a finished vertical video back, ready for TikTok, Reels and Shorts.</p>
-    <div class="brand">Jami Gordon · Pinnacle Realty</div>
+    <div id="heroStage" aria-hidden="true"></div>
   </header>
 
   <section id="pick" class="fade">
@@ -309,17 +359,18 @@
       <label class="modeopt" id="modeLongL"><input type="radio" name="mode" value="long"><span><b>Shorts from a long video</b><small>One finished long video in. The best moments come out as Shorts.</small></span></label>
       <p class="help-line long-only" id="longExplain">Pick your finished long video. I'll find the best moments and cut them into Shorts, and write the title, chapters and description for the long video. Your long video itself isn't changed.</p>
     </fieldset>
-    <ol class="how" id="how">
-      <li id="how1">Add your clips. Add your voice-over too if you recorded one.</li>
-      <li id="how2">Tap <b>Make my video</b>. It takes a few minutes.</li>
-      <li id="how3">Watch it, copy the captions, save it to your phone.</li>
-    </ol>
     <label id="drop">
       <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg></div>
       <b id="dropTitle"><span class="phone-only">Add your clips</span><span class="wide-only">Drop your files here</span></b>
       <span class="hint muted" id="dropHint"><span class="phone-only">Tap to pick videos from your phone. You can also add a voice-over, a voice memo, if you recorded one.</span><span class="wide-only">or click to choose your video clips, plus a voice-over if you recorded one</span></span>
       <input id="files" type="file" multiple accept="video/*,audio/*,.m4a" hidden>
     </label>
+    <ol class="how" id="how">
+      <li id="how1"><b>Add</b> your clips, and a voice-over if you have one</li>
+      <li id="how2"><b>Make</b> your video. It takes a few minutes</li>
+      <li id="how3"><b>Review</b> it and ask for any changes</li>
+      <li id="how4"><b>Save</b> it and copy the captions</li>
+    </ol>
     <ul class="tips" id="tips">
       <li>Phone clips are fine.</li><li>Any order: I sort them for you.</li><li id="tipLong">Over a minute? I split it into parts.</li>
     </ul>
@@ -745,12 +796,13 @@ function setMode(long) {
   $("modeClipsL").classList.toggle("on", !longMode);
   $("modeLongL").classList.toggle("on", longMode);
   document.querySelector(`input[name="mode"][value="${longMode ? "long" : "clips"}"]`).checked = true;
-  $("how1").innerHTML = longMode ? "Add your finished long video." : "Add your clips. Add your voice-over too if you recorded one.";
-  $("how2").innerHTML = longMode ? "Tap <b>Make my Shorts</b>. A long video takes a few minutes." : "Tap <b>Make my video</b>. It takes a few minutes.";
-  $("how3").innerHTML = longMode ? "Watch the Shorts, copy the titles and the YouTube post, save them to your phone." : "Watch it, copy the captions, save it to your phone.";
+  $("how1").innerHTML = longMode ? "<b>Add</b> your finished long video" : "<b>Add</b> your clips, and a voice-over if you have one";
+  $("how2").innerHTML = longMode ? "<b>Make</b> your Shorts. A long video takes a few minutes" : "<b>Make</b> your video. It takes a few minutes";
+  $("how3").innerHTML = longMode ? "<b>Review</b> the Shorts and the YouTube post" : "<b>Review</b> it and ask for any changes";
+  $("how4").innerHTML = longMode ? "<b>Save</b> them and copy the titles" : "<b>Save</b> it and copy the captions";
   $("tipLong").textContent = longMode ? "One video, a few minutes or longer." : "Over a minute? I split it into parts.";
   $("subLine").textContent = longMode ? "Pick a finished long video. Get Shorts back, plus the YouTube post for it."
-    : "Drop in your clips. Get a finished vertical video back, ready for TikTok, Reels and Shorts.";
+    : "Add your phone clips and, if you like, a voice-over. Get back a finished vertical video and a caption for each place you post.";
   $("go").textContent = longMode ? "Make my Shorts" : "Make my video";
   $("readyLine").textContent = longMode ? "Tap Make my Shorts when your long video is in." : "Tap Make my video when your clips are in order.";
   $("listLabel").textContent = longMode ? "Your long video" : "Clips, in play order";

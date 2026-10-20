@@ -285,7 +285,7 @@ function buildFlow(ctx) {
   g.add(dots);
 
   return {
-    camera: { pos: [0, 0.1, 5.1], fov: 32 },
+    camera: { pos: [0, 0.1, 5.1], fov: 32, fitWidth: 6.2 },   // fitWidth: keep the whole clips -> card -> video row in view in a narrow box
     update(S) {
       g.rotation.y = Math.sin(S.t * 0.35) * 0.32 + S.tiltY;
       g.rotation.x = S.tiltX * 0.5;
@@ -521,6 +521,7 @@ export function mount(container, opts) {
   const built = BUILDERS[kind]({ scene, brand, accent, idle });
   camera.position.set(...built.camera.pos);
   const baseFov = built.camera.fov;
+  const fitW = built.camera.fitWidth || 0, dist = Math.hypot(...built.camera.pos);
 
   const S = { t: 0, dt: 0.016, shown: idle ? 0.35 : 0, target: idle ? 0.35 : 0, done: 0, doneAt: 0, idle, tiltX: 0, tiltY: 0 };
   let aimX = 0, aimY = 0, visible = true, running = true, raf = 0, last = performance.now();
@@ -529,7 +530,12 @@ export function mount(container, opts) {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.fov = w / h < 1.5 ? baseFov + 6 : baseFov;
+    let fov = w / h < 1.5 ? baseFov + 6 : baseFov;
+    if (fitW) {   // widen just enough that the scene's own width still fits (a narrow box would otherwise cut off its sides)
+      const need = 2 * Math.atan(fitW / 2 / dist / camera.aspect) * 180 / Math.PI;
+      fov = Math.max(fov, Math.min(need, 70));
+    }
+    camera.fov = fov;
     camera.updateProjectionMatrix();
   }
   const ro = new ResizeObserver(resize); ro.observe(container); resize();

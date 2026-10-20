@@ -142,7 +142,9 @@
   function startPageHero() {   // upload page, while no clips are chosen
     var pick = $("pick"), list = $("list");
     if (!pick || !list || shown(list) || shown($("working")) || shown($("done"))) return;
-    placeHero(pick, { kind: "flow", height: 180 });
+    // in the opening, beside the promise (desktop) or as a short strip under it (phone), so the upload stays on the first screen
+    var stage = $("heroStage");
+    placeHero(stage || pick, { kind: "flow", height: stage ? (window.innerWidth >= 760 ? 220 : 108) : 180 });
   }
   function readyHero() {       // result page: her finished video's first picture on the phone, spinning into place
     var doneCard = $("done");
