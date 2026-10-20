@@ -329,6 +329,24 @@
   .flash { animation: flash 1.8s ease 1; }
   @keyframes flash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 25% { box-shadow: 0 0 0 4px var(--accent); } }
   @media (prefers-reduced-motion: reduce) { .flash { animation: none; outline: 3px solid var(--accent); } }
+  /* review helpers: tips, saved settings, trust line, timer, compare (plain, no motion) */
+  .tips-card button { min-height: 44px; padding: 0 18px; }
+  .tips-card ol { margin: 6px 0 12px; padding-left: 22px; } .tips-card li { margin: 6px 0; }
+  .saved-card ul { margin: 6px 0 10px; padding-left: 20px; } .saved-card li { margin: 4px 0; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .trust-line { margin: 0 4px 12px; font-size: 15px; }
+  .review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 4px 12px; }
+  .review-row button, .cmp-controls button { min-height: 44px; padding: 0 14px; }
+  .cmp-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  @media (min-width: 720px) { .cmp-grid { grid-template-columns: 1fr 1fr; } }
+  .cmp-grid figure { margin: 0; text-align: center; }
+  .cmp-grid { align-items: start; }
+  .cmp-grid video { display: block; margin: 0 auto; width: 100%; max-height: 42vh; background: #000; border-radius: 10px; object-fit: contain; }
+  @media (min-width: 720px) { .cmp-grid video { max-height: 70vh; } }
+  .cmp-grid figcaption { font-weight: 600; margin: 6px 0 0; }
+  .cmp-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+  .cmp-controls input[type=range] { flex: 1 1 180px; min-height: 44px; }
+  :is(.review-row, .cmp-controls, .tips-card, .saved-card) :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 </style>
 <link rel="stylesheet" href="/static/lenis.css">
 <script defer src="/static/gsap.min.js"></script>
@@ -357,6 +375,22 @@
 
   <section id="pick" class="fade">
     <p id="pickNote" class="note-box hidden" role="status"></p>
+    <div class="card tips-card hidden" id="tipsCard" role="region" aria-labelledby="tipsHead">
+      <h2 id="tipsHead" style="margin-top:0">Three quick tips</h2>
+      <ol>
+        <li>Film each room or thing you'll talk about for 5 to 10 seconds, holding the phone steady.</li>
+        <li>Record your voice-over as a voice memo, under a minute. Say a little about each thing you filmed.</li>
+        <li>Nothing posts by itself. You watch your video, change anything you like, then post it yourself.</li>
+      </ol>
+      <button id="tipsDone">Got it</button>
+    </div>
+    <div class="card saved-card hidden" id="savedCard">
+      <div class="label">Using your last settings</div>
+      <p class="help-line" style="margin:0" id="savedLead">You asked me to use these for all your videos, so your next one has them too:</p>
+      <ul id="savedList"></ul>
+      <button class="linkbtn" id="savedReset" style="padding:0">Back to normal settings</button>
+      <p class="help-line hidden" id="savedMsg" role="status"></p>
+    </div>
     <fieldset class="card modecard" id="modeCard">
       <legend class="label">What are you making?</legend>
       <label class="modeopt on" id="modeClipsL"><input type="radio" name="mode" value="clips" checked><span><b>A video from my clips</b><small>Your phone clips joined into one video, under 60 seconds.</small></span></label>
@@ -452,10 +486,32 @@
       <a class="ready-link" href="/videos">My videos →</a>
     </div>
     <div id="versionTag"></div>
+    <p class="trust-line hidden no-example" id="trustLine"></p>
+    <div class="review-row no-example" id="reviewRow">
+      <button class="lite hidden" id="compareBtn"></button>
+      <button class="lite" id="timerBtn" aria-describedby="timerTxt">Time my review</button>
+      <span class="muted" id="timerTxt" role="status"></span>
+    </div>
     <p class="split-note hidden" id="splitNote"></p>
     <p class="next-line hidden" id="ytJump" style="margin:0 4px 12px">Also ready: a title, a description with chapters and a captions file for your long video. <button class="linkbtn" id="ytJumpBtn" style="min-height:44px">Jump to it</button></p>
     <div class="opts hidden" id="partTabs" role="tablist" aria-label="Parts of your video" style="margin-bottom:12px"></div>
     <div id="players"></div>
+    <div class="card hidden no-example" id="compareCard" role="region" aria-labelledby="cmpHead">
+      <h2 id="cmpHead" style="margin-top:0">Compare versions</h2>
+      <p class="muted" style="margin-top:0" id="cmpLead">Both versions play together from the same moment. You hear the newer one.</p>
+      <div class="cmp-grid">
+        <figure><video id="cmpOld" playsinline muted preload="auto"></video><figcaption id="cmpOldCap"></figcaption></figure>
+        <figure><video id="cmpNew" playsinline preload="auto"></video><figcaption id="cmpNewCap"></figcaption></figure>
+      </div>
+      <div class="cmp-controls">
+        <button id="cmpPlay">Play both</button>
+        <label class="sr-only" for="cmpSeek">Where in the video</label>
+        <input type="range" id="cmpSeek" min="0" max="60" step="0.1" value="0">
+        <span class="muted" id="cmpTime" aria-live="off">0:00</span>
+        <button class="linkbtn" id="cmpClose">Close compare</button>
+      </div>
+      <p class="muted hidden" id="cmpNote" role="status" style="margin:8px 0 0"></p>
+    </div>
     <button class="big secondary" id="fbOpen" style="margin:0 0 16px">Not quite right? Change something</button>
     <div class="card hidden" id="fbCard">
       <h2>Not quite right?</h2>
@@ -1295,7 +1351,9 @@ function finish(id, r) {
     : "One zip file with your video, a captions file, a cover picture, picture descriptions and your ready-to-paste text. You still post it yourself.";
   $("remake").textContent = hl ? "Remake my Shorts" : "Remake video";
   const vurl = (p, i) => r.example && r.video_urls ? r.video_urls[i] : `/api/jobs/${id}/${p.file}`;
+  if (!r.example && r.version) version = r.version;   // the server knows which version this is, even after a reload
   resetFeedback(rep);
+  drawReviewHelpers(id, r);
   $("sendOnly").textContent = "Just send a note to the team";
   const c = r.copy;
 
@@ -1996,6 +2054,142 @@ $("normalYes").onclick = async () => {
   $("normalMsg").classList.remove("hidden");
 };
 
+// ---------- result page helpers: trust line, compare versions, review timer ----------
+// The trust line comes from the server (saved clip-matching scores), never worked out here.
+function drawReviewHelpers(id, r) {
+  closeCompare();
+  const t = !r.example && r.trust && r.trust.text;
+  $("trustLine").textContent = t || "";
+  $("trustLine").classList.toggle("hidden", !t);
+  const prev = !r.example && r.previous;
+  $("compareBtn").classList.toggle("hidden", !prev);
+  if (prev) $("compareBtn").textContent = `Compare with version ${Math.max(1, (r.version || version) - 1)}`;
+  $("reviewRow").classList.toggle("hidden", !!r.example);
+  drawTimer(id, r.review_minutes);
+}
+
+// Compare: the version before and this one, one above the other on a phone, side by side on a wide screen.
+// One play/pause for both, started together from the same moment. Nothing plays until she taps Play.
+const CMP = { on: false, id: null };
+function cmpVideos() { return [$("cmpOld"), $("cmpNew")]; }
+function cmpLen() { const [a, b] = cmpVideos(); return Math.max(a.duration || 0, b.duration || 0); }
+function cmpSet(t) {
+  const [a, b] = cmpVideos();
+  for (const v of [a, b]) if (Number.isFinite(v.duration) && v.duration > 0) v.currentTime = Math.min(Math.max(0, t), Math.max(0, v.duration - 0.05));
+  $("cmpSeek").value = t; $("cmpTime").textContent = mmss(t);
+}
+function cmpPause() { cmpVideos().forEach(v => v.pause()); $("cmpPlay").textContent = "Play both"; }
+async function cmpPlay() {
+  const [a, b] = cmpVideos();
+  const t = +$("cmpSeek").value || 0;
+  if (b.ended || t >= (b.duration || 0) - 0.05) cmpSet(0); else cmpSet(t);
+  $("cmpPlay").textContent = "Pause both";
+  try { await Promise.all([a.play(), b.play()]); } catch (_) { cmpPause(); }
+}
+function openCompare() {
+  if (!R || !R.r.previous) return;
+  const main = document.querySelector("#players video");
+  const from = main ? main.currentTime || 0 : 0;
+  if (main) main.pause();
+  const [a, b] = cmpVideos(), n = R.r.version || version;
+  CMP.on = true; CMP.id = R.id;
+  a.muted = true; b.muted = false;   // two voices at once is noise: she hears the newer version only
+  a.src = `/api/jobs/${R.r.previous}/${R.r.previous_file || "final.mp4"}`;
+  b.src = `/api/jobs/${R.id}/${R.parts[0].file}`;
+  $("cmpOldCap").textContent = `Version ${n - 1} (before)`;
+  $("cmpNewCap").textContent = `Version ${n} (now)`;
+  $("cmpNote").classList.add("hidden");
+  $("cmpPlay").textContent = "Play both";
+  let ready = 0;
+  const onMeta = () => {
+    if (++ready < 2) return;
+    $("cmpSeek").max = cmpLen().toFixed(1);
+    cmpSet(from);
+    const [x, y] = cmpVideos();
+    if (Math.abs((x.duration || 0) - (y.duration || 0)) > 0.5) {
+      const shorter = x.duration < y.duration ? `Version ${n - 1}` : `Version ${n}`;
+      $("cmpNote").textContent = `${shorter} is shorter (${mmss(Math.min(x.duration, y.duration))}), so it stops first.`;
+      $("cmpNote").classList.remove("hidden");
+    }
+  };
+  [a, b].forEach(v => v.addEventListener("loadedmetadata", onMeta, { once: true }));
+  $("compareCard").classList.remove("hidden");
+  $("compareBtn").setAttribute("aria-expanded", "true");
+  $("compareCard").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+}
+function closeCompare() {
+  CMP.on = false;
+  cmpVideos().forEach(v => { v.pause(); v.removeAttribute("src"); v.load(); });
+  $("compareCard").classList.add("hidden");
+  $("compareBtn").setAttribute("aria-expanded", "false");
+}
+$("compareBtn").onclick = () => CMP.on ? closeCompare() : openCompare();
+$("cmpClose").onclick = () => { closeCompare(); $("compareBtn").focus(); };
+$("cmpPlay").onclick = () => ($("cmpNew").paused ? cmpPlay() : cmpPause());
+$("cmpSeek").oninput = () => { cmpPause(); cmpSet(+$("cmpSeek").value); };
+// keep the two together: the newer version leads, the older one follows if it drifts
+$("cmpNew").addEventListener("timeupdate", () => {
+  const [a, b] = cmpVideos();
+  if (!CMP.on) return;
+  $("cmpSeek").value = b.currentTime; $("cmpTime").textContent = mmss(b.currentTime);
+  if (!b.paused && !a.ended && b.currentTime < (a.duration || 0) - 0.1 && Math.abs(a.currentTime - b.currentTime) > 0.25) a.currentTime = b.currentTime;
+});
+$("cmpNew").addEventListener("ended", () => { $("cmpOld").pause(); $("cmpPlay").textContent = "Play both"; });
+
+// "Time my review": a stopwatch she starts and stops. Only the minutes are saved, with this video.
+const TIMER = { tick: null };
+function timerKey(id) { return "reviewTimer:" + id; }
+const fmtMin = m => (m < 1 ? "under a minute" : `${m} minutes`);
+function drawTimer(id, saved) {
+  clearInterval(TIMER.tick);
+  const started = +store.get(timerKey(id)) || 0;
+  if (!started) {
+    $("timerBtn").textContent = "Time my review"; $("timerBtn").setAttribute("aria-pressed", "false");
+    $("timerTxt").textContent = saved ? `You've timed ${fmtMin(saved)} on this version so far.`
+      : "Start it when you start watching, stop it when you're done. It helps us measure how long reviewing takes.";
+    return;
+  }
+  $("timerBtn").textContent = "Stop the timer"; $("timerBtn").setAttribute("aria-pressed", "true");
+  const show = () => { $("timerTxt").textContent = `Timing your review: ${mmss((Date.now() - started) / 1000)}`; };
+  show(); TIMER.tick = setInterval(show, 1000);
+}
+$("timerBtn").onclick = async () => {
+  if (!R || R.r.example) return;
+  const id = R.id, k = timerKey(id), started = +store.get(k) || 0;
+  if (!started) { store.set(k, String(Date.now())); return drawTimer(id, R.r.review_minutes); }
+  const seconds = Math.round((Date.now() - started) / 1000);
+  store.del(k); clearInterval(TIMER.tick);
+  $("timerBtn").textContent = "Time my review"; $("timerBtn").setAttribute("aria-pressed", "false");
+  if (seconds < 1) return drawTimer(id, R.r.review_minutes);
+  let res = null, out = {};
+  try {
+    res = await fetch(`/api/jobs/${id}/review-time`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seconds: Math.min(seconds, 4 * 3600) }) });
+    out = await res.json().catch(() => ({}));
+  } catch (_) {}
+  if (!res || !res.ok) { $("timerTxt").textContent = (out && out.detail) || "I couldn't save that time just now. Sorry, please time it again."; return; }
+  R.r.review_minutes = out.review_minutes;
+  $("timerTxt").textContent = `Saved: ${mmss(seconds)} of review (all your timing on this version: ${fmtMin(out.review_minutes)}).`;
+};
+
+// ---------- upload page: the settings she saved, and the first-run tips ----------
+function drawSaved(list) {
+  $("savedList").innerHTML = (list || []).map(t => `<li>${esc(t)}</li>`).join("");
+  $("savedCard").classList.toggle("hidden", !(list || []).length);
+  $("savedMsg").classList.add("hidden");
+  $("savedReset").classList.remove("hidden"); $("savedLead").classList.remove("hidden");
+}
+$("savedReset").onclick = async () => {
+  let ok = false;
+  try { ok = (await fetch("/api/prefs", { method: "DELETE" })).ok; } catch (_) {}
+  $("savedMsg").textContent = ok ? "Done. Your next video starts from the normal settings." : "I couldn't do that just now. Please try again.";
+  $("savedMsg").classList.remove("hidden");
+  if (ok) { $("savedList").innerHTML = ""; $("savedReset").classList.add("hidden"); $("savedLead").classList.add("hidden"); if (!noiseTouched) $("denoise").checked = false; }
+};
+$("tipsDone").onclick = () => {
+  $("tipsCard").classList.add("hidden");
+  fetch("/api/tips-seen", { method: "POST" }).catch(() => {});
+};
+
 
 // ---------- the example video ----------
 // showExample() opens the example result read-only. It uses the SAME finish() as a real video: finish() sees
@@ -2090,6 +2284,7 @@ fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
   if (!m) return;
   help = m.help || "";
   $("helpLine").textContent = helpSentence();
+  $("tipsCard").classList.toggle("hidden", !m.show_tips);   // a new account, once: closing it is remembered on the server
   if (!m.local) {
     $("navUser").textContent = m.user;
     $("acct").classList.remove("hidden");
@@ -2100,7 +2295,7 @@ fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
 // ...unless she already ticked it herself before the answer arrived
 let noiseTouched = false;
 $("denoise").onchange = () => { noiseTouched = true; };
-fetch("/api/prefs").then(r => r.ok ? r.json() : {}).then(p => { if (!noiseTouched) $("denoise").checked = !!p.denoise; }).catch(() => {});
+fetch("/api/prefs").then(r => r.ok ? r.json() : {}).then(p => { if (!noiseTouched) $("denoise").checked = !!p.denoise; drawSaved(p.saved); }).catch(() => {});
 
 // ---------- a quiet one-time hint to add this to the home screen ----------
 let installEvent = null;

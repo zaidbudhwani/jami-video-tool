@@ -9,6 +9,8 @@ What is measured, and how honestly:
 - review minutes: from the moment the first version was ready to her first Copy / Download / Posted tap for that
   video (or any of its remakes). Only counted when that is within 4 hours; a video she comes back to the next day
   says nothing about how long review took, so it is left out instead of guessed.
+- timed review minutes: her own "Time my review" stopwatch on the result page, added up over the video and all its
+  remakes. Only videos she timed have it; the other review number is never mixed in.
 - by hand minutes: her own answer to "about how many minutes would this have taken you to edit yourself?".
 - saved minutes: by hand minus (build + review), only for videos that have all three numbers. It is an estimate,
   and the report says how many videos it rests on.
@@ -67,12 +69,14 @@ def per_video(videos, events):
                 review = round(minutes, 1)
         build = round(first["build_seconds"] / 60, 1) if first.get("build_seconds") else None
         by_hand = next((m["by_hand_minutes"] for m in members if m.get("by_hand_minutes")), None)
+        timed = [m["timed_review_minutes"] for m in members if m.get("timed_review_minutes")]
+        timed = round(sum(timed), 1) if timed else None
         saved = round(by_hand - build - review, 1) if None not in (by_hand, build, review) else None
         iso = ready.isocalendar() if ready else None
         rows.append({
             "job": fam, "user": first.get("owner") or "(before accounts)", "made_at": first.get("made_at"),
             "week": f"{iso[0]}-W{iso[1]:02d}" if iso else None, "mode": first.get("mode"), "clips": first.get("clips"),
-            "length_s": first.get("length"), "build_min": build, "review_min": review, "by_hand_min": by_hand,
+            "length_s": first.get("length"), "build_min": build, "review_min": review, "timed_review_min": timed, "by_hand_min": by_hand,
             "saved_min": saved, "remakes": len(members) - 1, "posted": fam in posted,
         })
     rows.sort(key=lambda r: r["made_at"] or "")
@@ -99,6 +103,8 @@ def summarise(videos, events):
             "avg_build_min": _avg([r["build_min"] for r in rs]),
             "median_review_min": _median([r["review_min"] for r in rs]),
             "review_counted": sum(1 for r in rs if r["review_min"] is not None),
+            "median_timed_review_min": _median([r["timed_review_min"] for r in rs]),
+            "timed_counted": sum(1 for r in rs if r["timed_review_min"] is not None),
             "avg_by_hand_min": _avg([r["by_hand_min"] for r in rs]),
             "by_hand_counted": sum(1 for r in rs if r["by_hand_min"] is not None),
             "avg_saved_min": _avg([r["saved_min"] for r in rs]),
@@ -110,7 +116,7 @@ def summarise(videos, events):
 
 
 CSV_COLUMNS = ["job", "user", "made_at", "week", "mode", "clips", "length_s", "build_min", "review_min",
-               "by_hand_min", "saved_min", "remakes", "posted"]
+               "timed_review_min", "by_hand_min", "saved_min", "remakes", "posted"]
 
 
 def to_csv(rows):

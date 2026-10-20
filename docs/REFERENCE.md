@@ -506,18 +506,20 @@ All need a signed-in session unless marked public. "Owner" means the person who 
 | GET and POST `/api/local-reset` | "Forgot password?", this computer only (public, refused over the tunnel). |
 | GET `/api/help` | Public: whom to ask for help (`HELP_CONTACT`). |
 | GET `/healthz` | Public: liveness check (also the Docker health check). |
-| GET `/api/me` | `{user, admin, local, help}`. |
-| GET and DELETE `/api/prefs` | Her saved choices; DELETE forgets them ("Back to normal"). |
+| GET `/api/me` | `{user, admin, local, help, show_tips}`; `show_tips` is true for an account that has made no video and never closed the first-run tips. |
+| POST `/api/tips-seen` | She closed the three first-run tips: never shown to this account again (`out/tips_seen.json`). |
+| GET and DELETE `/api/prefs` | Her saved choices (`denoise`, and `saved`: the remembered settings as plain lines for "Using your last settings" on the upload page); DELETE forgets them ("Back to normal"). |
 | POST `/api/uploads` | Start an upload: `{clips:[{name,size}], voice:{name,size} or null, denoise, hints, format, private}`. |
 | GET `/api/uploads/{job}` | How much of each file has arrived (resume). |
 | PUT `/api/uploads/{job}/{slot}` | One piece (`?offset=`), at most 32 MB. |
 | POST `/api/uploads/{job}/finish` | Check the files and the voice-over length, then start the video. |
 | POST `/api/jobs` | Old single-request upload, kept for scripts (see known rough edges in DEMO-DAY.md). |
-| GET `/api/jobs/{job}` | `status` (`queued`, `running`, `done`, `failed`), `step`, `ahead`, `error`, `can_retry`; when done also `report`, `copy`, `ai_prompt`, `transcript`. |
+| GET `/api/jobs/{job}` | `status` (`queued`, `running`, `done`, `failed`), `step`, `ahead`, `error`, `can_retry`; when done also `report`, `copy`, `ai_prompt`, `transcript`, `trust` (the result page's trust line from the saved `match/scores.json`: `{kind: matched, even or none, talked, matched, no_footage, text}`, null outside voice-over mode; `web/review.py`), `review_minutes` (her timed review, or null), `version` (1 for a first video), `previous` and `previous_file` (the version before, for Compare, only when it still exists and is hers). |
 | DELETE `/api/jobs/{job}` | Delete one video; `?all=1` every version and its uploads. Owner. |
 | POST `/api/jobs/{job}/retry` | Make it again from the saved files. |
 | GET `/api/jobs/{job}/clips`, POST `/api/jobs/{job}/reorder` | Her clip names; remake in a new order `{order:[3,1,2]}`. |
 | POST `/api/jobs/{job}/feedback` | `{changes, remember, comment, remake, by_hand_minutes}`: remake with new settings. Typed text is read by Claude (a keyword reader with no key). |
+| POST `/api/jobs/{job}/review-time` | `{seconds}` (1 s to 4 h) from "Time my review": one session added to `out/<job>.review.json` (only the length is kept). Owner; finished videos only. |
 | POST `/api/jobs/{job}/event` | `{kind: copy, download or posted; platform}`: one line in `out/events.jsonl`. |
 | GET `/api/jobs/{job}/{name}` | A finished file (`final*.mp4`, `copy.json`, `ai_prompt.txt`); nothing else is served. |
 | GET `/api/jobs/{job}/thumb.jpg` | A still from 1 s in. |
@@ -643,7 +645,8 @@ and `jami_tool/clip_order.py` sorts by that moment:
 The Team page (`/admin`, admin accounts) has a **Results for the class report** card and a spreadsheet download
 (`/api/admin/results`, `/api/admin/results.csv`). From the videos and the copy/download/posted taps (never her words) it shows
 videos and remakes, how many she marked as posted, videos per week against her goal of 3 to 5, the tool's build time,
-the time from "ready" to her first tap (only when within 4 hours), her own estimate of editing by hand, and the
+the time from "ready" to her first tap (only when within 4 hours), her own estimate of editing by hand, the review she timed herself with "Time my review"
+on the result page (`timed_review_min`: all versions of a video added up; the median and how many videos it rests on), and the
 minutes saved per video, each with how many videos it rests on. The maths is `jami_tool/results.py`
 (`venv\Scripts\python tests\test_results.py`); the browser part is `E2E_ONLY=results`.
 
