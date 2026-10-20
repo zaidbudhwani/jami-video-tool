@@ -486,7 +486,8 @@ def _pipeline_command(folder, job_id, extra=()):
 
 def _run_inner(job_id, folder, user, extra=()):
     log = OUT / f"{job_id}.log"
-    limit = RENDER_TIMEOUT_LONG if jobs[job_id].get("highlights") else RENDER_TIMEOUT
+    wide = _own_settings(job_id).get("orientation") == "horizontal"   # a YouTube video can be 15 minutes long
+    limit = RENDER_TIMEOUT_LONG if jobs[job_id].get("highlights") or wide else RENDER_TIMEOUT
     # The pipeline reads this person's saved settings, nobody else's
     env = {**os.environ, "JAMI_PREFS_FILE": str(_prefs_file(user))}
     with render_lock, open(log, "w", encoding="utf-8") as fh:
@@ -547,7 +548,8 @@ def reset_prefs(request: Request):
 def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Optional[UploadFile] = File(None),
                denoise: Optional[bool] = Form(None), hints: Optional[str] = Form(None),
                format: Optional[str] = Form(None), private: Optional[bool] = Form(None),
-               highlights: Optional[str] = Form(None)):
+               highlights: Optional[str] = Form(None), orientation: Optional[str] = Form(None),
+               tall_clips: Optional[str] = Form(None)):
     """Clips arrive in the order she set on the page and are saved as 01, 02, 03...
 
     denoise is the "Remove background noise" checkbox: a choice for this video only.
@@ -558,7 +560,8 @@ def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Opt
             shorts = int(str(highlights).strip())
         except ValueError:
             shorts = -1
-    extras = _clean_extras({"hints": hints, "format": format, "private": private, "highlights": shorts})
+    extras = _clean_extras({"hints": hints, "format": format, "private": private, "highlights": shorts,
+                            "orientation": orientation, "tall_clips": tall_clips})
     if extras.get("highlights"):
         _check_long_upload(len(clips), bool(voice))
     if voice and Path(voice.filename).suffix.lower() not in AUDIO_EXT:
@@ -771,6 +774,21 @@ def _clean_extras(body):
         if not ok or not 1 <= int(shorts) <= 5:
             raise HTTPException(400, "How many Shorts has to be a whole number from 1 to 5.")
         out["highlights"] = int(shorts)
+    shape = body.get("orientation")
+    if shape is not None and shape != "vertical":   # missing / vertical = the ordinary vertical video
+        from jami_tool.settings import ORIENTATIONS
+        if shape not in ORIENTATIONS:
+            raise HTTPException(400, "Pick a social video (upright) or a YouTube video (sideways).")
+        if out.get("highlights"):
+            raise HTTPException(400, "Shorts from a long video are always upright. Pick A video from my clips for a YouTube video.")
+        out["orientation"] = shape
+        tall = body.get("tall_clips")
+        if tall is not None:
+            from jami_tool.settings import TALL_CLIPS
+            if tall not in TALL_CLIPS:
+                raise HTTPException(400, "The fill-the-screen choice has to be on or off.")
+            if tall == "fill":
+                out["tall_clips"] = "fill"
     return out
 
 
@@ -1020,7 +1038,15 @@ def _finish_locked(job_id, request):
         _check_long_video(folder, pend)
     _put_in_order(folder, pend)  # unless she set the order herself, the clips play in the order she filmed them
     voice = next((s for s in pend["slots"] if s["slot"].startswith("voice")), None)
-    if voice:
+    wide = (pend.get("extras") or {}).get("orientation") == "horizontal"
+    if voice and wide:   # a YouTube video (horizontal) can be up to 15 minutes
+        from jami_tool.layout import H_MAX_SECONDS
+        raw, est = _estimate_trimmed(folder / voice["slot"])
+        if est > H_MAX_SECONDS + 3:
+            raise HTTPException(400, f"Your voice-over is {int(raw // 60)}:{int(raw % 60):02d} long, about {int(est // 60)} minutes once "
+                                     "the long pauses are cut. A YouTube video made here can be at most 15 minutes, so it needs to be "
+                                     f"about {int((est - H_MAX_SECONDS) // 60) + 1} minutes shorter (or split it into two recordings).")
+    elif voice:
         raw, est = _estimate_trimmed(folder / voice["slot"])
         if raw > VOICE_MAX_RAW or est > MAX_SECONDS + 3:
             raise HTTPException(400, f"Your voice-over is {int(raw // 60)}:{int(raw % 60):02d} long, about {int(est)} seconds once the "

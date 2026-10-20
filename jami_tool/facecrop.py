@@ -25,6 +25,12 @@ def display_size(info):
 
 def face_centres(path, w, h):
     """(x-centres, frames, crowded frames): the most confident face per sampled frame, and how many frames show two."""
+    pts, n, crowded = face_points(path, w, h)
+    return [None if p is None else p[0] for p in pts], n, crowded
+
+
+def face_points(path, w, h):
+    """(centres, frames, crowded frames): (x, y) centre (0-1) of the most confident face per sampled frame, or None."""
     from mediapipe.tasks.python import BaseOptions, vision
     import mediapipe as mp
 
@@ -36,7 +42,7 @@ def face_centres(path, w, h):
     frames = np.frombuffer(raw[: n * aw * ah * 3], np.uint8).reshape(n, ah, aw, 3)
     opts = vision.FaceDetectorOptions(base_options=BaseOptions(model_asset_path=str(MODEL)),
                                       min_detection_confidence=0.5)
-    xs = []  # one entry per sampled frame: face x-centre (0-1), or None
+    xs = []  # one entry per sampled frame: face (x, y) centre (0-1), or None
     crowded = 0   # frames with a second clear face (a crop around one person would cut the other off)
     with vision.FaceDetector.create_from_options(opts) as det:
         for f in frames:
@@ -44,7 +50,7 @@ def face_centres(path, w, h):
             if res.detections:
                 best = max(res.detections, key=lambda d: d.categories[0].score)
                 b = best.bounding_box
-                xs.append((b.origin_x + b.width / 2) / aw)
+                xs.append(((b.origin_x + b.width / 2) / aw, (b.origin_y + b.height / 2) / ah))
                 if sum(1 for d in res.detections if d.categories[0].score >= 0.7 and d.bounding_box.width >= aw * 0.06) >= 2:
                     crowded += 1
             else:
@@ -80,8 +86,8 @@ def runs(xs, fps):
     return [(r[0] if r[3] else "scene", r[1], r[2], float(np.median(r[3])) if r[3] else None) for r in merged]
 
 
-def plan_crop(path, info):
-    """ffmpeg filter for a full-screen 1080x1920 crop that keeps her face in frame.
+def plan_crop(path, info, size=(WIDTH, HEIGHT)):
+    """ffmpeg filter for a full-screen crop (1080x1920, or the size given) that keeps her face in frame.
 
     While she's on camera the crop is centred on her face; while the camera shows
     the room or yard it's centred on the frame. The crop only moves between those
@@ -89,9 +95,10 @@ def plan_crop(path, info):
     """
     if not MODEL.exists():
         return None, "face model missing"
+    WIDTH, HEIGHT = size   # noqa: N806 (the frame being filled)
     w, h = display_size(info)
     scaled_w = w * HEIGHT / h
-    if scaled_w < WIDTH:            # already narrower than vertical: normal fill works
+    if scaled_w < WIDTH * (1.0 if size == (1080, 1920) else 1.02):   # no wider than the frame: normal fill works
         return None, "not wide"
     xs, n, crowded = face_centres(path, w, h)
     hits = sum(x is not None for x in xs)
@@ -122,3 +129,28 @@ def plan_crop(path, info):
     faces = sum(1 for s in stretches if s[0] == "face")
     return (f"scale=-2:{HEIGHT}:flags={SCALER},crop={WIDTH}:{HEIGHT}:{expr}:0",
             f"{faces} on-camera stretch(es), {len(stretches) - faces} showing the scene")
+
+
+FACE_FROM_TOP = 0.40   # where her face sits in a horizontal frame cut from an upright clip (a little above the middle)
+
+
+def plan_rows_crop(path, info, size):
+    """Horizontal video, upright clip, "fill the screen": ONE fixed crop of whole rows (the top and bottom are cut) that
+    keeps her face in frame. Never moves, never zooms in further than filling the width. Returns (filter, reason); with
+    no face found it is a plain centre crop."""
+    W, H = size
+    w, h = display_size(info)
+    scaled_h = h * W / w
+    if scaled_h <= H:
+        return None, "not tall"
+    centre = None
+    if MODEL.exists():
+        pts, n, crowded = face_points(path, w, h)
+        ys = sorted(p[1] for p in pts if p is not None)
+        if n and len(ys) / n >= 0.15 and crowded / max(len(ys), 1) <= 0.25:
+            centre = ys[len(ys) // 2]
+    if centre is None:
+        y, why = int((scaled_h - H) / 2), "no face found, centre of the picture"
+    else:
+        y, why = int(min(max(centre * scaled_h - H * FACE_FROM_TOP, 0), scaled_h - H)), "kept her face in frame"
+    return f"scale={W}:-2:flags={SCALER},crop={W}:{H}:0:{y}", why

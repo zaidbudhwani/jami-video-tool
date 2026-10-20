@@ -7,7 +7,7 @@ Dead footage at the start of a clip (camera still swinging up, black frames) is 
 import json
 from pathlib import Path
 
-from . import deadstart, ff, match, quality, settings
+from . import deadstart, facecrop, ff, layout, match, quality, settings
 from .config import FPS, HDR_TRANSFERS, HEIGHT, MAX_OVERRUN_RATIO, MAX_SHORTFALL_RATIO, SCALER, TONEMAP, WIDTH
 from .errors import JamiError
 
@@ -27,10 +27,20 @@ def check_clip(clip):
     return info["duration"], video[0].get("color_transfer") in HDR_TRANSFERS
 
 
+def frame_for(clip):
+    """The picture filter for a voice-over clip. Vertical: always FRAME (fills the 1080x1920 frame, as before).
+    Horizontal: landscape clips fill 1920x1080; upright and square clips are shown whole with side bars, unless
+    she chose to fill the screen (then the top and bottom are cut). Never stretched."""
+    if not layout.horizontal():
+        return FRAME
+    w, h = facecrop.display_size(ff.probe(clip))
+    return layout.fit_filter() if layout.shows_whole(w, h) else layout.fill_filter()
+
+
 def normalize(clip, out, hdr, length=None, start=0.0):
     # Rotation metadata is applied automatically by ffmpeg. Clip audio is dropped:
     # the voice-over is the only sound. -xerror makes a corrupt clip fail here.
-    vf = (TONEMAP if hdr else "") + FRAME
+    vf = (TONEMAP if hdr else "") + frame_for(clip)
     seek = ["-ss", f"{start:.3f}"] if start else []  # before -i: fast, and frame-accurate when re-encoding
     trim = ["-t", f"{length:.3f}"] if length else []
     ff.run(["-xerror", *seek, "-i", clip, *trim, "-vf", vf, "-an", *ENCODE, out], file=clip,

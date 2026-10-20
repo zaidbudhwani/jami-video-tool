@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (ai, assemble, captions, denoise, facecrop, ff, highlights, local_copy, longform, match, music, own_audio,
+from . import (ai, assemble, captions, denoise, facecrop, ff, highlights, layout, local_copy, longform, match, music, own_audio,
                quality, settings, silence, transcribe, writer)
 from .config import (FFMPEG, AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, PEAK_LIMIT_DB, TRUE_PEAK_TARGET, VOICE_LUFS,
                      WIDTH)
@@ -157,11 +157,19 @@ def wide_warnings(clips, timeline, hers, limit=3):
             w, h = facecrop.display_size(ff.probe(c))
         except Exception:
             continue
+        if layout.horizontal():   # a YouTube video: upright clips are shown whole unless she chose to fill the screen
+            if layout.shows_whole(w, h) or layout.is_landscape(w, h):
+                continue
+            shown = layout.shown_share(w, h)
+            if shown < 0.75:
+                found.append((shown, hers.get(c.name, c.name), "tall"))
+            continue
         shown = (WIDTH / HEIGHT) / (w / h)    # share of the width that still shows
         if shown < 0.75:
             found.append((shown, hers.get(c.name, c.name), w > h * 1.05))
     found.sort()
-    out = [{"clip": n, "kind": "wide", "message": f"{n} was filmed sideways, so only the middle of it shows."
+    out = [{"clip": n, "kind": "wide", "message": f"{n} was filmed upright, so its top and bottom are cut off to fill the screen."
+            if side == "tall" else f"{n} was filmed sideways, so only the middle of it shows."
             if side else f"{n} is wider than a phone screen, so only the middle of it shows."}
            for _, n, side in found[:limit]]
     if len(found) > limit:
@@ -204,18 +212,39 @@ def verify(final):
     v = next(s for s in info["streams"] if s["codec_type"] == "video")
     a = [s for s in info["streams"] if s["codec_type"] == "audio"]
     problems = []
-    if (v["width"], v["height"]) != (WIDTH, HEIGHT):
+    if (v["width"], v["height"]) != layout.size():
         problems.append(f"size is {v['width']}x{v['height']}")
     if v["codec_name"] != "h264" or not a or a[0]["codec_name"] != "aac":
         problems.append("codecs aren't H.264/AAC")
-    if info["duration"] >= 60:
+    if layout.horizontal():
+        if info["duration"] >= layout.H_MAX_SECONDS + 0.5:
+            problems.append(f"length is {info['duration']:.1f}s (YouTube videos made here are at most 15 minutes)")
+    elif info["duration"] >= 60:
         problems.append(f"length is {info['duration']:.1f}s (Shorts must be under 60s)")
     if problems:
         raise JamiError("Finished video failed its final check: " + "; ".join(problems), final)
     return info["duration"]
 
 
-NEEDS_ONE_LONG_VIDEO = "Long video mode needs one long video; I made a normal video instead."
+def youtube_post(job, words, total, no_writer=False):
+    """Horizontal (YouTube) video: the same YouTube post writer as long video mode (longform.json, long.srt). Only her
+    words go to Claude, and only when a key is set; otherwise the plain post built from her own words."""
+    print("6/6 Writing the YouTube post (title, description with chapters, tags)...")
+    try:
+        kit = longform.build_kit(words, total, key=False if no_writer else None)
+    except Exception as e:   # the video is done: never lose it over the post
+        print(f"  YouTube post failed, using the plain one: {type(e).__name__}: {str(e)[:300]}")
+        kit = longform.fallback_kit(words, total)
+    (job / "longform.json").write_text(json.dumps(kit, indent=2, ensure_ascii=False), encoding="utf-8")
+    longform.write_long_srt(words, job / "long.srt")
+    if kit.get("ai_cost_usd") and (job / "copy.json").exists():
+        copy = json.loads((job / "copy.json").read_text(encoding="utf-8"))
+        copy["ai_cost_usd"] = round(float(copy.get("ai_cost_usd") or 0) + float(kit["ai_cost_usd"]), 4)
+        (job / "copy.json").write_text(json.dumps(copy, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {"file": "longform.json", "srt": "long.srt"}
+
+
+NEEDS_ONE_LONG_VIDEO ="Long video mode needs one long video; I made a normal video instead."
 
 
 def long_video(a, opts, clips, job, job_id, t0):
@@ -282,6 +311,7 @@ def main(argv=None):
     hl_note = None
     if opts["highlights"]:
         if not voice and len(clips) == 1 and lengths[0] > highlights.MIN_LONG:
+            settings._current["orientation"] = opts["orientation"] = "vertical"   # Shorts are always upright
             return long_video(a, opts, clips, job, job_id, t0)
         hl_note = {"clip": None, "kind": "highlights", "message": NEEDS_ONE_LONG_VIDEO}
     track = None if a.no_music or not opts["music_on"] else music.pick_track()
@@ -293,7 +323,11 @@ def main(argv=None):
         print(f"2/6 Trimming pauses over {settings.get('pause_gap'):g}s...")
         voice_wav, words, length = silence.trim_silence(voice, words, job)
         print(f"  {ff.probe(voice)['duration']:.1f}s -> {length:.1f}s")
-        if length > MAX_SECONDS:
+        if layout.horizontal() and length > layout.max_seconds():
+            raise JamiError(f"Voice-over is {length / 60:.1f} minutes even after trimming pauses. A YouTube video made here "
+                            f"can be at most 15 minutes. Re-record about {(length - layout.max_seconds()) / 60 + 1:.0f} "
+                            "minutes shorter, or split it into two videos.", voice)
+        if not layout.horizontal() and length > MAX_SECONDS:
             raise JamiError(f"Voice-over is {length:.1f}s even after trimming pauses. Short-form videos must be "
                             f"under 60s. Re-record about {length - MAX_SECONDS + 1:.0f}s shorter.", voice)
         print("3/6 Normalizing and joining clips...")
@@ -406,6 +440,8 @@ def main(argv=None):
     if voice:
         extra["not_shown"] = not_shown_report(job, words, length)
         extra["short_footage"] = short_footage_report(job, words, length)
+    if layout.horizontal():   # a YouTube video: also the long-video post (title ideas, description with chapters, tags)
+        extra["longform"] = youtube_post(job, words, final_len, a.no_writer)
     skipped = [hers.get(n, n) for n in fit.pop("unused", [])]
     report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
               "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),
