@@ -247,6 +247,21 @@
   .wordrow { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
   .wordrow .seek { width: auto; margin: 0; flex: none; }
   .wordrow input { flex: 1; min-width: 0; min-height: 44px; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  .shots { margin: 0; padding: 0; list-style: none; }
+  .shots > li { border-top: 1px solid var(--line); padding: 8px 0; }
+  .shots .shot { display: flex; gap: 10px; align-items: center; width: 100%; min-height: 44px; text-align: left; background: var(--card); padding: 6px 8px; }
+  .shots .shot .cthumb { width: 36px; height: 64px; }
+  .shots .shot .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .shots .shot b { font-variant-numeric: tabular-nums; color: var(--accent); flex: none; }
+  .shots .mw { display: block; font-size: 14px; color: var(--muted); margin-top: 2px; }
+  .shots .mw.good { color: var(--good, var(--muted)); }
+  .shots .mw.none, .shots .mw.unsure { color: var(--ink); }
+  .shots .change { min-height: 44px; margin-top: 6px; }
+  .picker { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; padding: 0; list-style: none; }
+  .picker button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 76px; min-height: 44px; padding: 6px; border-radius: 10px; background: var(--bg); border: 2px solid var(--line); max-width: 110px; }
+  .picker button[aria-pressed="true"] { border-color: var(--accent); }
+  .picker button span { font-size: 13px; overflow-wrap: anywhere; }
+  .picker .cthumb { width: 54px; height: 96px; }
   .did { margin: 0; padding: 0; list-style: none; }
   .did li { padding: 8px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; }
   .did li span { color: var(--muted); font-size: 14px; }
@@ -608,6 +623,12 @@
       <p class="muted" style="margin-top:0" id="packText">One zip file with your video, a captions file, a cover picture, picture descriptions and your ready-to-paste text. You still post it yourself.</p>
       <a class="big secondary" id="packLink" href="#" download style="margin-top:12px">Download post pack</a>
       <p class="muted" id="packNote" style="margin:8px 0 0"></p>
+    </div>
+
+    <div class="card no-example hidden" id="shotCard">
+      <h2>Your words and your clips</h2>
+      <p class="muted" style="margin-top:0">Each line is something you say and the clip on screen while you say it. Tap a line to watch that moment. If the clip is wrong, tap Change this shot. Everything else stays the same, and your earlier version is kept.</p>
+      <ol class="shots" id="shotList"></ol>
     </div>
 
     <div class="card" id="didCard">
@@ -1404,7 +1425,8 @@ function finish(id, r) {
   if (fc) fc.onclick = () => { openChange(); $("moreOpts").open = true; $("fmtSel").scrollIntoView({ behavior: "smooth", block: "center" }); $("fmtSel").focus(); };
 
   drawDid(); drawTranscript(r);
-  if (!r.example) fillReorder(id).then(drawDid);
+  $("shotCard").classList.add("hidden");
+  if (!r.example) fillReorder(id).then(() => { drawDid(); drawShots(id); });
   drawPanels(rep, r);
   drawLong(id, rep, r);
 
@@ -1854,12 +1876,82 @@ async function loadThumbs() {
     try {
       v.currentTime = Math.min(x.at, (v.duration || x.at) - 0.05); await wait("seeked", 8000);
       cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height);
-      thumbs[x.n] = cv.toDataURL("image/jpeg", 0.7); drawReorder();
+      thumbs[x.n] = cv.toDataURL("image/jpeg", 0.7); drawReorder(); paintThumbs();
     } catch (_) {}
   }
   v.removeAttribute("src"); v.load();
 }
 $("moreOpts").addEventListener("toggle", () => { if ($("moreOpts").open) loadThumbs(); });
+
+// ---------- "Your words and your clips": one row per phrase, tap to watch it, "Change this shot" to pick another clip ----------
+// Thumbnails come from loadThumbs (the finished video at the moment each clip starts), the same pictures as Clip order.
+function thumbBox(n) { return thumbs[n] ? `<img class="cthumb" alt="" data-thumb="${n}" src="${thumbs[n]}">` : `<span class="cthumb" aria-hidden="true" data-thumb="${n}">${ICON.vid}</span>`; }
+function paintThumbs() {
+  document.querySelectorAll("#shotList [data-thumb]").forEach(x => {
+    const n = +x.dataset.thumb;
+    if (!thumbs[n] || x.tagName === "IMG") return;
+    const img = document.createElement("img"); img.className = "cthumb"; img.alt = ""; img.dataset.thumb = n; img.src = thumbs[n];
+    x.replaceWith(img);
+  });
+}
+const MATCH_WORDS = { "good match": ["Good match", "good"], "not sure": ["Not sure", "unsure"], "no footage for this": ["No footage for this", "none"] };
+let shotRows = [], shotsFor = null;
+async function drawShots(id) {
+  const card = $("shotCard"), ol = $("shotList");
+  shotRows = []; ol.innerHTML = ""; card.classList.add("hidden");
+  if (!R || R.r.example || R.many || R.hl || R.r.report.mode !== "voice" || clipNames.length < 2) return;
+  let rows = [];
+  try { rows = (await (await fetch(`/api/jobs/${id}/shots`)).json()).rows || []; } catch (_) {}
+  if (!R || R.id !== id || !rows.length) return;
+  shotRows = rows; shotsFor = id;
+  rows.forEach((row, i) => {
+    const li = document.createElement("li");
+    const nm = clipNames.find(c => c.n === row.clip);
+    const mw = MATCH_WORDS[row.match];
+    const clipText = row.clip ? `Clip ${row.clip}${nm ? " (" + nm.name + ")" : ""}` : "";
+    li.innerHTML = `<button class="shot" type="button">${row.clip ? thumbBox(row.clip) : ""}<b>${mmss(row.start)}</b><span class="words"><span class="said"></span><span class="mw${mw ? " " + mw[1] : ""}"></span></span></button>
+      <button class="tab change" type="button" aria-expanded="false">Change this shot</button><div class="pick hidden"></div>`;
+    li.querySelector(".said").textContent = `"${row.text}"`;
+    li.querySelector(".mw").textContent = [clipText, mw ? mw[0] : "", row.pinned ? "your choice" : ""].filter(Boolean).join(" · ");
+    li.querySelector(".shot").setAttribute("aria-label", `Watch ${mmss(row.start)}: ${row.text}`);
+    li.querySelector(".shot").onclick = () => seekTo(row.start);
+    li.querySelector(".change").onclick = () => openPicker(li, row);
+    ol.appendChild(li);
+  });
+  card.classList.remove("hidden");
+  loadThumbs();
+}
+function openPicker(li, row) {
+  const box = li.querySelector(".pick"), btn = li.querySelector(".change");
+  const open = box.classList.contains("hidden");
+  document.querySelectorAll("#shotList .pick").forEach(p => { p.classList.add("hidden"); p.innerHTML = ""; });
+  document.querySelectorAll("#shotList .change").forEach(b => b.setAttribute("aria-expanded", "false"));
+  if (!open) return;
+  btn.setAttribute("aria-expanded", "true");
+  const others = clipNames.filter(c => c.n !== row.clip);
+  box.innerHTML = `<p class="muted" style="margin:8px 0 0">Which clip should be on screen while you say this?</p><ul class="picker"></ul>
+    <div class="opts"><button class="tab primary go" type="button" disabled>Make it with this clip</button><button class="tab cancel" type="button">Cancel</button></div><p class="err-box" role="alert"></p>`;
+  let chosen = null;
+  const ul = box.querySelector(".picker"), go = box.querySelector(".go");
+  others.forEach(c => {
+    const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-pressed", "false"); b.dataset.n = c.n;
+    b.innerHTML = `${thumbBox(c.n)}<span></span>`;
+    b.querySelector("span").textContent = `Clip ${c.n} (${c.name})`;
+    b.onclick = () => { chosen = c.n; ul.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); go.disabled = false; };
+    const item = document.createElement("li"); item.appendChild(b); ul.appendChild(item);
+  });
+  box.querySelector(".cancel").onclick = () => openPicker(li, row);
+  go.onclick = async () => {
+    if (!chosen) return;
+    go.disabled = true;
+    const ok = await askRemake({ changes: { pins: [{ start: row.start, end: row.end, clip: chosen }] }, remember: false, comment: "", remake: true },
+                               box.querySelector(".err-box"));
+    if (!ok) go.disabled = false;
+  };
+  box.classList.remove("hidden");
+  paintThumbs();
+  const first = ul.querySelector("button"); if (first) first.focus();
+}
 function drawReorder() {
   const ol = $("reorderList"); ol.innerHTML = "";
   order.forEach((n, i) => {

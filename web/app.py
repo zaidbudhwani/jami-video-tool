@@ -1144,6 +1144,68 @@ def job_clips(job_id: str, request: Request):
     return {"clips": [{"n": i + 1, "name": n} for i, n in enumerate(_clip_names(src, clips))]}
 
 
+def _shot_rows(d, report):
+    """One row per phrase of her voice-over: when it is said, the words, the clip on screen, and a plain match word
+    from the saved clip scores (none when there are no scores). Only for a voice-over video in one part."""
+    from jami_tool import match
+    tl = report.get("timeline") or []
+    if report.get("mode") != "voice" or len(report.get("parts") or [1]) > 1 or not tl:
+        return []
+    try:
+        sc = json.loads((d / "match" / "scores.json").read_text(encoding="utf-8"))
+        texts, times, scores, ftimes = sc["phrases"], sc["phrase_times"], sc["scores"], sc["frame_times"]
+        if len(texts) != len(times):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        sc = None
+        try:
+            words = json.loads((d / "words_trimmed.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        phr = match.phrases(words, float(report.get("length") or tl[-1]["end"]))
+        texts, times = [p["text"] for p in phr], [[round(p["start"], 2), round(p["end"], 2)] for p in phr]
+    fixes = (report.get("settings") or {}).get("caption_fixes") or {}
+
+    def fixed(t):
+        for a, b in fixes.items():
+            t = re.sub(rf"(?<!\w){re.escape(a)}(?!\w)", b, t)
+        return t
+
+    rows = []
+    for j, (t0, t1) in enumerate(times):
+        mid = (t0 + t1) / 2
+        slot = next((t for t in tl if t["start"] <= mid < t["end"]), tl[-1])
+        m = re.match(r"^0*(\d+)\.", str(slot.get("clip", "")))
+        n = int(m.group(1)) if m else None
+        word = None
+        if sc and n and 0 < n <= len(scores):
+            try:
+                best = max(float(r[j]) for clip in scores for r in clip if r is not None and len(r) > j)
+                lo, hi = t0 - slot["start"], t1 - slot["start"]
+                ft = ftimes[n - 1]
+                near = [f for f, at in enumerate(ft) if lo - 0.5 <= at <= hi] or \
+                       [min(range(len(ft)), key=lambda f: abs(ft[f] - max(0.0, mid - slot["start"])))]
+                word = match.match_word([float(scores[n - 1][f][j]) for f in near], best)
+            except (ValueError, TypeError, IndexError, KeyError):
+                word = None
+        rows.append({"start": round(t0, 2), "end": round(t1, 2), "text": fixed(str(texts[j]).strip()), "clip": n,
+                     "slot_start": slot["start"], "slot_end": slot["end"], "match": word,
+                     "pinned": bool(slot.get("pinned"))})
+    return rows
+
+
+@app.get("/api/jobs/{job_id}/shots")
+def job_shots(job_id: str, request: Request):
+    """"Your words and your clips": one row per phrase of her voice-over (see _shot_rows)."""
+    _mine(request, job_id)
+    d = OUT / job_id
+    try:
+        report = json.loads((d / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise HTTPException(404, "That video isn't finished yet.")
+    return {"rows": _shot_rows(d, report)}
+
+
 @app.post("/api/jobs/{job_id}/reorder")
 async def reorder_clips(job_id: str, request: Request):
     """Make the video again with her clips in a new order, reusing the files already uploaded. Body: {"order": [3, 1, 2]}."""
@@ -1189,6 +1251,9 @@ async def reorder_clips(job_id: str, request: Request):
     (folder / "original_names.json").write_text(json.dumps(shown, indent=1), encoding="utf-8")
     (folder / "auto_sort.json").unlink(missing_ok=True)   # she set this order herself now: don't say the tool chose it
     own = _own_settings(job_id)
+    if own.get("pins"):   # her "Change this shot" choices follow the clip to its new number
+        own["pins"] = [{**p, "clip": order.index(p["clip"]) + 1} for p in own["pins"]
+                       if isinstance(p, dict) and p.get("clip") in order]
     _start(new_id, folder, owner or request.state.user,
            [*(_settings_arg(new_id, own) if own else []), "--reuse", str(OUT / job_id)])
     (OUT / f"{new_id}.parent").write_text(job_id, encoding="utf-8")
@@ -1359,6 +1424,8 @@ async def feedback(job_id: str, request: Request):
     overrides = {**before, **merged}
     if "caption_fixes" in before or "caption_fixes" in merged:
         overrides["caption_fixes"] = {**before.get("caption_fixes", {}), **merged.get("caption_fixes", {})}
+    if "pins" in merged:   # "Change this shot": her earlier choices stay, a new one replaces one at the same moment
+        overrides["pins"] = S.merge_pins(before.get("pins"), merged["pins"])
     if overrides.get("privacy") == "private":
         overrides["match_clips"] = False   # a private video stays private through every remake
     _start(new_id, Path(src.read_text(encoding="utf-8")), owner or user,
