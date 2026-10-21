@@ -51,6 +51,7 @@ def run(page, ctx):
 
     p.route("**/api/uploads", on_upload)
     p.goto(BASE + "/")
+    p.set_input_files("#files", [str(sorted(ctx.SAMPLE.glob("*.mp4"))[0])])
     p.wait_for_selector("#musicPick:not(.hidden)", timeout=15000)
     rows = p.locator("#musicList .mrow label").all_inner_texts()
     check("upload: Pick one for me, every track by title and artist, and No music",
@@ -78,29 +79,25 @@ def run(page, ctx):
     p.set_input_files("#files", [str(sorted(ctx.SAMPLE.glob("*.mp4"))[0])])
     p.wait_for_selector("#clips li.clip")
 
+    def fresh():   # the options (music included) appear once a clip is chosen
+        p.goto(BASE + "/")
+        p.set_input_files("#files", [str(sorted(ctx.SAMPLE.glob("*.mp4"))[0])])
+        p.wait_for_selector("#musicPick:not(.hidden)")
+        p.wait_for_selector("#clips li.clip")
+
     def send_with(index):
         uploads.clear()
-        p.goto(BASE + "/") if index is None else None
-        if index is not None:
-            p.locator("#musicList input").nth(index).check()
+        p.locator("#musicList input").nth(index).check()
         p.click("#go")
         p.wait_for_function("() => !document.getElementById('failed').classList.contains('hidden')", timeout=15000)
-        body = uploads[-1] if uploads else {}
-        p.click("#failed button:visible >> nth=0") if False else None
-        return body
+        return uploads[-1] if uploads else {}
 
     b = send_with(2)
     check("upload: the picked track is sent with the video", b.get("music") == files[1], b.get("music"))
-    p.goto(BASE + "/")
-    p.wait_for_selector("#musicPick:not(.hidden)")
-    p.set_input_files("#files", [str(sorted(ctx.SAMPLE.glob("*.mp4"))[0])])
-    p.wait_for_selector("#clips li.clip")
+    fresh()
     b = send_with(len(files) + 1)
     check("upload: No music is sent as none", b.get("music") == "none", b.get("music"))
-    p.goto(BASE + "/")
-    p.wait_for_selector("#musicPick:not(.hidden)")
-    p.set_input_files("#files", [str(sorted(ctx.SAMPLE.glob("*.mp4"))[0])])
-    p.wait_for_selector("#clips li.clip")
+    fresh()
     b = send_with(0)
     check("upload: Pick one for me is sent as automatic", b.get("music") == "auto", b.get("music"))
     p.unroute("**/api/uploads")
@@ -108,8 +105,7 @@ def run(page, ctx):
     # a remembered track: the upload page starts from it
     p.route("**/api/prefs", lambda route: route.fulfill(status=200, headers=J, body=json.dumps({"denoise": False, "music": files[-1]}))
             if route.request.method == "GET" else route.continue_())
-    p.goto(BASE + "/")
-    p.wait_for_selector("#musicPick:not(.hidden)")
+    fresh()
     p.wait_for_function(f"() => document.querySelectorAll('#musicList input')[{len(files)}].checked", timeout=10000)
     check("upload: her remembered track is chosen at first", p.locator("#musicList input").nth(len(files)).is_checked())
     p.unroute("**/api/prefs")
