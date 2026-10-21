@@ -26,7 +26,7 @@ def run(page, ctx):
     errors, uploads, sent = [], [], []
 
     p = page.context.new_page()
-    p.set_viewport_size({"width": 430, "height": 900})
+    p.set_viewport_size({"width": 390, "height": 844})
     p.on("pageerror", lambda e: errors.append(str(e)))
     print("Music choice", flush=True)
 
@@ -69,6 +69,22 @@ def run(page, ctx):
         play.click()
     check("upload: Play fetches that track's 10-second preview", got.value.ok and got.value.url.endswith("/api/music/" + files[0]), got.value.url)
     check("upload: the button shows it is playing", play.get_attribute("aria-pressed") == "true" and play.inner_text() == "Stop", play.inner_text())
+    p.wait_for_function("() => !player.paused && player.currentTime > 0.15 && player.readyState >= 2", timeout=15000)
+    check("audio: preview actually advances unmuted", p.evaluate("!player.muted && player.volume > 0 && player.currentTime > 0"))
+    decoded = p.evaluate("""async () => {
+      const a = new AudioContext(), out = [];
+      try { for (const t of TRACKS) {
+        const b = await a.decodeAudioData(await (await fetch('/api/music/' + encodeURIComponent(t.file))).arrayBuffer());
+        let peak=0, sum=0; const x=b.getChannelData(0);
+        for (const v of x) { peak=Math.max(peak,Math.abs(v)); sum+=v*v; }
+        out.push({file:t.file, duration:b.duration, channels:b.numberOfChannels, sampleRate:b.sampleRate, peak, rms:Math.sqrt(sum/x.length)});
+      } return out; } finally { await a.close(); }
+    }""")
+    check("audio: every installed preview decodes to 10 seconds of non-silent PCM", len(decoded) == len(files) and all(9.9 <= d['duration'] <= 10.2 and d['rms'] > 0.0001 for d in decoded), decoded)
+    (ctx.SHOTS / "decoded-audio.json").write_text(json.dumps(decoded, indent=2), encoding="utf-8")
+    p.locator("#musicPick").scroll_into_view_if_needed()
+    p.screenshot(path=ctx.SHOTS / "phone-music-upload-playing.png")
+    check("phone: upload music fits 390px", p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
     play.click()
     check("upload: tapping again stops it", play.get_attribute("aria-pressed") == "false" and play.inner_text() == "Play")
     play.focus()
@@ -148,7 +164,16 @@ def run(page, ctx):
     check("change: the quieter / louder / no music buttons are there", p.locator("#musicLevel").is_visible())
     p.locator("#fbMusicList input").nth(2).check()
     check("change: the summary names the new track", f'music: "{titles[files[1]][0]}"' in p.inner_text("#summary"), p.inner_text("#summary"))
+    check("phone: change music fits 390px", p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    small = p.locator("#fbMusicList .play, #fbMusicList label, #musicLevel button").evaluate_all("es => es.map(e => ({text:e.innerText, w:e.getBoundingClientRect().width, h:e.getBoundingClientRect().height})).filter(r => r.w < 44 || r.h < 44)")
+    check("phone: change music controls are 44px in both dimensions", not small, small)
+    p.emulate_media(reduced_motion="reduce")
+    check("phone: reduced motion disables result flash", p.evaluate("(() => { const e=document.createElement('div'); e.className='flash'; document.body.append(e); const a=getComputedStyle(e).animationName; e.remove(); return a === 'none'; })()"))
+    p.locator("#fbMusicList .play").first.focus()
+    p.keyboard.press("Tab"); p.keyboard.press("Shift+Tab")
+    check("phone: Change panel Play has keyboard focus ring", p.evaluate("getComputedStyle(document.activeElement).outlineStyle !== 'none'"))
     p.screenshot(path=ctx.SHOTS / "music-change-panel.png", full_page=True)
+    p.screenshot(path=ctx.SHOTS / "phone-music-change-focus.png")
     p.click("#remake")
     p.wait_for_function("() => document.querySelector('#versionTag .version')", timeout=30000)
     check("change: Remake sends the new track (music already on: no other change)", sent and sent[-1].get("changes") == {"music_track": files[1]}, sent[-1:])

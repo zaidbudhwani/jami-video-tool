@@ -44,7 +44,7 @@ def run(page, ctx):
         return route.continue_()   # the preview goes to the real site
 
     p = page.context.new_page()
-    p.set_viewport_size({"width": 430, "height": 900})
+    p.set_viewport_size({"width": 390, "height": 844})
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.route("**/api/jobs/**", handle)
 
