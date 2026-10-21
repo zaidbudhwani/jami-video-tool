@@ -215,13 +215,13 @@ def verify(final):
     return info["duration"]
 
 
-def finished_warnings(video, ass, words, timeline, hers, peak, part=None):
+def finished_warnings(video, ass, words, timeline, hers, peak, part=None, offset=0.0):
     """The finished-video checks (black picture, frozen picture, drift, repeats, captions off the frame, true peak) as
     plain warnings. Read-only; a check that fails to run gives no warning and never stops the video."""
     print("   Checking the finished video (black or frozen picture, repeats, captions in frame)...")
     try:
         found = final_checks.check(video, ass if Path(ass).exists() else None, words,
-                                   final_checks.spans_from_timeline(timeline, hers), peak)
+                                   final_checks.spans_from_timeline(timeline, hers, offset), peak)
     except Exception as e:
         print(f"  finished-video check skipped: {type(e).__name__}: {str(e)[:200]}")
         return []
@@ -367,7 +367,7 @@ def main(argv=None):
                       ss=None if voice else p0, dur=None if voice else p1 - p0)
         part_len = verify(job / name)
         warnings += finished_warnings(job / name, job / ass, part_words, tl if voice else None, hers, peak,
-                                      n if len(parts) > 1 else None)
+                                      n if len(parts) > 1 else None, offset=p0)
         outputs.append({"file": name, "length": round(part_len, 2),
                         "size_mb": round((job / name).stat().st_size / 1048576, 1),
                         "text": " ".join(w["word"] for w in part_words)})

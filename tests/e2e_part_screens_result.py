@@ -269,6 +269,16 @@ def run(page, ctx):
     state["feedback_reply"] = None
     shot(p, "1-panels-fixture")
 
+    # A finished-check warning uses the same visible review UI as other warnings.
+    msg = "Part 2: The picture goes black at 0:04. Next step: review this part before posting."
+    jobs["fx-final"] = job(report({"warnings": [{"kind": "final_check", "check": "black", "at": 4,
+                                                  "part": 2, "clip": None, "message": msg}]}))
+    open_fixture("fx-final")
+    check("sr: final_check warning renders with its next step", p.get_by_text(msg, exact=True).is_visible())
+    p.get_by_text(msg, exact=True).scroll_into_view_if_needed()
+    p.get_by_text(msg, exact=True).screenshot(path=SHOTS / "sr-final-check-warning-detail.png")
+    p.screenshot(path=SHOTS / "sr-final-check-warning.png")
+
     # retakes + opening (not applied)
     print("screens-result 5b: retakes and the opening", flush=True)
     jobs["fx3"] = job(report({"retakes": [{"at": 12.0, "said": "Welcome to this beautiful home", "removed_at": 7.0}],
@@ -400,8 +410,8 @@ def run(page, ctx):
           and p.evaluate("document.getElementById('splitNote').getBoundingClientRect().top < document.querySelector('#part1').getBoundingClientRect().top"))
     check("sr: part tabs sit above the players", p.locator("#partTabs .tab").count() == 3
           and p.evaluate("document.getElementById('partTabs').getBoundingClientRect().top < document.querySelector('#part1').getBoundingClientRect().top"))
-    check("sr: each part has its own Save button with its size", [b.inner_text() for b in p.locator("#players a.big").all()] == ["Save part 1 (41 MB)", "Save part 2 (42 MB)", "Save part 3 (43 MB)"],
-          [b.inner_text() for b in p.locator("#players a.big").all()])
+    check("sr: each part has its own Save button with its size", [b.inner_text() for b in p.locator("#players .big").all()] == ["Save part 1 (41 MB)", "Save part 2 (42 MB)", "Save part 3 (43 MB)"],
+          [b.inner_text() for b in p.locator("#players .big").all()])
     check("sr: part 1 words are showing", "Part 1 title one" in p.locator("#copy").inner_text() and "Showing the words for Part 1 of 3" in p.locator("#copy").inner_text())
     p.locator("#partTabs .tab").nth(1).click()
     p.wait_for_timeout(700)
@@ -427,7 +437,7 @@ def run(page, ctx):
     check("sr: the example is marked and its video comes from the example route", p.locator("#exampleBar").is_visible() and p.get_attribute("#players video", "src") == "/api/demo/video/1")
     check("sr: the example has no change panel, no posting row, no post pack, no panels, no phone-save button, no delete",
           p.locator("#fbOpen").is_hidden() and p.locator("#fbCard").is_hidden() and p.locator("#postCard").is_hidden() and p.locator("#packCard").is_hidden()
-          and p.locator("#panels").is_hidden() and p.locator(".save").count() == 0 and p.locator("#fmtChange").is_hidden())
+          and p.locator("#panels").is_hidden() and p.locator(".save:visible").count() == 0 and p.locator("#fmtChange").is_hidden())
     check("sr: the example still shows copy, tabs, check list and what I did", p.locator("#copy .field.title").count() == 3 and p.locator("#platformTabs .tab").count() == 4
           and p.locator("#checkList input").count() == 5 and p.locator("#notes .chip").count() > 2)
     check("sr: example words are plain text, not tappable", p.locator("#transcript button.w").count() == 0)

@@ -706,3 +706,17 @@ the saved finished-video timeline of the one measured tour (11 clips, 19 phrases
 Limits that stay attached: one tour; the key is a model's labelling, not a person's; there are no independent held-out houses
 (splitting phrases inside the same tour shows nothing about a new house); "supported" is the key's judgement of what the
 filmed clips can show.
+
+
+### Finished-check limits (Phase 1 follow-up)
+
+`final_check` warnings remain advisory and render with the other result-page warnings. A check that cannot run can
+return no warnings; absence of warnings is not proof of a clean video. Shorts run through the child pipeline and its
+finished checks; their warnings are gathered into the parent report. Multi-clip own-audio source attribution is not
+available after pause/retake cuts, so those warnings do not name the source clip. The hook accepts an offset for a
+part's local clock when a source timeline is supplied.
+
+Repeated-footage comparison samples at most 2400 frames: each float32 square array is at most 23,040,000 bytes;
+several arrays and temporaries coexist. This caps the quadratic comparison allocation, not total process memory:
+frame decoding and caption masks still grow with duration. Longer inputs use coarser sampling and can miss brief
+repeats. Runtime and false-alarm rate on the full saved-job archive remain unmeasured.

@@ -636,6 +636,8 @@ def _tidy_warning(w, k):
     if not msg.startswith(f"Short {k}"):
         msg = f"Short {k}: {msg}"
     out = {**w, "clip": f"Short {k}" if w.get("clip") else w.get("clip"), "message": msg}
+    if out.get("kind") == "final_check":
+        out["part"] = k  # the parent Short number, even when an earlier child failed
     if "clips" in out:
         out["clips"] = [f"Short {k}"]
     return out

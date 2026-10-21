@@ -128,6 +128,14 @@ try:
     check("repeat warning names both times and the clips", r and "0:00" in r[0]["message"] and "0:04" in r[0]["message"]
           and "kitchen copy.mp4" in r[0]["message"], r and r[0]["message"])
 
+    check("repeat advice uses supported upload actions, not removal in Clip order", r
+          and "Make another video" in r[0]["message"] and "when you upload" in r[0]["message"]
+          and "Clip order" not in r[0]["message"], r and r[0]["message"])
+    black_advice = [w for w in fc.check(black) if w["check"] == "black"]
+    check("black advice uses supported replacement upload action", black_advice
+          and "Make another video" in black_advice[0]["message"]
+          and "Clip order" not in black_advice[0]["message"], black_advice)
+
     # 5. oversized captions: huge text and a long word that cannot wrap, and captions sunk into the bottom 20%
     big = ass("big.ass", 200, 691, [(0.2, 3.0, "Unbelievablyspaciousbackyard")])
     ws = fc.check(burn(clean, big, "big_cap.mp4"), big, WORDS)
@@ -157,6 +165,29 @@ try:
           and got[0]["message"].startswith("Part 2: ") and got[0]["kind"] == "final_check", got)
     check("pipeline hook: missing captions file is fine", pipeline.finished_warnings(clean, tmp / "none.ass", WORDS, None, {},
                                                                                      None) == [])
+
+    # Offset is on the encoded part's clock, not the whole job's clock.
+    from unittest.mock import patch
+    with patch.object(fc, "check", return_value=[]) as inspect_check:
+        pipeline.finished_warnings(clean, cap_ass, [],
+                                   [{"clip": "first", "start": 0, "end": 50},
+                                    {"clip": "second", "start": 50, "end": 100}],
+                                   {"second": "Kitchen.mov"}, None, part=2, offset=50)
+        spans = inspect_check.call_args.args[3]
+        check("Part 2 warning names use the part's clock", fc._clip_at(spans, 4) == "Kitchen.mov", spans)
+
+    # Force a small ceiling and observe every square allocation entering sqrt.
+    import numpy as np
+    rng = np.random.default_rng(4)
+    fr = rng.uniform(50, 200, (301, 1, fc.TW)).astype(np.float32)
+    sizes = []
+    sqrt = np.sqrt
+    def observe(a):
+        sizes.append(a.shape)
+        return sqrt(a)
+    with patch.object(fc, "REPEAT_MAX_FRAMES", 60), patch.object(fc.np, "sqrt", side_effect=observe):
+        fc.check_repeat(30, fr, np.ones(1, bool))
+    check("repeat matrix stays within the sample ceiling on long input", sizes and max(sizes[0]) <= 60, sizes)
 
     # 9. her real sample-made videos (saved jobs on this computer, read-only): none flagged
     real = [ROOT / "out" / j for j in ("demo-tour", "demo-recipe", "demo-tips")]

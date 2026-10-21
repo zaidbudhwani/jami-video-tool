@@ -27,6 +27,7 @@ from .config import FFMPEG, HEIGHT, PEAK_LIMIT_DB, WIDTH
 
 # Analysis frames: every frame (so a repeat lines up frame for frame), shrunk to 54x96 grey
 TW, TH = 54, 96
+REPEAT_MAX_FRAMES = 2400  # cap each square distance array at 23,040,000 bytes (float32)
 BLACK_LUMA = 30          # 0-255; video black is 16, a dark room is usually well above 30 over most of the frame
 BLACK_SHARE = 0.97       # this share of the (non-caption) picture under BLACK_LUMA = a black frame
 BLACK_MIN_S = 0.5
@@ -151,7 +152,8 @@ def check_repeat(fps, fr, keep):
     L = int(round(REPEAT_MIN_S * fps))
     if n < 2 * L:
         return []
-    step = 1 if n <= 2400 else 2            # very long parts: every other frame keeps it quick
+    step = max(1, (n + REPEAT_MAX_FRAMES - 1) // REPEAT_MAX_FRAMES)
+    # shortcut: coarse sampling can miss brief repeats; use chunked comparisons if long inputs need full detail.
     f = fr[::step, keep, :].reshape(-1, int(keep.sum()) * TW)
     m = len(f)
     L = max(3, L // step)
@@ -225,7 +227,7 @@ def check(video, ass=None, words=None, spans=None, true_peak=None):
         where = f" during {clip}" if clip else ""
         out.append(_warn("black", t0,
                          f"The picture goes black {span(t0, t1)} ({t1 - t0:.1f} s){where}. Next step: film that part "
-                         "again, or tap Change something > More options > Clip order and take that clip out.", clip))
+                         "again, then tap Make another video and choose the replacement clip when you upload.", clip))
 
     for t0, t1 in check_frozen(fps, fr, keep):
         ws, talk = _said(words, t0, t1)
@@ -237,12 +239,12 @@ def check(video, ass=None, words=None, spans=None, true_peak=None):
             where = "at the end" if at_end else span(t0, t1)
             out.append(_warn("frozen", t0,
                              f"The picture stops moving {where} ({t1 - t0:.1f} s) while you are still talking "
-                             f"(\"{quote}\"). Next step: add a clip that shows what you say there, or record a slightly "
-                             "shorter voice-over.", _clip_at(spans, t0)))
+                             f"(\"{quote}\"). Next step: tap Make another video and upload a moving replacement clip, or a "
+                             "shorter voice-over if you used one.", _clip_at(spans, t0)))
         elif t1 - t0 >= HOLD_S:
             out.append(_warn("hold", t0,
                              f"The picture holds completely still for {t1 - t0:.0f} s from {clock(t0)}. Next step: if that "
-                             "wasn't on purpose, add a little more footage there, then make the video again.",
+                             "wasn't on purpose, tap Make another video and choose a moving replacement clip when you upload.",
                              _clip_at(spans, t0)))
 
     for a, b, n in check_repeat(fps, fr, keep):
@@ -250,8 +252,8 @@ def check(video, ass=None, words=None, spans=None, true_peak=None):
         which = f" ({ca} and {cb})" if ca and cb and ca != cb else ""
         out.append(_warn("repeat", b,
                          f"The same footage shows twice: at {clock(a)} and again at {clock(b)} ({n:.1f} s){which}. Next step: "
-                         "check you didn't add the same clip twice, then tap Change something > More options > Clip order "
-                         "and take one out.", cb))
+                         "check whether you uploaded the same footage twice. Tap Make another video and choose each clip only once "
+                         "when you upload.", cb))
 
     try:
         drift = check_drift(video)
