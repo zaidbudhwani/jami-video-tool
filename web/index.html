@@ -627,7 +627,7 @@
 
     <div class="card no-example hidden" id="shotCard">
       <h2>Your words and your clips</h2>
-      <p class="muted" style="margin-top:0">Each line is something you say and the clip on screen while you say it. Tap a line to watch that moment. If the clip is wrong, tap Change this shot. Everything else stays the same, and your earlier version is kept. Match labels are suggestions from AI scores, not checked by a person.</p>
+      <p class="muted" style="margin-top:0">Each line is something you say and the clip on screen while you say it. Tap a line to watch that moment. If the clip is wrong, tap Change this shot. I keep the other shots where possible; choosing an already-used clip can swap two shots. Your earlier version is kept. Match labels are suggestions from AI scores, not checked by a person.</p>
       <ol class="shots" id="shotList"></ol>
     </div>
 
@@ -1912,7 +1912,7 @@ async function drawShots(id) {
     li.innerHTML = `<button class="shot" type="button">${row.clip ? thumbBox(row.clip) : ""}<b>${mmss(row.start)}</b><span class="words"><span class="said"></span><span class="mw${mw ? " " + mw[1] : ""}"></span></span></button>
       <button class="tab change" type="button" aria-expanded="false">Change this shot</button><div class="pick hidden"></div>`;
     li.querySelector(".said").textContent = `"${row.text}"`;
-    li.querySelector(".mw").textContent = [clipText, mw ? mw[0] : "", Number.isFinite(row.shown_score) ? `AI score: ${row.shown_score}/10 (best available: ${row.best_score}/10)` : "", row.pinned ? "your choice" : ""].filter(Boolean).join(" · ");
+    li.querySelector(".mw").textContent = [clipText, mw ? mw[0] : "", row.pinned ? "your choice" : ""].filter(Boolean).join(" · ");
     li.querySelector(".shot").setAttribute("aria-label", `Watch ${mmss(row.start)}: ${row.text}`);
     li.querySelector(".shot").onclick = () => seekTo(row.start);
     li.querySelector(".change").onclick = () => openPicker(li, row);

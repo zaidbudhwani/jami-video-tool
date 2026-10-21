@@ -114,7 +114,8 @@ def run(page, ctx):
     check("phone: reduced motion disables result flash", p.evaluate("(() => { const e=document.createElement('div'); e.className='flash'; document.body.append(e); const a=getComputedStyle(e).animationName; e.remove(); return a === 'none'; })()"))
     check("phone: reduced motion removes decorative canvas", p.locator("#heroStage canvas").count() == 0)
 
-    check("shot: AI score is shown without claiming human verification", "AI score: 8/10 (best available: 9/10)" in mws[0] and "not checked by a person" in p.inner_text("#shotCard"))
+    check("shot: conservative labels without raw score clutter", "AI score:" not in p.inner_text("#shotCard") and "not checked by a person" in p.inner_text("#shotCard"))
+    check("shot: explains swap honestly", "choosing an already-used clip can swap two shots" in p.inner_text("#shotCard") and "Everything else stays the same" not in p.inner_text("#shotCard"))
 
     # the jump
     p.locator("#shotList .shot").nth(3).click()

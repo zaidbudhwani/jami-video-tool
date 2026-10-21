@@ -709,4 +709,4 @@ filmed clips can show.
 
 
 ### Match labels and saved scores
-The shot review uses an uncalibrated threshold of 7/10 for "possible match". It is not a probability or human-verified confidence. `/shots` includes `shown_score` (maximum sampled score near this phrase in the shown clip) and `best_score` (best saved score for that phrase anywhere); both are null without scores. The UI shows these raw AI scores. Original saved scores are never rewritten. Independent human answer keys are still needed to calibrate labels.
+The shot review uses an uncalibrated threshold of 7/10 for "possible match". It is not a probability or human-verified confidence. `/shots` includes `shown_score` (maximum sampled score near this phrase in the shown clip) and `best_score` (best saved score for that phrase anywhere); both are null without scores. Raw scores are kept in API/test evidence; the UI uses conservative words without numeric scores. Original saved scores are never rewritten. Independent human answer keys are still needed to calibrate labels.
