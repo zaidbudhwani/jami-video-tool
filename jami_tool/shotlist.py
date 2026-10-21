@@ -72,7 +72,8 @@ def fair_housing_notes(text):
 def plain_shots(text):
     """No-AI list: one shot per filmable thing she names, in the order she says them, labelled with her own words
     (up to two describing words before the thing: 'large deck', 'big open kitchen'). Repeats are listed once."""
-    words = _WORD.findall(text or "")
+    matches = list(_WORD.finditer(text or ""))
+    words = [m.group() for m in matches]
     low = [w.lower() for w in words]
     names = sorted(KIND, key=lambda n: -len(n.split()))
     shots, seen, i = [], set(), 0
@@ -82,6 +83,11 @@ def plain_shots(text):
             i += 1
             continue
         n = len(hit.split())
+        # shortcut: explicit negatives only; ambiguous narration still needs her review.
+        clause = re.split(r"[.!?;,]|\bbut\b", text[:matches[i].start()], flags=re.I)[-1]
+        if re.search(r"\b(?:no|without|not|never)\b|\b(?:doesn't|don't|isn't|hasn't)\b", clause, re.I):
+            i += n
+            continue
         j = i
         while j > 0 and i - j < 2 and low[j - 1] not in STOP and low[j - 1] not in KIND:
             j -= 1
@@ -135,6 +141,7 @@ def claude_shots(text, client):
                                  tool_choice={"type": "tool", "name": "shot_list"},
                                  messages=[{"role": "user", "content": _prompt(text)}])
     raw = next(b.input for b in msg.content if b.type == "tool_use").get("shots") or []
+    allowed = {_norm(s["phrase"]): s for s in plain_shots(text)}
     said, out, seen = _norm(text), [], set()
     for d in raw[:MAX_SHOTS * 2]:
         try:
@@ -144,13 +151,14 @@ def claude_shots(text, client):
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
         p = _norm(phrase)
-        if not p or not film or f" {p} " not in f" {said} " or p in seen:
+        if not p or not film or f" {p} " not in f" {said} " or p in seen or p not in allowed:
             continue   # not her words (or a repeat): it could be an invented feature
         if _problems(phrase + " " + film, text):
             continue
         seen.add(p)
-        out.append({"phrase": phrase, "film": film, "seconds": secs})
-    return out[:MAX_SHOTS]
+        # Reuse checked filming templates: model prose must not add features or camera effects.
+        out.append({"phrase": phrase, "film": allowed[p]["film"], "seconds": secs})
+    return sorted(out, key=lambda s: said.find(_norm(s["phrase"])))[:MAX_SHOTS]
 
 
 def shot_list(text, client="auto"):
@@ -159,12 +167,12 @@ def shot_list(text, client="auto"):
     out = {"shots": [], "tips": list(TIPS), "warnings": fair_housing_notes(text), "source": "plain"}
     if not text:
         return out
-    if client == "auto":
-        from . import ai
-        client = ai.client(timeout=60, max_retries=1)
     if client is not None:
         try:
-            got = claude_shots(text, client)
+            if client == "auto":
+                from . import ai
+                client = ai.client(timeout=60, max_retries=1)
+            got = claude_shots(text, client) if client is not None else []
             if got:
                 out.update(shots=got, source="ai")
                 return out

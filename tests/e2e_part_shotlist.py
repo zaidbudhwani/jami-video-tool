@@ -11,8 +11,11 @@ def run(page, ctx):
     check = ctx.check
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.emulate_media(reduced_motion="reduce")
     page.goto(ctx.BASE)
     page.wait_for_selector("#kindCard:not(.hidden)", timeout=15000)
+    check("ducking is off by default on upload", not page.locator("#musicDuck").is_checked())
     plan = page.locator("#shotPlan")
     check("shot list: the box sits in the 'What should I film?' area", page.locator("#ideasWrap #shotPlan").count() == 1)
     summary = plan.locator("summary")
@@ -52,10 +55,36 @@ def run(page, ctx):
     ctx.expect(msg).to_contain_text("I didn't find things to film")
     check("shot list: nothing to film -> the list is cleared", page.locator("#shotList li").count() == 0)
     check("shot list: no page errors", not errors, errors)
-    page.set_viewport_size({"width": 375, "height": 800})
+    page.set_viewport_size({"width": 390, "height": 844})
     page.fill("#shotText", "The large deck and the kitchen.")
     btn.click()
     ctx.expect(msg).to_contain_text("shots to film")
     wide = page.evaluate("""[...document.querySelectorAll('#shotPlan, #shotPlan *')]
         .filter(e => e.getBoundingClientRect().right > window.innerWidth + 1).map(e => e.id || e.tagName)""")
     check("shot list: nothing in the box is wider than a phone-width screen", not wide, wide)
+
+    plan.scroll_into_view_if_needed()
+    page.screenshot(path=ctx.SHOTS / "shotlist-390.png", full_page=True)
+    page.route("**/api/shotlist", lambda r: r.fulfill(status=503, json={"detail": "unavailable"}))
+    btn.click()
+    ctx.expect(msg).to_contain_text("Try again")
+    check("failed request clears stale shots and re-enables the button", page.locator("#shotList li").count() == 0
+          and btn.is_enabled())
+    page.unroute("**/api/shotlist")
+
+    # Capture the actual upload request without starting a pipeline render.
+    sent = []
+    def upload_request(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(status=400, json={"detail": "Stopped after checking the upload choice."})
+    page.route("**/api/uploads", upload_request)
+    page.set_input_files("#files", [str(ctx.SAMPLE / "01.mp4"), str(ctx.SAMPLE / "voice.m4a")])
+    page.wait_for_selector("#clips li.clip")
+    page.locator("#musicDuck").check()
+    check("ducking can be selected with a real checkbox", page.locator("#musicDuck").is_checked())
+    page.locator("#musicDuck").scroll_into_view_if_needed()
+    page.screenshot(path=ctx.SHOTS / "ducking-upload-390.png")
+    page.locator("#go").click()
+    ctx.expect(page.locator("#failMsg")).to_contain_text("Stopped after checking")
+    check("ducking upload request carries a true boolean", sent and sent[0].get("music_duck") is True, sent)
+    page.unroute("**/api/uploads")

@@ -38,7 +38,7 @@ Benefit: how much it helps her trust and save the video. Effort/risk: S, M, L.
 | 8 | **Horizontal YouTube output** (idea 9): a "YouTube video (horizontal)" choice; 1920x1080; captions lower third; whole frame or crop explained; length up to her chosen maximum | High for her second use case | L / high (new layout everywhere) | A full test part; real renders of a long talk and a tour |
 | 9 | **Compare versions** at the same moment (idea 5) | Low-medium | S / low | Browser test |
 | 10 | **Clip labels** ("kitchen", "deck") as hints to the matcher (idea 4); never used to invent facts; kept per project | Medium | S-M / low | Matching figures with and without labels on the evaluation set |
-| 11 | **Gentle music ducking** under speech (idea 7). **Built, off by default** (branch phase2/ducking-and-shot-list: setting `music_duck`, about 4 dB dip in speech, loudness unchanged, `tests/measure_ducking.py`) | Low-medium (the bed is already 20 LU under) | S / low | Still needed: a blind listening comparison on 3 videos by a person before turning it on |
+| 11 | **Gentle music ducking** under speech (idea 7). **Built, off by default** (branch phase2/ducking-and-shot-list: setting `music_duck`, speech reduction measured at 3.87-4.41 dB on two voices/four tracks; see docs/AUDIO-VERIFICATION-CODEX.md, `tests/measure_ducking.py`) | Low-medium (the bed is already 20 LU under) | S / low | Still needed: a blind listening comparison on 3 videos by a person before turning it on |
 
 ## More ideas (ours)
 

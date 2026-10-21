@@ -708,3 +708,21 @@ the saved finished-video timeline of the one measured tour (11 clips, 19 phrases
 Limits that stay attached: one tour; the key is a model's labelling, not a person's; there are no independent held-out houses
 (splitting phrases inside the same tour shows nothing about a new house); "supported" is the key's judgement of what the
 filmed clips can show.
+
+
+### Ducking and shot-list verification (21 Oct 2026, phase2 branch only)
+
+`music_duck` stays OFF by default. The upload checkbox and result-page Music button send a real boolean;
+chunked uploads, legacy uploads, remakes and remembered audio preferences carry it through the existing settings.
+Ducking requires a music bed and runs before the existing encoded-peak guard. No other provider is introduced.
+
+Shot-list requests require text or an owned job ID. Concurrent identical requests share the process-local cached
+answer (10 minutes); different server processes/restarts do not share that cache. Returned filming instructions use
+the existing plain templates, not unchecked model prose. Both paths recognize the existing subject vocabulary;
+unknown nouns and complex/ambiguous negatives still need her review. Explicit negatives are omitted, and accepted
+AI rows are restored to narration order. The browser clears stale shots when a new request fails.
+
+See `AUDIO-VERIFICATION-CODEX.md` for the measured off/on matrix, test results and remaining human checks.
+The -14 LUFS voice target was NOT reached exactly on these real inputs: recipe measured -14.8 and tour -15.6
+in both modes. Ducking did not change that baseline; the shared leveller was not redesigned in this lane.
+Keep ducking off until a person completes a blind listening comparison. No claim of improved perceived quality.

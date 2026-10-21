@@ -9,11 +9,12 @@ For each track and each way (ducking off / on) it:
   2. runs the SAME voice leveller + ducking filter with the music bed alone as the output, and reports the music level
      (median of 100 ms RMS, dBFS) while she speaks vs in her pauses (speech/pause defined relative to her median level, see below).
 Whether ducking SOUNDS better is not measured here: a person must do a blind listening comparison."""
+import hashlib
+import json
 import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -53,7 +54,18 @@ def main():
 
 
 def measure(VOICE):
-    tmp = Path(tempfile.mkdtemp(prefix="jami-duckmeasure-"))
+    tmp = ROOT / "out" / "ducking-measurements" / VOICE.parent.name
+    tmp.mkdir(parents=True, exist_ok=True)
+    inputs = [VOICE, *tracks, *[ROOT / "jami_tool" / n for n in ("pipeline.py", "music.py", "settings.py", "config.py")]]
+    fingerprint = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
+    record = tmp / "measurements.json"
+    if record.exists():
+        saved = json.loads(record.read_text(encoding="utf-8"))
+        if all(saved["inputs"].get(k) == v for k, v in fingerprint.items()):
+            print("REUSE current measurements: " + str(record))
+            print(json.dumps(saved["rows"], indent=2))
+            return
+    rows = []
     try:
         settings.configure({})
         length = float(ff.probe(VOICE)["format"]["duration"])
@@ -70,6 +82,12 @@ def measure(VOICE):
         speech[-25:] = pause[-25:] = False           # the last 2.5 s: the bed fades out there
         print(f"\n{VOICE.parent.name} voice: {length:.1f} s; 100 ms windows: {speech.sum()} speech, {pause.sum()} pause "
               f"(speech = within 10 dB of her median level {med:.1f} dBFS, pause = 20 dB or more under it)\n")
+        if not speech.any() or not pause.any():
+            raise ValueError("Not enough speech and pause windows for a comparison")
+        voice_level = pipeline.measure_loudness(tmp / "voice_lev.wav")
+        if voice_level is None:
+            raise ValueError("Could not measure the levelled voice")
+        print(f"Levelled voice: {voice_level['lufs']:.1f} LUFS (target -14; report any miss, do not hide it)")
         print(f"{'track':48} {'duck':4} {'LUFS':>6} {'TP':>6} {'music speech':>13} {'music pause':>12} {'dip':>5}")
         for i, tr in enumerate(tracks):
             bed = music.music_bed(tr, length, tmp, name=f"bed{i}.wav").name
@@ -77,6 +95,8 @@ def measure(VOICE):
                 out = f"r{i}_{int(duck)}.mp4"
                 pipeline.render(tmp, "video.mp4", "c.ass", out, voice="voice.m4a", music_wav=bed, duck=duck)
                 m = pipeline.measure_loudness(tmp / out)
+                assert m and m["true_peak"] <= -1.0, m
+                # The measurement reports target misses; ducking must not hide a baseline levelling limit.
                 graph = (f"[0:a]{level},aresample={AUDIO_RATE},aformat=channel_layouts=stereo[key];"
                          f"[1:a][key]{pipeline.DUCK}[a]" if duck else "[1:a]anull[a]")
                 b_out = f"b{i}_{int(duck)}.wav"
@@ -85,10 +105,20 @@ def measure(VOICE):
                 b = rms100(tmp / b_out)
                 k = min(len(b), len(speech))
                 ms, mp = float(np.median(b[:k][speech[:k]])), float(np.median(b[:k][pause[:k]]))
+                row = dict(track=tr.name, duck=duck, lufs=m["lufs"], true_peak=m["true_peak"],
+                           music_speech_dbfs=ms, music_pause_dbfs=mp, dip_db=mp-ms)
+                if duck:
+                    base = rows[-1]
+                    row["extra_speech_reduction_db"] = base["music_speech_dbfs"] - ms
+                    row["extra_pause_reduction_db"] = base["music_pause_dbfs"] - mp
+                rows.append(row)
                 print(f"{tr.name[:48]:48} {'on' if duck else 'off':4} {m['lufs']:6.1f} {m['true_peak']:6.1f} "
                       f"{ms:13.1f} {mp:12.1f} {mp - ms:5.1f}")
+        record.write_text(json.dumps({"inputs": fingerprint, "speech_windows": int(speech.sum()),
+                                      "pause_windows": int(pause.sum()), "voice_lufs": voice_level["lufs"],
+                                      "rows": rows}, indent=2), encoding="utf-8")
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        print("Local measurements/listening files retained at " + str(tmp))
 
 
 if __name__ == "__main__":

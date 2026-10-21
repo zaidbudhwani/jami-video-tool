@@ -437,6 +437,7 @@
 
       <p class="help-line long-only" id="longAiNote">To find the moments and write the titles, the words you say (text only) are sent to an AI helper. Pictures from your video are never shared.</p>
       <label class="check top clips-only"><input type="checkbox" id="private"><span>Don't share any pictures from my clips<br><span class="muted">Normally a few small pictures from your clips go to an AI helper so it can match your clips to your words. Tick this to keep them private. Your clips then stay in the order you set.</span></span></label>
+      <label class="check top"><input type="checkbox" id="musicDuck"><span>Dip the music gently while I speak (optional)</span></label>
       <label class="check top"><input type="checkbox" id="denoise"><span>Remove background noise (wind, fans, traffic)</span></label>
       <p id="pickErr" class="err-box" role="alert"></p>
       <button class="linkbtn long-only hidden" id="toClips" style="margin:8px auto 0">Use A video from my clips instead</button>
@@ -535,6 +536,7 @@
         <div class="fb-group" id="musicGroup"><div class="label">Music</div><div class="opts">
           <button class="opt" data-k="music" data-v="-1">Quieter</button><button class="opt" data-k="music" data-v="1">Louder</button>
           <button class="opt" data-k="music" data-v="off">No music</button>
+          <button class="opt" data-k="duck" data-v="1" id="duckToggle">Dip music while I speak</button>
         </div></div>
 
         <div class="fb-group" id="kindGroup"><div class="label"><label for="fmtSel">What kind of video is this?</label></div>
@@ -1126,7 +1128,7 @@ $("go").onclick = async () => {
   try {
     const file = f => ({ name: f.name, size: f.size });
     const start = await postJSON("/api/uploads", {
-      clips: clips.map(file), voice: voice && !longMode ? file(voice) : null, denoise: $("denoise").checked, manual_order: manualOrder,
+      clips: clips.map(file), voice: voice && !longMode ? file(voice) : null, denoise: $("denoise").checked, manual_order: manualOrder, music_duck: $("musicDuck").checked,
       hints: $("hints").value.trim() || null, format: longMode ? "auto" : $("kind").value || "auto", private: longMode ? false : $("private").checked,
       highlights: longMode ? shortsCount() : null,
     });
@@ -1767,6 +1769,7 @@ const NAMES = {
   starts: () => cur.skip_dead_start === false ? "skip shaky starts" : "keep clip starts",
   noise: () => cur.denoise ? "keep original sound" : "remove background noise",
   frame: v => ({ auto: "center on me", fill: "centered crop", fit: "show whole frame" })[v],
+  duck: () => cur.music_duck ? "keep music steady" : "dip music while I speak",
   music: v => v === "off" ? "no music" : v > 0 ? "louder music" : "quieter music",
   format: v => `treat it as: ${(v === "auto" ? "let the Video Maker decide" : FORMAT_NAMES[v] || v).toLowerCase()}`,
   hints: () => "names and places",
@@ -1833,6 +1836,7 @@ function changes() {
   if (pick.steady) c.stabilize = cur.stabilize === false;
   if (pick.starts) c.skip_dead_start = cur.skip_dead_start === false;
   if (pick.noise) c.denoise = !cur.denoise;
+  if (pick.duck) c.music_duck = !cur.music_duck;
   if (pick.music === "off") c.music_on = false;
   else if (pick.music) c.music_db = cur.music_db + STEP.music * pick.music;
   if (pick.format) c.format = pick.format;
@@ -1914,7 +1918,7 @@ function resetFeedback(report) {
   $("fbCard").classList.add("hidden"); $("fbOpen").classList.remove("hidden");   // the posting kit comes first; changes are one tap away
   $("moreOpts").open = false; thumbsFor = null;
   $("byHand").value = ""; $("fbErr").textContent = ""; $("normalAsk").classList.add("hidden"); $("normalMsg").classList.add("hidden");
-  cur = Object.assign({ highlights: 3, captions_on: true, caption_size: 78, caption_margin: 0.36, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, match_twice: false, stabilize: true, denoise: false, music_db: -22, framing: "auto", hints: "", format: "auto" }, report.settings);
+  cur = Object.assign({ highlights: 3, captions_on: true, caption_size: 78, caption_margin: 0.36, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, match_twice: false, stabilize: true, denoise: false, music_duck: false, music_db: -22, framing: "auto", hints: "", format: "auto" }, report.settings);
   // asked for but it didn't happen (program missing or failed): the video has its original sound
   if (report.denoised === false) cur.denoise = false;
   pick = {};
@@ -1938,6 +1942,7 @@ function resetFeedback(report) {
   $("noiseToggle").textContent = cur.denoise ? "Keep the original sound" : "Remove background noise";
   $("capToggle").textContent = cur.captions_on === false ? "Turn captions on" : "Turn captions off";
   $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio" && !hl);
+  $("duckToggle").textContent = cur.music_duck ? "Keep music steady" : "Dip music while I speak";
   $("musicGroup").classList.toggle("hidden", !report.music);
   document.querySelector('.opt[data-k="pos"][data-v="-1"]').disabled = cur.caption_margin <= MARGIN[0] + 0.001;
   document.querySelector('.opt[data-k="pos"][data-v="1"]').disabled = cur.caption_margin >= MARGIN[1] - 0.001;
@@ -2120,6 +2125,7 @@ $("shotBtn").onclick = async () => {
   const text = $("shotText").value.trim(), job = $("shotReuse").value;
   m.classList.remove("hidden", "warn");
   if (!text && !job) { m.textContent = "Type or paste what you plan to say first."; m.classList.add("warn"); $("shotText").focus(); return; }
+  drawShots({});
   b.disabled = true; m.textContent = "Reading your words…";
   try {
     const r = await fetch("/api/shotlist", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -2163,9 +2169,10 @@ fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
 }).catch(() => {});
 // Start the noise checkbox from her saved choice (off unless she saved it on)
 // ...unless she already ticked it herself before the answer arrived
-let noiseTouched = false;
+let noiseTouched = false, duckTouched = false;
+$("musicDuck").onchange = () => { duckTouched = true; };
 $("denoise").onchange = () => { noiseTouched = true; };
-fetch("/api/prefs").then(r => r.ok ? r.json() : {}).then(p => { if (!noiseTouched) $("denoise").checked = !!p.denoise; }).catch(() => {});
+fetch("/api/prefs").then(r => r.ok ? r.json() : {}).then(p => { if (!noiseTouched) $("denoise").checked = !!p.denoise; if (!duckTouched) $("musicDuck").checked = !!p.music_duck; }).catch(() => {});
 
 // ---------- a quiet one-time hint to add this to the home screen ----------
 let installEvent = null;

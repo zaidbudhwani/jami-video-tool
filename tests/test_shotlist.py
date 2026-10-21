@@ -57,6 +57,13 @@ check("the plain list never adds a number she did not say",
 check("no-key default path (client='auto' with no key) still works", shotlist.shot_list(TEXT)["shots"] == want)
 
 
+# Explicit negatives and malformed narration are not filmed.
+for text, expected in [("There is no pool or fireplace, but the kitchen is open.", ["kitchen"]),
+                       ("Without a deck. The kitchen has an island.", ["kitchen", "island"])]:
+    check("negative features are omitted and affirmative clauses survive",
+          [x["film"] for x in shotlist.plain_shots(text)] ==
+          [shotlist.HOW[shotlist.KIND[n]][0].format(it=n) for n in expected], text)
+
 # ---------- the Claude path, with a fake client
 class Fake:
     def __init__(self, shots=None, boom=False):
@@ -95,6 +102,18 @@ check("Claude answers only invented things -> the plain list", r["source"] == "p
 r = shotlist.shot_list("It has a family-friendly yard.", client=Fake([{"phrase": "yard", "film": "Film the yard.", "seconds": 5}]))
 check("Claude path still gives the Fair Housing note", r["source"] == "ai" and len(r["warnings"]) == 1, r)
 
+r = shotlist.shot_list("The kitchen.", client=Fake([
+    {"phrase": "kitchen", "film": "Zoom into the marble counters beside the pool.", "seconds": 5}]))
+check("AI advice cannot add features or effects", r["source"] == "ai" and
+      r["shots"][0]["film"] == ROOM.format(it="kitchen") and "pool" not in r["shots"][0]["film"], r)
+r = shotlist.shot_list("The kitchen and deck.", client=Fake([
+    {"phrase": "deck", "film": "Film the deck.", "seconds": 5},
+    {"phrase": "kitchen", "film": "Film the kitchen.", "seconds": 5}]))
+check("AI shots follow narration order even if the response does not", [s["phrase"] for s in r["shots"]] == ["kitchen", "deck"], r)
+from unittest.mock import patch
+with patch("jami_tool.ai.client", side_effect=RuntimeError("bad setup")):
+    check("client initialization failure keeps the no-key fallback", shotlist.shot_list(TEXT)["shots"] == want)
+
 # ---------- the website
 from fastapi.testclient import TestClient   # noqa: E402
 from web import app as W, auth   # noqa: E402
@@ -120,6 +139,37 @@ r = jami.post("/api/shotlist", json={"job_id": job})
 check("/api/shotlist: reuse an earlier voice-over", r.status_code == 200
       and [s["phrase"] for s in r.json()["shots"]] == ["screened porch", "garage"], r.text[:300])
 check("/api/shotlist: someone else's video is not found", other.post("/api/shotlist", json={"job_id": job}).status_code == 404)
+
+for value in ([], {}, 42, False, None):
+    check("invalid narration type returns 400", jami.post("/api/shotlist", json={"text": value}).status_code == 400, value)
+check("path traversal is refused", jami.post("/api/shotlist", json={"job_id": "../other"}).status_code == 404)
+check("valid ducking upload choice survives validation", W._clean_extras({"music_duck": True})["music_duck"] is True)
+check("default upload does not turn ducking on", "music_duck" not in W._clean_extras({}))
+try:
+    W._clean_extras({"music_duck": "false"})
+    check("string ducking value refused", False)
+except W.HTTPException as e:
+    check("string ducking value refused", e.status_code == 400)
+
+init = jami.post("/api/uploads", json={"clips": [{"name": "clip.mp4", "size": 100}], "music_duck": True})
+check("upload persists the ducking choice", init.status_code == 200 and
+      W._pending(init.json()["job_id"])["extras"].get("music_duck") is True, init.text[:200])
+from jami_tool import settings as S
+S.remember({"music_duck": True}, W._prefs_file("jami"))
+check("upload preferences return her remembered ducking choice", jami.get("/api/prefs").json()["music_duck"] is True)
+# Concurrent requests share one generation, including a fresh lookup inside the lock.
+import threading, time
+from concurrent.futures import ThreadPoolExecutor
+W.SHOTS_CACHE.clear()
+calls = []
+def fake_shots(text):
+    calls.append(text)
+    time.sleep(0.05)
+    return {"shots": [], "source": "plain"}
+with patch.object(shotlist, "shot_list", side_effect=fake_shots):
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        answers = list(pool.map(W._cached_shots, [("jami", "kitchen")] * 2))
+check("concurrent same-user same-text requests generate once", len(calls) == 1 and answers[0] == answers[1], calls)
 
 print(f"\n{'ALL PASS' if not fails else str(len(fails)) + ' FAILED'}")
 sys.exit(1 if fails else 0)

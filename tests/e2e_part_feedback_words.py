@@ -129,5 +129,19 @@ def run(page, ctx):
     check("words: on a one-clip video it says there is no other clip to show", "only one clip" in p.inner_text("#fbGuide"), p.inner_text("#fbGuide"))
     clips[:] = []
 
+    jobs["fw1"]["report"]["music"] = "bed.mp3"
+    answer.clear()
+    answer.update({"job_id": "fw2", "applied": ["music dips while speaking"], "unsupported": [], "remembered": []})
+    p.goto(BASE + "/?job=fw1")
+    p.wait_for_selector("#done:not(.hidden)")
+    p.locator("#fbOpen").click()
+    p.locator("#moreOpts summary").click()
+    p.locator("#duckToggle").click()
+    check("words: ducking appears in the remake summary", "dip music while I speak" in p.inner_text("#summary"))
+    sent.clear()
+    p.locator("#remake").click()
+    p.wait_for_function("document.querySelector('#versionTag .version')")
+    check("words: ducking button sends a boolean setting", sent and sent[-1]["changes"].get("music_duck") is True, sent)
+
     check("words: no JavaScript errors", not errors, errors)
     p.close()

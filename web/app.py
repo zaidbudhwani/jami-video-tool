@@ -525,9 +525,10 @@ def index(request: Request):
 
 @app.get("/api/prefs")
 def prefs(request: Request):
-    """What the upload page needs to show her saved choice in the noise checkbox."""
+    """The saved audio choices shown on the upload page."""
     from jami_tool import settings as S
-    return {"denoise": {**S.DEFAULTS, **S.load_prefs(_prefs_file(request.state.user))}.get("denoise") is True}
+    saved = {**S.DEFAULTS, **S.load_prefs(_prefs_file(request.state.user))}
+    return {k: saved.get(k) is True for k in ("denoise", "music_duck")}
 
 
 @app.delete("/api/prefs")
@@ -547,7 +548,7 @@ def reset_prefs(request: Request):
 def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Optional[UploadFile] = File(None),
                denoise: Optional[bool] = Form(None), hints: Optional[str] = Form(None),
                format: Optional[str] = Form(None), private: Optional[bool] = Form(None),
-               highlights: Optional[str] = Form(None)):
+               highlights: Optional[str] = Form(None), music_duck: Optional[bool] = Form(None)):
     """Clips arrive in the order she set on the page and are saved as 01, 02, 03...
 
     denoise is the "Remove background noise" checkbox: a choice for this video only.
@@ -558,7 +559,7 @@ def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Opt
             shorts = int(str(highlights).strip())
         except ValueError:
             shorts = -1
-    extras = _clean_extras({"hints": hints, "format": format, "private": private, "highlights": shorts})
+    extras = _clean_extras({"hints": hints, "format": format, "private": private, "highlights": shorts, "music_duck": music_duck})
     if extras.get("highlights"):
         _check_long_upload(len(clips), bool(voice))
     if voice and Path(voice.filename).suffix.lower() not in AUDIO_EXT:
@@ -759,6 +760,11 @@ def _clean_extras(body):
             raise HTTPException(400, "I don't know that kind of video. Pick one from the list, or leave it on automatic.")
         if fmt != "auto":
             out["format"] = fmt
+    duck = body.get("music_duck")
+    if duck is not None:
+        if not isinstance(duck, bool):
+            raise HTTPException(400, "The music dipping choice has to be on or off.")
+        out["music_duck"] = duck
     private = body.get("private")
     if private is not None:
         if not isinstance(private, bool):
@@ -1807,6 +1813,7 @@ def ideas_list(request: Request, n: str = "5"):
     return {"ideas": result}
 
 
+SHOTS_LOCK = threading.Lock()
 SHOTS_CACHE = {}   # (user, text) -> (time, answer): asking again for the same words must not cost another Claude call
 
 
@@ -1834,18 +1841,27 @@ async def shotlist_make(request: Request):
     if body.get("job_id"):
         _mine(request, str(body["job_id"]))
         text = _read(OUT / str(body["job_id"]) / "transcript.txt") or ""
-    text = " ".join(str(text or "").split())[:shotlist.MAX_TEXT]
+    if not isinstance(text, str):
+        raise HTTPException(400, "The words box needs plain text.")
+    text = " ".join(text.split())[:shotlist.MAX_TEXT]
     if not text:
         raise HTTPException(400, "Type or paste what you plan to say first.")
     key = (request.state.user, text)
-    hit = SHOTS_CACHE.get(key)
-    if hit and time.time() - hit[0] < 600:
-        return hit[1]
-    result = await run_in_threadpool(shotlist.shot_list, text)
-    SHOTS_CACHE[key] = (time.time(), result)
-    if len(SHOTS_CACHE) > 200:
-        SHOTS_CACHE.clear()
-    return result
+    return await run_in_threadpool(_cached_shots, key)
+
+
+def _cached_shots(key):
+    from jami_tool import shotlist
+    # Serialize lookup + generation so simultaneous identical taps cannot bill twice.
+    with SHOTS_LOCK:
+        hit = SHOTS_CACHE.get(key)
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+        result = shotlist.shot_list(key[1])
+        if len(SHOTS_CACHE) >= 200:
+            SHOTS_CACHE.clear()
+        SHOTS_CACHE[key] = (time.time(), result)
+        return result
 
 
 # ---- post pack ----
