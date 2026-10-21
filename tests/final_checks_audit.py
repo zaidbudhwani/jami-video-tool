@@ -37,7 +37,10 @@ def main(argv):
     total = flagged = 0
     counts = {}
     t0 = time.time()
-    for job in sorted(p for p in out.iterdir() if p.is_dir()):
+    jobs = sorted(p for p in out.iterdir() if p.is_dir())
+    if "--sample" in argv:   # every Nth job, about 25 in all (the full folder takes hours)
+        jobs = jobs[::max(1, len(jobs) // 25)]
+    for job in jobs:
         try:
             rep = json.loads((job / "report.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):

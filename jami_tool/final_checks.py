@@ -224,9 +224,8 @@ def check(video, ass=None, words=None, spans=None, true_peak=None):
         clip = _clip_at(spans, t0)
         where = f" during {clip}" if clip else ""
         out.append(_warn("black", t0,
-                         f"The picture goes black {span(t0, t1)} ({t1 - t0:.1f} s){where}. Next step: if that "
-                         "clip starts dark, tap Change something > More options and make sure 'Keep the start of each clip' "
-                         "is off; otherwise film that part again or leave the clip out.", clip))
+                         f"The picture goes black {span(t0, t1)} ({t1 - t0:.1f} s){where}. Next step: film that part "
+                         "again, or tap Change something > More options > Clip order and take that clip out.", clip))
 
     for t0, t1 in check_frozen(fps, fr, keep):
         ws, talk = _said(words, t0, t1)
