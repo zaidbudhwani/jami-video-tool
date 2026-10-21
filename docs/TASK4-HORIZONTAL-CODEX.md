@@ -26,15 +26,15 @@ rejected. No automatic horizontal multipart kit is promised. Vertical splitting 
 - Chrome, `E2E_ONLY=horizontal`, port 8341: **30 passed, 0 failed**.
 - Chrome, `E2E_ONLY=framing`, port 8341: **45 passed, 0 failed**.
 - Chrome, `E2E_ONLY=design`, port 8341: **47 passed, 0 failed**.
-- Chrome, `E2E_ONLY=screens_result`, port 8341: **139 passed, 2 failed**.
-  Failed: “each part has its own Save button with its size” and “the example has no change panel, no posting row,
-  no post pack, no panels, no phone-save button, no delete”. Chrome exposes the share-capable button path while
-  these assertions expect download anchors / no `.save` element. These are unresolved browser assertions;
-  no claim of a completely green screens_result run. Real video, post pack and remake sections passed.
-- Separate `longvideo` browser part: **NOT RUN**, per final parent instruction to stop additional testing.
+- Chrome, `E2E_ONLY=screens_result`, port 8341: **141 passed, 0 failed** on the single focused follow-up run.
+  Reused ONLY the compatible Save-control assertions from `92d2b24` (also fixed in `9f496ea`): accept download
+  anchors or share buttons, and check example Save controls for visibility. The earlier 139-pass/2-fail result
+  was caused by those stale assertions; its log is retained. Real recipe render, post pack and remake passed.
+- Separate `longvideo` browser part: **NOT RUN**.
 - Mutation 1: width 1920 -> 1900: exit 1, **9 failed checks**. Mutation 2: ignore explicit fit: exit 1,
   **1 failed check**. Both files restored byte-for-byte; restored horizontal suite passed 70 checks.
-- `git diff --check`: passed before commit. No further tests after the final instruction to stop testing.
+- `git diff --check`: passed before each commit. Follow-up testing was limited to screens_result once; no units
+  or separate render suites were repeated.
 
 ## Measured output and inspection
 
@@ -54,4 +54,4 @@ Screenshots: `tests/shots/horizontal-{choice,result,framing}.png`.
 Retained renders: `C:\Users\zaidl\AppData\Local\Temp\jami-hrender-k3nohvzf\out`.
 Browser adapter selects installed Chrome; no browser/package install or new dependency.
 
-Ready for parent diff review. Not a claim of all-browser green or approval to merge.
+Ready for parent diff review. All browser parts run above passed; longvideo remains untested. No approval to merge.
