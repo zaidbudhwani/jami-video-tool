@@ -473,6 +473,10 @@ def main(argv=None):
         return 0
     if not a.jobs:
         ap.error("name at least one finished job folder")
+    for job in a.jobs:
+        if not Path(job).is_dir():
+            ap.error(f"Job folder does not exist or is not a directory: {job}. "
+                     "Check the spelling and pass the finished folder under out/<job>.")
     hold = [h.strip() for h in a.holdout.split(",") if h.strip()] if a.holdout is not None else None
     res = evaluate(a.jobs, a.keys, hold, a.boot, a.seed)
     report(res)

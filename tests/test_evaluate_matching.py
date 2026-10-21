@@ -177,6 +177,21 @@ try:
     check("a job without a key is left out with a note, not scored", any("no answer key" in n for n in
           E.evaluate([j1, j2, TMP / "missing"], boot=10)["notes"]))
 
+    # The CLI must distinguish a bad path from an existing job without a key.
+    import subprocess
+    for badpath in (TMP / "missing", j1 / "report.json"):
+        cp = subprocess.run([sys.executable, str(ROOT / "tests/evaluate_matching.py"), str(badpath)],
+                            capture_output=True, text=True)
+        check("CLI rejects a missing folder or file with an actionable error", cp.returncode == 2
+              and str(badpath) in cp.stderr and "Check the spelling" in cp.stderr
+              and "no answer key" not in cp.stdout, cp.stdout + cp.stderr)
+    empty = TMP / "no-key"
+    empty.mkdir()
+    cp = subprocess.run([sys.executable, str(ROOT / "tests/evaluate_matching.py"), str(empty)],
+                        capture_output=True, text=True)
+    check("CLI still permits an existing folder without an answer key", cp.returncode == 0
+          and "no answer key, left out" in cp.stdout, cp.stdout + cp.stderr)
+
     # ---------------------------------------------------------------- the answer-key page's helper (local only)
     import answer_key_tool as T
     port = int(os.environ.get("E2E_PORT") or 8321)
