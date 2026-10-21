@@ -384,7 +384,10 @@ def _show_tips(user):
 @app.post("/api/tips-seen")
 def tips_done(request: Request):
     """She closed the first-run tips: never show them to this account again (on any device)."""
-    review.mark_tips_seen(OUT, request.state.user)
+    try:
+        review.mark_tips_seen(OUT, request.state.user)
+    except OSError:
+        raise HTTPException(503, "I couldn't save that just now. Please try again.")
     return {"ok": True}
 
 
@@ -1491,9 +1494,11 @@ async def job_review_time(job_id: str, request: Request):
         raise HTTPException(409, "This video isn't finished yet.")
     body = await _json_body(request)
     try:
-        total = review.add_review_time(OUT, job_id, body.get("seconds"), request.state.user)
+        total = review.add_review_time(OUT, job_id, body.get("seconds"), request.state.user, body.get("session_id"))
     except ValueError:
         raise HTTPException(400, "That time wasn't understood. It must be between one second and four hours.")
+    except OSError:
+        raise HTTPException(503, "I couldn't save your time just now. Please try again.")
     return {"ok": True, "review_minutes": total}
 
 

@@ -11,7 +11,7 @@ import json
 import subprocess
 import sys
 
-PHONE = {"width": 430, "height": 900}
+PHONE = {"width": 390, "height": 844}
 WIDE = {"width": 1280, "height": 900}
 
 
@@ -111,6 +111,15 @@ def run(page, ctx):
     st = p.evaluate("() => ({a: cmpOld.currentTime, b: cmpNew.currentTime, t: cmpTime.textContent})")
     check("compare: the slider moves both to the same moment", abs(st["a"] - 1) < 0.2 and abs(st["b"] - 1) < 0.2 and st["t"] == "0:01", st)
 
+    # Once the shorter new version ends, the longer old version can continue and pause normally.
+    p.evaluate("() => { cmpSeek.value=5.6; cmpSeek.dispatchEvent(new Event('input')); }")
+    p.click("#cmpPlay")
+    p.wait_for_timeout(1100)
+    check("compare: longer version continues after shorter ends", p.evaluate("cmpNew.ended && cmpOld.currentTime > 6 && !cmpOld.paused"))
+    p.click("#cmpPlay")
+    check("compare: shared Pause still pauses the longer version", p.evaluate("cmpOld.paused && cmpNew.paused"))
+    p.evaluate("() => { cmpSeek.value=1; cmpSeek.dispatchEvent(new Event('input')); }")
+
     # keyboard: Tab reaches Play, Enter plays, focus is visible
     p.focus("#cmpSeek")
     p.keyboard.press("Shift+Tab")
@@ -122,7 +131,10 @@ def run(page, ctx):
     check("compare: Enter on Play both plays them", p.evaluate("!cmpNew.paused && !cmpOld.paused"))
     p.click("#cmpPlay")
 
+    p.emulate_media(reduced_motion="reduce")
+    p.locator("#compareCard").scroll_into_view_if_needed()
     p.screenshot(path=ctx.SHOTS / "compare-phone.png", full_page=True)
+    p.screenshot(path=ctx.SHOTS / "compare-phone-viewport.png")
     p.click("#cmpClose")
     check("compare: Close hides the comparison and stops both", p.locator("#compareCard").is_hidden() and p.evaluate("cmpOld.paused && cmpNew.paused"))
     check("compare: focus goes back to the Compare button", p.evaluate("document.activeElement.id") == "compareBtn")

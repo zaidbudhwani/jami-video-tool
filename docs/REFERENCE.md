@@ -514,12 +514,12 @@ All need a signed-in session unless marked public. "Owner" means the person who 
 | PUT `/api/uploads/{job}/{slot}` | One piece (`?offset=`), at most 32 MB. |
 | POST `/api/uploads/{job}/finish` | Check the files and the voice-over length, then start the video. |
 | POST `/api/jobs` | Old single-request upload, kept for scripts (see known rough edges in DEMO-DAY.md). |
-| GET `/api/jobs/{job}` | `status` (`queued`, `running`, `done`, `failed`), `step`, `ahead`, `error`, `can_retry`; when done also `report`, `copy`, `ai_prompt`, `transcript`, `trust` (the result page's trust line from the saved `match/scores.json`: `{kind: matched, even or none, talked, matched, no_footage, text}`, null outside voice-over mode; `web/review.py`), `review_minutes` (her timed review, or null), `version` (1 for a first video), `previous` and `previous_file` (the version before, for Compare, only when it still exists and is hers). |
+| GET `/api/jobs/{job}` | `status` (`queued`, `running`, `done`, `failed`), `step`, `ahead`, `error`, `can_retry`; when done also `report`, `copy`, `ai_prompt`, `transcript`, `trust` (the result page's trust line from the saved `match/scores.json`: `{kind: estimate or none, estimated_available, estimated_missing, text}; estimates of available footage, not shown-timeline correctness`, null outside voice-over mode; `web/review.py`), `review_minutes` (her timed review, or null), `version` (1 for a first video), `previous` and `previous_file` (the version before, for Compare, only when it still exists and is hers). |
 | DELETE `/api/jobs/{job}` | Delete one video; `?all=1` every version and its uploads. Owner. |
 | POST `/api/jobs/{job}/retry` | Make it again from the saved files. |
 | GET `/api/jobs/{job}/clips`, POST `/api/jobs/{job}/reorder` | Her clip names; remake in a new order `{order:[3,1,2]}`. |
 | POST `/api/jobs/{job}/feedback` | `{changes, remember, comment, remake, by_hand_minutes}`: remake with new settings. Typed text is read by Claude (a keyword reader with no key). |
-| POST `/api/jobs/{job}/review-time` | `{seconds}` (1 s to 4 h) from "Time my review": one session added to `out/<job>.review.json` (only the length is kept). Owner; finished videos only. |
+| POST `/api/jobs/{job}/review-time` | `{seconds, session_id?}` (1 s to 4 h; retries with the same session ID count once) from "Time my review": one session added to `out/<job>.review.json` (only the length is kept). Owner; finished videos only. |
 | POST `/api/jobs/{job}/event` | `{kind: copy, download or posted; platform}`: one line in `out/events.jsonl`. |
 | GET `/api/jobs/{job}/{name}` | A finished file (`final*.mp4`, `copy.json`, `ai_prompt.txt`); nothing else is served. |
 | GET `/api/jobs/{job}/thumb.jpg` | A still from 1 s in. |
@@ -709,3 +709,9 @@ the saved finished-video timeline of the one measured tour (11 clips, 19 phrases
 Limits that stay attached: one tour; the key is a model's labelling, not a person's; there are no independent held-out houses
 (splitting phrases inside the same tour shows nothing about a new house); "supported" is the key's judgement of what the
 filmed clips can show.
+
+
+### Review helpers: estimates and explicit timing
+The result trust line describes saved AI scores as an estimate of available footage. It does not measure shown-timeline correctness or display exact match counts. Its API fields are `kind`, `estimated_available`, `estimated_missing`, and `text`; unavailable or invalid scores have null estimates. No-key fallback describes clip order and available length, never promises equal time.
+`POST /api/jobs/{id}/review-time` accepts seconds (1 to 14400) and optional `session_id` (1 to 80 letters, digits, underscore or hyphen). Retrying the same session does not add it twice. The browser keeps stopped unsaved time for retry, including after reload when browser storage is available. Active timing has an in-memory fallback if storage is blocked, but cannot survive closing that page. Timer files are replaced atomically; failed saves return a plain 503. Short sessions count in reports; family totals use three decimal places in minutes. Timing remains voluntary and separate from inferred event-based review duration.
+First-run tips are dismissed per account only after the server confirms saving. Failed dismissal stays visible for retry. Saved preferences/reset reuse existing per-account routes.

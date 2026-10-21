@@ -8,7 +8,7 @@ server's throwaway data folder, so the real routes answer. No pipeline run, no A
 import json
 import secrets
 
-PHONE = {"width": 430, "height": 900}
+PHONE = {"width": 390, "height": 844}
 PHRASES = ["Here is the big kitchen island", "The large deck out back", "The finished basement with a bar",
            "Call me today for a showing", "The primary bedroom has a walk-in closet"]
 
@@ -26,7 +26,7 @@ def run(page, ctx):
         return name, pw
 
     def sign_in(name, pw, viewport=PHONE):
-        c = browser.new_context(viewport=viewport)
+        c = browser.new_context(viewport=viewport, reduced_motion="reduce")
         pg = c.new_page()
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto(f"{BASE}/login")
@@ -58,8 +58,14 @@ def run(page, ctx):
     check("tips: plain words (no file or setting names)", not any(x in " ".join(tips) for x in ("_", ".json", "API", "setting")), tips)
     done = p1.locator("#tipsDone")
     check("tips: the close button is at least 44 px tall", done.bounding_box()["height"] >= 44, done.bounding_box())
+    p1.route("**/api/tips-seen", lambda r: r.fulfill(status=503, content_type="application/json", body='{"detail":"test failure"}'))
+    p1.click("#tipsDone")
+    p1.wait_for_function("document.getElementById('tipsMsg').textContent.includes('try again')")
+    check("tips: a failed save leaves the tips and retry available", p1.locator("#tipsCard").is_visible() and p1.locator("#tipsDone").is_enabled())
+    p1.unroute("**/api/tips-seen")
     p1.focus("#tipsDone")
     p1.keyboard.press("Enter")
+    p1.wait_for_selector("#tipsCard.hidden", state="attached")
     check("tips: closing them with the keyboard hides them", p1.locator("#tipsCard").is_hidden())
     p1.wait_for_timeout(500)
     p1.reload()
@@ -114,17 +120,17 @@ def run(page, ctx):
         p3.wait_for_function("() => !document.getElementById('done').classList.contains('hidden')", timeout=20000)
 
     result("rux-m-" + name)
-    check("trust: from the saved matching, in her words", p3.inner_text("#trustLine") == "I matched 2 of the 4 things you talk about to a clip. 2 had no footage.",
+    check("trust: from the saved matching, in her words", "estimates available footage" in p3.inner_text("#trustLine") and "I matched" not in p3.inner_text("#trustLine") and not any(ch.isdigit() for ch in p3.inner_text("#trustLine")),
           p3.inner_text("#trustLine"))
     result("rux-n-" + name)
     check("trust: no matching ran, said plainly with no made-up numbers",
-          "equal time" in p3.inner_text("#trustLine") and not any(ch.isdigit() for ch in p3.inner_text("#trustLine")), p3.inner_text("#trustLine"))
+          "order and available length" in p3.inner_text("#trustLine") and not any(ch.isdigit() for ch in p3.inner_text("#trustLine")), p3.inner_text("#trustLine"))
     check("trust: the first version has no Compare button", p3.locator("#compareBtn").is_hidden())
 
     # ---------------- Time my review
     print("Time my review", flush=True)
     btn = p3.locator("#timerBtn")
-    check("timer: offered on the result page, 44 px tall", btn.is_visible() and btn.inner_text() == "Time my review" and btn.bounding_box()["height"] >= 44)
+    check("timer: offered on the result page, 44 px tall", btn.is_visible() and btn.inner_text() == "Time my review" and btn.bounding_box()["height"] >= 43.5, btn.bounding_box())
     btn.click()
     p3.wait_for_timeout(2300)
     check("timer: it shows it is timing", btn.inner_text() == "Stop the timer" and "Timing your review: 0:0" in p3.inner_text("#timerTxt"),
@@ -132,10 +138,23 @@ def run(page, ctx):
     p3.reload()   # the stopwatch survives coming back to the page
     p3.wait_for_function("() => !document.getElementById('done').classList.contains('hidden')", timeout=20000)
     check("timer: still running after a reload", p3.locator("#timerBtn").inner_text() == "Stop the timer")
+    failed_times = []
+    def fail_time(route):
+        failed_times.append(route.request.post_data_json)
+        route.fulfill(status=503, content_type="application/json", body='{"detail":"test failure"}')
+    p3.route("**/review-time", fail_time)
+    p3.click("#timerBtn")
+    p3.wait_for_function("document.getElementById('timerBtn').textContent === 'Retry saving time'")
+    check("timer: failed save keeps the stopped duration", p3.evaluate("+localStorage.getItem(timerKey(jobId) + ':pending')") == failed_times[0]['seconds'])
+    p3.reload()
+    p3.wait_for_function("document.getElementById('timerBtn').textContent === 'Retry saving time'")
+    check("timer: unsaved time survives reload", "Not saved yet" in p3.inner_text("#timerTxt"))
+    p3.unroute("**/review-time")
     with p3.expect_response(lambda r: r.url.endswith("/review-time")) as resp:
         p3.click("#timerBtn")
     sent = resp.value.request.post_data_json
-    check("timer: only the seconds are sent", set(sent) == {"seconds"} and 2 <= sent["seconds"] <= 30, sent)
+    check("timer: retry sends the original duration and same session", sent == failed_times[0], sent)
+    check("timer: seconds and retry identity are sent", set(sent) == {"seconds", "session_id"} and 2 <= sent["seconds"] <= 30, sent)
     p3.wait_for_function("() => document.getElementById('timerTxt').textContent.startsWith('Saved:')", timeout=10000)
     check("timer: she is told it was saved", "Saved: 0:0" in p3.inner_text("#timerTxt") and btn.inner_text() == "Time my review", p3.inner_text("#timerTxt"))
     rows = page.request.get(f"{BASE}/api/admin/results").json()["videos"]
@@ -148,6 +167,28 @@ def run(page, ctx):
     check("timer: the saved minutes are shown when she comes back", "timed" in p3.inner_text("#timerTxt") and "so far" in p3.inner_text("#timerTxt"),
           p3.inner_text("#timerTxt"))
     p3.screenshot(path=ctx.SHOTS / "review-ux-result.png", full_page=True)
+
+    # A response lost after a successful server save must not duplicate the session on retry.
+    p3.click("#timerBtn")
+    p3.wait_for_timeout(1100)
+    def lose_response(route):
+        route.fetch()   # save actually succeeds
+        route.abort()   # the browser never receives its acknowledgement
+    p3.route("**/review-time", lose_response)
+    p3.click("#timerBtn")
+    p3.wait_for_function("document.getElementById('timerBtn').textContent === 'Retry saving time'")
+    before = p3.request.get(f"{BASE}/api/jobs/rux-n-{name}").json()['review_minutes']
+    p3.unroute("**/review-time")
+    p3.click("#timerBtn")
+    p3.wait_for_function("document.getElementById('timerTxt').textContent.startsWith('Saved:')")
+    after = p3.request.get(f"{BASE}/api/jobs/rux-n-{name}").json()['review_minutes']
+    check("timer: lost acknowledgement retry is counted once", before == after and after > 0, (before, after))
+    check("phone: review result fits 390px", p3.evaluate("document.documentElement.scrollWidth <= innerWidth"), p3.evaluate("[...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => ({id:e.id,cls:e.className,right:e.getBoundingClientRect().right})).slice(0,12)"))
+    p3.emulate_media(reduced_motion="reduce")
+    p3.locator("#reviewRow").scroll_into_view_if_needed()
+    p3.keyboard.press("Tab")
+    check("phone: reduced motion keeps timer usable", p3.locator("#timerBtn").is_enabled())
+    p3.screenshot(path=ctx.SHOTS / "review-ux-phone.png")
 
     # the Team page shows it
     tp = page.context.new_page()

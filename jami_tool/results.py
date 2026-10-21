@@ -70,7 +70,7 @@ def per_video(videos, events):
         build = round(first["build_seconds"] / 60, 1) if first.get("build_seconds") else None
         by_hand = next((m["by_hand_minutes"] for m in members if m.get("by_hand_minutes")), None)
         timed = [m["timed_review_minutes"] for m in members if m.get("timed_review_minutes")]
-        timed = round(sum(timed), 1) if timed else None
+        timed = round(sum(timed), 3) if timed else None
         saved = round(by_hand - build - review, 1) if None not in (by_hand, build, review) else None
         iso = ready.isocalendar() if ready else None
         rows.append({
@@ -103,7 +103,7 @@ def summarise(videos, events):
             "avg_build_min": _avg([r["build_min"] for r in rs]),
             "median_review_min": _median([r["review_min"] for r in rs]),
             "review_counted": sum(1 for r in rs if r["review_min"] is not None),
-            "median_timed_review_min": _median([r["timed_review_min"] for r in rs]),
+            "median_timed_review_min": _median([r["timed_review_min"] for r in rs], digits=3),
             "timed_counted": sum(1 for r in rs if r["timed_review_min"] is not None),
             "avg_by_hand_min": _avg([r["by_hand_min"] for r in rs]),
             "by_hand_counted": sum(1 for r in rs if r["by_hand_min"] is not None),

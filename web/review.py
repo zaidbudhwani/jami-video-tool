@@ -2,13 +2,14 @@
 and the first-run tips. Everything here reads files the pipeline or the website already saved; nothing is guessed and
 nothing is sent anywhere.
 
-- trust_line(job_dir, report): "I matched 9 of the 11 things you talk about to a clip. 2 had no footage." from the
-  saved clip-matching scores (match/scores.json), with the same rules as the "You mention things I couldn't show" panel.
+- trust_line(job_dir, report): conservative availability estimates from saved AI scores, never verified shown matches.
 - saved_words(prefs): her remembered settings (settings.REMEMBER_KEYS + caption fixes) as plain lines.
 - add_review_time / review_minutes: the "Time my review" stopwatch, one small file per video (out/<job>.review.json).
 - tips_seen / mark_tips_seen: the three first-run tips, shown once per account (out/tips_seen.json).
 """
 import json
+import math
+import re
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -32,51 +33,49 @@ def _talked_about(texts, times):
 
 
 def trust_line(job_dir, report, own=None):
-    """{'kind': 'matched'|'even'|'none', 'talked', 'matched', 'no_footage', 'text'} or None (talking-to-camera and
-    long-video modes have no clips to match, so there is nothing to say)."""
+    """Saved AI scores estimate available footage, not the accuracy of the shown timeline."""
     if not isinstance(report, dict) or report.get("mode") != "voice":
         return None
     cm = report.get("clip_match") or {}
-    settings = {**(report.get("settings") or {}), **(own or {})}   # own: the one-off upload choices (privacy)
+    settings = {**(report.get("settings") or {}), **(own or {})}
+    fallback = {"kind": "none", "estimated_available": None, "estimated_missing": None,
+                "text": "Your clips follow their order and available length. Clip matching wasn't used; please check the shots yourself."}
+    if settings.get("privacy") == "private":
+        return {**fallback, "text": "You asked me to keep your pictures private. Your clips follow their order and available length; please check the shots yourself."}
+    if settings.get("match_clips") is False:
+        return fallback
     try:
         data = json.loads((Path(job_dir) / "match" / "scores.json").read_text(encoding="utf-8"))
         texts, scores = data["phrases"], data["scores"]
-        times = data.get("phrase_times") or [None] * len(texts)
-    except (OSError, ValueError, KeyError, TypeError):
-        data = None
-    if data is None or not cm or not texts:
-        why = ("you asked me to keep your pictures private" if settings.get("privacy") == "private"
-               else "you asked for equal time" if settings.get("match_clips") is False
-               else "clip matching didn't run")
-        return {"kind": "none", "talked": None, "matched": None, "no_footage": None,
-                "text": f"I didn't match clips to your words for this video ({why}), so each clip was given equal time."}
+        if not isinstance(texts, list) or not texts or not all(isinstance(t, str) for t in texts) or not isinstance(scores, list) or not cm:
+            raise ValueError("scores")
+        best = [-1.0] * len(texts)
+        for clip in scores:
+            if not isinstance(clip, list):
+                raise ValueError("clip")
+            for row in clip:
+                if not isinstance(row, list) or len(row) != len(texts):
+                    raise ValueError("row")
+                if any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or not 0 <= x <= 10 for x in row):
+                    raise ValueError("score")
+                best = [max(b, x) for b, x in zip(best, row)]
+        idx = _talked_about(texts, data.get("phrase_times"))
+        if not idx or any(best[j] < 0 for j in idx):
+            raise ValueError("incomplete scores")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        if cm.get("used"):
+            return {**fallback, "text": "Saved matching information is unavailable. Please check the shots yourself."}
+        return fallback
     from jami_tool import match
-    best = [-1.0] * len(texts)
-    for clip in scores or []:
-        for row in clip or []:
-            if not isinstance(row, list) or len(row) != len(texts):
-                continue
-            best = [max(b, float(x)) for b, x in zip(best, row)]
-    idx = [j for j in _talked_about(texts, times) if best[j] >= 0]
-    talked = len(idx)
-    missing = sum(1 for j in idx if best[j] < match.NOT_SHOWN_BELOW)
-    matched = talked - missing
-    if not talked:
-        return {"kind": "even" if not cm.get("used") else "matched", "talked": 0, "matched": 0, "no_footage": 0,
-                "text": "I couldn't find clear things you talk about to match to a clip, so check the clips yourself."}
-    things = "thing you talk about" if talked == 1 else "things you talk about"
-    if talked == 1:
-        text = "I matched the one thing you talk about to a clip." if matched else "The one thing you talk about had no footage."
-    else:
-        text = f"I matched {matched} of the {talked} {things} to a clip."
-        if missing:
-            text += f" {missing} had no footage."
+    missing = sum(best[j] < match.NOT_SHOWN_BELOW for j in idx)
+    text = ("Saved AI scores suggest footage may cover some of what you describe. "
+            "This estimates available footage, not whether the finished video shows the right shots. Please check it yourself.")
+    if missing == len(idx):
+        text = "Saved AI scores did not identify clear supporting footage. This is an estimate, not proof that footage is missing. Please check the shots yourself."
     if not cm.get("used"):
-        text += " Matching wasn't clearly better than giving each clip equal time, so that is what I did."
-        kind = "even"
-    else:
-        kind = "matched"
-    return {"kind": kind, "talked": talked, "matched": matched, "no_footage": missing, "text": text}
+        text += " Clip matching wasn't used; your clips follow their order and available length."
+    return {"kind": "estimate", "estimated_available": len(idx) - missing,
+            "estimated_missing": missing, "text": text}
 
 
 # ---------- remembered settings in plain words ----------
@@ -124,19 +123,31 @@ def _review_file(out_dir, job_id):
     return Path(out_dir) / f"{job_id}.review.json"   # starts with '<job>.': deleted with the video
 
 
-def add_review_time(out_dir, job_id, seconds, user):
+def add_review_time(out_dir, job_id, seconds, user, session_id=None):
     """One timed session. Returns the video's total timed minutes. Raises ValueError on a bad number."""
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not (1 <= seconds <= REVIEW_MAX_SECONDS):
         raise ValueError("seconds")
+    if session_id is not None and (not isinstance(session_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", session_id)):
+        raise ValueError("session")
     f = _review_file(out_dir, job_id)
     with _lock:
         try:
             sessions = json.loads(f.read_text(encoding="utf-8")).get("sessions", [])
-        except (OSError, ValueError, AttributeError):
+        except FileNotFoundError:
             sessions = []
-        sessions.append({"seconds": int(round(seconds)), "user": user,
-                         "ended": datetime.now().isoformat(timespec="seconds")})
-        f.write_text(json.dumps({"sessions": sessions}), encoding="utf-8")
+        except (OSError, ValueError, AttributeError) as exc:
+            raise OSError("Could not read saved sessions") from exc
+        if not isinstance(sessions, list):
+            raise OSError("Invalid saved sessions")
+        if session_id and any(isinstance(s, dict) and s.get("session_id") == session_id for s in sessions):
+            return review_minutes(out_dir, job_id)
+        session = {"seconds": int(round(seconds)), "user": user, "ended": datetime.now().isoformat(timespec="seconds")}
+        if session_id:
+            session["session_id"] = session_id
+        sessions.append(session)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"sessions": sessions}), encoding="utf-8")
+        tmp.replace(f)
     return review_minutes(out_dir, job_id)
 
 
@@ -146,8 +157,10 @@ def review_minutes(out_dir, job_id):
         sessions = json.loads(_review_file(out_dir, job_id).read_text(encoding="utf-8")).get("sessions", [])
     except (OSError, ValueError, AttributeError):
         return None
+    if not isinstance(sessions, list):
+        return None
     total = sum(s.get("seconds", 0) for s in sessions if isinstance(s, dict) and isinstance(s.get("seconds"), (int, float)))
-    return round(total / 60, 1) if total > 0 else None
+    return total / 60 if total > 0 else None
 
 
 # ---------- first-run tips ----------
@@ -168,8 +181,12 @@ def mark_tips_seen(out_dir, user):
         try:
             seen = json.loads(f.read_text(encoding="utf-8"))
             if not isinstance(seen, dict):
-                seen = {}
-        except (OSError, ValueError):
+                raise OSError("Invalid saved tips")
+        except FileNotFoundError:
             seen = {}
+        except (OSError, ValueError) as exc:
+            raise OSError("Could not read saved tips") from exc
         seen.setdefault(user, datetime.now().isoformat(timespec="seconds"))
-        f.write_text(json.dumps(seen), encoding="utf-8")
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(seen), encoding="utf-8")
+        tmp.replace(f)

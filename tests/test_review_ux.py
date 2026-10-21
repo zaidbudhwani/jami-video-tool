@@ -72,33 +72,28 @@ SCORES = [[[9, 1, 1, 5, 1], [8, 2, 2, 5, 2]], [[1, 8, 2, 5, 3], [1, 7, 1, 5, 1]]
 
 print("Trust line")
 job("t-match", "jami", clip_match={"used": True}, scores=SCORES)
-r = jami.get("/api/jobs/t-match").json()
-check("matched: counts come from the saved scores", r["trust"] and (r["trust"]["talked"], r["trust"]["matched"], r["trust"]["no_footage"]) == (4, 2, 2), r.get("trust"))
-check("matched: the sentence says it plainly", r["trust"]["text"] == "I matched 2 of the 4 things you talk about to a clip. 2 had no footage.", r["trust"]["text"])
-check("a call to action is not one of the 'things you talk about'", r["trust"]["talked"] == 4)
-job("t-even", "jami", clip_match={"used": False, "reason": "even split was already about as good"}, scores=SCORES)
+t = jami.get("/api/jobs/t-match").json()["trust"]
+check("saved scores describe estimated availability, not shown matches", t["kind"] == "estimate" and t["estimated_available"] == 2 and t["estimated_missing"] == 2, t)
+check("trust text avoids verified matches and exact counts", "estimates available footage" in t["text"] and "not whether the finished video shows the right shots" in t["text"] and "I matched" not in t["text"] and not any(c.isdigit() for c in t["text"]), t)
+job("t-even", "jami", clip_match={"used": False}, scores=SCORES)
 t = jami.get("/api/jobs/t-even").json()["trust"]
-check("even split kept: says so after the counts", t["kind"] == "even" and "equal time" in t["text"] and t["text"].startswith("I matched 2 of the 4"), t)
+check("unused scores remain estimates, no equal-time claim", t["kind"] == "estimate" and "order and available length" in t["text"] and "equal time" not in t["text"], t)
 job("t-none", "jami", clip_match={"used": False, "reason": "no API key"})
 t = jami.get("/api/jobs/t-none").json()["trust"]
-check("no matching ran: says clips got equal time, no numbers invented", t["kind"] == "none" and t["talked"] is None and "equal time" in t["text"], t)
-job("t-private", "jami", clip_match={"used": False, "reason": "off"}, own={"privacy": "private", "match_clips": False})
+check("no key: honest order/length fallback without invented counts", t["kind"] == "none" and t["estimated_available"] is None and "order and available length" in t["text"] and "equal time" not in t["text"], t)
+job("t-private", "jami", clip_match={"used": True}, scores=SCORES, own={"privacy": "private"})
 t = jami.get("/api/jobs/t-private").json()["trust"]
-check("private pictures: the reason is hers, in plain words", "keep your pictures private" in t["text"], t)
+check("private choice takes precedence over saved scores", t["kind"] == "none" and "keep your pictures private" in t["text"], t)
 job("t-talk", "jami", mode="own_audio")
 check("talking to camera: no trust line", jami.get("/api/jobs/t-talk").json()["trust"] is None)
-solo = DATA / "solo"
-(solo / "match").mkdir(parents=True)
-(solo / "match" / "scores.json").write_text(json.dumps({"phrases": ["The big kitchen island here"], "scores": [[[9]]]}), encoding="utf-8")
-check("one thing talked about reads naturally", review.trust_line(solo, {"mode": "voice", "clip_match": {"used": True}})["text"]
-      == "I matched the one thing you talk about to a clip.")
-bad = OUT / "t-bad"
 job("t-bad", "jami", clip_match={"used": True})
-(bad / "match").mkdir(exist_ok=True)
-(bad / "match" / "scores.json").write_text("{not json", encoding="utf-8")
-check("broken scores file: falls back to the plain 'equal time' line, never a crash",
-      jami.get("/api/jobs/t-bad").json()["trust"]["kind"] == "none")
+d = OUT / "t-bad" / "match"; d.mkdir(exist_ok=True)
+for bad in ("{not json", "[]", json.dumps({"phrases": PHRASES, "scores": [[["oops"] * 5]]}), json.dumps({"phrases": PHRASES, "scores": [[[float("nan")] * 5]]}), json.dumps({"phrases": PHRASES, "scores": [[[True] * 5]]}), json.dumps({"phrases": PHRASES, "scores": []})):
+    (d / "scores.json").write_text(bad, encoding="utf-8")
+    r = jami.get("/api/jobs/t-bad")
+    check("invalid or incomplete saved scores never fabricate estimates", r.status_code == 200 and r.json()["trust"]["kind"] == "none" and "unavailable" in r.json()["trust"]["text"], r.text[:200])
 
+# Versions and existing security checks
 print("Versions for Compare")
 job("v1", "jami")
 job("v2", "jami", parent="v1", parts=[{"file": "final_part1.mp4", "length": 20.0}])
@@ -130,8 +125,8 @@ for bad_body in ({"seconds": 0}, {"seconds": -5}, {"seconds": 5 * 3600}, {"secon
     res = jami.post("/api/jobs/v3/review-time", json=bad_body)
     check(f"a bad time is refused in plain words: {bad_body}", res.status_code == 400 and "four hours" in res.json()["detail"], res.text)
 check("someone else cannot time her video", other.post("/api/jobs/v3/review-time", json={"seconds": 60}).status_code == 404)
-check("an unfinished video cannot be timed", (OUT / "nope.owner").write_text("jami", encoding="utf-8") or
-      jami.post("/api/jobs/nope/review-time", json={"seconds": 60}).status_code == 409)
+(OUT / "nope.owner").write_text("jami", encoding="utf-8")
+check("an unfinished video cannot be timed", jami.post("/api/jobs/nope/review-time", json={"seconds": 60}).status_code == 409)
 saved = json.loads((OUT / "v3.review.json").read_text(encoding="utf-8"))
 check("only the length of each session is kept", all(set(s) == {"seconds", "user", "ended"} for s in saved["sessions"]), saved)
 jami.post("/api/jobs/v1/review-time", json={"seconds": 120})
@@ -156,6 +151,27 @@ check("results maths: remakes' timed minutes are added", pv[0]["timed_review_min
 check("results maths: nothing timed is None, not 0",
       results.per_video([{"job_id": "c", "first_version": "c", "status": "done", "made_at": "2026-10-12T10:00:00"}], [])[0]["timed_review_min"] is None)
 check("deleting a video deletes its timer file", jami.delete("/api/jobs/v3").status_code == 200 and not (OUT / "v3.review.json").exists())
+
+# Small sessions count, and an acknowledged-but-lost response can be retried safely.
+job("tiny", "jami")
+r = jami.post("/api/jobs/tiny/review-time", json={"seconds": 2, "session_id": "tiny-one"})
+check("a two-second session is nonzero", r.status_code == 200 and r.json()["review_minutes"] > 0, r.text)
+r2 = jami.post("/api/jobs/tiny/review-time", json={"seconds": 2, "session_id": "tiny-one"})
+check("retrying the same session does not count twice", r2.json()["review_minutes"] == r.json()["review_minutes"] and len(json.loads((OUT / "tiny.review.json").read_text())["sessions"]) == 1)
+tr = admin.get("/api/admin/results").json()
+tiny_group = results.summarise([{"job_id": "tiny-only", "first_version": "tiny-only", "status": "done", "owner": "jami", "made_at": "2026-10-12T10:00:00", "timed_review_minutes": 2 / 60}], [])["groups"][0]
+check("short-session median and count stay nonzero", tiny_group["median_timed_review_min"] > 0 and tiny_group["timed_counted"] == 1, tiny_group)
+check("short sessions reach report counts", next(x for x in tr["videos"] if x["job"] == "tiny")["timed_review_min"] > 0)
+from unittest.mock import patch
+original = (OUT / "tiny.review.json").read_bytes()
+with patch.object(Path, "replace", side_effect=OSError("test write failure")):
+    r = jami.post("/api/jobs/tiny/review-time", json={"seconds": 8, "session_id": "tiny-two"})
+check("failed atomic save preserves prior sessions and reports failure", r.status_code == 503 and (OUT / "tiny.review.json").read_bytes() == original)
+
+(OUT / "tiny.review.json").write_text("{corrupt", encoding="utf-8")
+r = jami.post("/api/jobs/tiny/review-time", json={"seconds": 8, "session_id": "tiny-three"})
+check("unreadable saved sessions are not overwritten", r.status_code == 503 and (OUT / "tiny.review.json").read_text() == "{corrupt")
+(OUT / "tiny.review.json").write_bytes(original)
 
 print("Remembered settings in plain words")
 check("nothing saved: an empty list", jami.get("/api/prefs").json()["saved"] == [])
@@ -186,5 +202,11 @@ check("closing them for one account does not hide them for another",
       (auth.set_user("fresh", "fresh-pass-1234") or True) and client("fresh", "fresh-pass-1234").get("/api/me").json()["show_tips"] is True)
 
 print()
+tips_file = OUT / "tips_seen.json"
+tips_before = tips_file.read_bytes()
+tips_file.write_text("{corrupt", encoding="utf-8")
+r = newbie.post("/api/tips-seen")
+check("unreadable tips cannot erase other accounts' dismissals", r.status_code == 503 and tips_file.read_text() == "{corrupt")
+tips_file.write_bytes(tips_before)
 print("ALL PASSED" if not fails else f"{len(fails)} FAILED: " + "; ".join(fails))
 sys.exit(1 if fails else 0)

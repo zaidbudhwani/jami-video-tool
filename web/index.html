@@ -297,7 +297,9 @@
   .nav .seg a { border-radius: 999px; padding: 0 16px; white-space: nowrap; }
   .nav .seg a:hover { background: transparent; color: var(--accent); }
   .nav .seg a.cur { background: var(--card); color: var(--accent); box-shadow: 0 1px 4px rgba(20, 45, 75, .14); }
-  .nav .navbtn { border-radius: 999px; }
+  .nav .navbtn { border-radius: 999px; max-width: 100%; min-width: 44px; }
+  .nav #acct { min-width: 0; }
+  .navuser { min-width: 0; }
   .menu { top: 62px; border-radius: 16px; }
   @media (max-width: 420px) { .nav .seg a { padding: 0 11px; font-size: 14px; } .navuser { max-width: 64px; } }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -375,22 +377,6 @@
 
   <section id="pick" class="fade">
     <p id="pickNote" class="note-box hidden" role="status"></p>
-    <div class="card tips-card hidden" id="tipsCard" role="region" aria-labelledby="tipsHead">
-      <h2 id="tipsHead" style="margin-top:0">Three quick tips</h2>
-      <ol>
-        <li>Film each room or thing you'll talk about for 5 to 10 seconds, holding the phone steady.</li>
-        <li>Record your voice-over as a voice memo, under a minute. Say a little about each thing you filmed.</li>
-        <li>Nothing posts by itself. You watch your video, change anything you like, then post it yourself.</li>
-      </ol>
-      <button id="tipsDone">Got it</button>
-    </div>
-    <div class="card saved-card hidden" id="savedCard">
-      <div class="label">Using your last settings</div>
-      <p class="help-line" style="margin:0" id="savedLead">You asked me to use these for all your videos, so your next one has them too:</p>
-      <ul id="savedList"></ul>
-      <button class="linkbtn" id="savedReset" style="padding:0">Back to normal settings</button>
-      <p class="help-line hidden" id="savedMsg" role="status"></p>
-    </div>
     <fieldset class="card modecard" id="modeCard">
       <legend class="label">What are you making?</legend>
       <label class="modeopt on" id="modeClipsL"><input type="radio" name="mode" value="clips" checked><span><b>A video from my clips</b><small>Your phone clips joined into one video, under 60 seconds.</small></span></label>
@@ -413,6 +399,23 @@
       <li>Phone clips are fine.</li><li>Any order: I sort them for you.</li><li id="tipLong">Over a minute? I split it into parts.</li>
     </ul>
     <p class="tips hidden" id="exampleWrap" style="margin-top:6px"><button class="linkbtn" id="exampleBtn">See an example of a finished video</button></p>
+
+    <div class="card tips-card hidden" id="tipsCard" role="region" aria-labelledby="tipsHead">
+      <h2 id="tipsHead" style="margin-top:0">Three quick tips</h2>
+      <ol>
+        <li>Film each room or thing you'll talk about for 5 to 10 seconds, holding the phone steady.</li>
+        <li>Record your voice-over as a voice memo, under a minute. Say a little about each thing you filmed.</li>
+        <li>Nothing posts by itself. You watch your video, change anything you like, then post it yourself.</li>
+      </ol>
+      <button id="tipsDone">Got it</button><p id="tipsMsg" role="status"></p>
+    </div>
+    <div class="card saved-card hidden" id="savedCard">
+      <div class="label">Using your last settings</div>
+      <p class="help-line" style="margin:0" id="savedLead">You asked me to use these for all your videos, so your next one has them too:</p>
+      <ul id="savedList"></ul>
+      <button class="linkbtn" id="savedReset" style="padding:0">Back to normal settings</button>
+      <p class="help-line hidden" id="savedMsg" role="status"></p>
+    </div>
 
     <div class="card hidden clips-only" id="kindCard" style="margin-top:16px">
       <label class="label" for="kind">What kind of video?</label>
@@ -2075,16 +2078,17 @@ function cmpVideos() { return [$("cmpOld"), $("cmpNew")]; }
 function cmpLen() { const [a, b] = cmpVideos(); return Math.max(a.duration || 0, b.duration || 0); }
 function cmpSet(t) {
   const [a, b] = cmpVideos();
-  for (const v of [a, b]) if (Number.isFinite(v.duration) && v.duration > 0) v.currentTime = Math.min(Math.max(0, t), Math.max(0, v.duration - 0.05));
+  for (const v of [a, b]) if (Number.isFinite(v.duration) && v.duration > 0) v.currentTime = Math.min(Math.max(0, t), v.duration);
   $("cmpSeek").value = t; $("cmpTime").textContent = mmss(t);
 }
 function cmpPause() { cmpVideos().forEach(v => v.pause()); $("cmpPlay").textContent = "Play both"; }
 async function cmpPlay() {
   const [a, b] = cmpVideos();
-  const t = +$("cmpSeek").value || 0;
-  if (b.ended || t >= (b.duration || 0) - 0.05) cmpSet(0); else cmpSet(t);
+  let t = +$("cmpSeek").value || 0;
+  if (t >= cmpLen() - 0.05) t = 0;
+  cmpSet(t);
   $("cmpPlay").textContent = "Pause both";
-  try { await Promise.all([a.play(), b.play()]); } catch (_) { cmpPause(); }
+  try { await Promise.all([a, b].filter(v => t < v.duration - 0.05).map(v => v.play())); } catch (_) { cmpPause(); }
 }
 function openCompare() {
   if (!R || !R.r.previous) return;
@@ -2125,7 +2129,7 @@ function closeCompare() {
 }
 $("compareBtn").onclick = () => CMP.on ? closeCompare() : openCompare();
 $("cmpClose").onclick = () => { closeCompare(); $("compareBtn").focus(); };
-$("cmpPlay").onclick = () => ($("cmpNew").paused ? cmpPlay() : cmpPause());
+$("cmpPlay").onclick = () => (cmpVideos().every(v => v.paused) ? cmpPlay() : cmpPause());
 $("cmpSeek").oninput = () => { cmpPause(); cmpSet(+$("cmpSeek").value); };
 // keep the two together: the newer version leads, the older one follows if it drifts
 $("cmpNew").addEventListener("timeupdate", () => {
@@ -2134,40 +2138,56 @@ $("cmpNew").addEventListener("timeupdate", () => {
   $("cmpSeek").value = b.currentTime; $("cmpTime").textContent = mmss(b.currentTime);
   if (!b.paused && !a.ended && b.currentTime < (a.duration || 0) - 0.1 && Math.abs(a.currentTime - b.currentTime) > 0.25) a.currentTime = b.currentTime;
 });
-$("cmpNew").addEventListener("ended", () => { $("cmpOld").pause(); $("cmpPlay").textContent = "Play both"; });
+cmpVideos().forEach(v => v.addEventListener("ended", () => {
+  const [a, b] = cmpVideos();
+  if ([a, b].every(x => x.ended || x.currentTime >= x.duration - 0.05)) cmpPause();
+}));
+$("cmpOld").addEventListener("timeupdate", () => {
+  if (CMP.on && $("cmpNew").ended) { const t = $("cmpOld").currentTime; $("cmpSeek").value = t; $("cmpTime").textContent = mmss(t); }
+});
 
 // "Time my review": a stopwatch she starts and stops. Only the minutes are saved, with this video.
-const TIMER = { tick: null };
+const TIMER = { tick: null, memory: {} };
 function timerKey(id) { return "reviewTimer:" + id; }
-const fmtMin = m => (m < 1 ? "under a minute" : `${m} minutes`);
+function timerRead(k) { return +store.get(k) || TIMER.memory[k] || 0; }
+function timerSave(k, v) { TIMER.memory[k] = v; store.set(k, String(v)); }
+function timerClear(k) { delete TIMER.memory[k]; store.del(k); }
+const fmtMin = m => (m < 1 ? "under a minute" : `${Math.round(m * 10) / 10} minutes`);
 function drawTimer(id, saved) {
   clearInterval(TIMER.tick);
-  const started = +store.get(timerKey(id)) || 0;
-  if (!started) {
-    $("timerBtn").textContent = "Time my review"; $("timerBtn").setAttribute("aria-pressed", "false");
-    $("timerTxt").textContent = saved ? `You've timed ${fmtMin(saved)} on this version so far.`
+  const started = timerRead(timerKey(id)), pending = timerRead(timerKey(id) + ":pending");
+  $("timerBtn").setAttribute("aria-pressed", String(!!started && !pending));
+  if (pending) {
+    $("timerBtn").textContent = "Retry saving time";
+    $("timerTxt").textContent = `Not saved yet: ${mmss(pending)} of review. Tap Retry saving time.`;
+  } else if (!started) {
+    $("timerBtn").textContent = "Time my review";
+    $("timerTxt").textContent = saved != null ? `You've timed ${fmtMin(saved)} on this version so far.`
       : "Start it when you start watching, stop it when you're done. It helps us measure how long reviewing takes.";
-    return;
+  } else {
+    $("timerBtn").textContent = "Stop the timer";
+    const show = () => { $("timerTxt").textContent = `Timing your review: ${mmss((Date.now() - started) / 1000)}`; };
+    show(); TIMER.tick = setInterval(show, 1000);
   }
-  $("timerBtn").textContent = "Stop the timer"; $("timerBtn").setAttribute("aria-pressed", "true");
-  const show = () => { $("timerTxt").textContent = `Timing your review: ${mmss((Date.now() - started) / 1000)}`; };
-  show(); TIMER.tick = setInterval(show, 1000);
 }
 $("timerBtn").onclick = async () => {
   if (!R || R.r.example) return;
-  const id = R.id, k = timerKey(id), started = +store.get(k) || 0;
-  if (!started) { store.set(k, String(Date.now())); return drawTimer(id, R.r.review_minutes); }
-  const seconds = Math.round((Date.now() - started) / 1000);
-  store.del(k); clearInterval(TIMER.tick);
-  $("timerBtn").textContent = "Time my review"; $("timerBtn").setAttribute("aria-pressed", "false");
-  if (seconds < 1) return drawTimer(id, R.r.review_minutes);
+  const id = R.id, k = timerKey(id), started = timerRead(k);
+  if (!started) { timerSave(k, Date.now()); return drawTimer(id, R.r.review_minutes); }
+  const seconds = timerRead(k + ":pending") || Math.min(Math.round((Date.now() - started) / 1000), 4 * 3600);
+  if (seconds < 1) { timerClear(k); return drawTimer(id, R.r.review_minutes); }
+  timerSave(k + ":pending", seconds); clearInterval(TIMER.tick);
+  $("timerBtn").disabled = true;
   let res = null, out = {};
   try {
-    res = await fetch(`/api/jobs/${id}/review-time`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seconds: Math.min(seconds, 4 * 3600) }) });
+    res = await fetch(`/api/jobs/${id}/review-time`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seconds, session_id: String(started) }) });
     out = await res.json().catch(() => ({}));
   } catch (_) {}
-  if (!res || !res.ok) { $("timerTxt").textContent = (out && out.detail) || "I couldn't save that time just now. Sorry, please time it again."; return; }
+  $("timerBtn").disabled = false;
+  if (!res || !res.ok) { drawTimer(id, R.r.review_minutes); return; }
+  timerClear(k); timerClear(k + ":pending");
   R.r.review_minutes = out.review_minutes;
+  drawTimer(id, out.review_minutes);
   $("timerTxt").textContent = `Saved: ${mmss(seconds)} of review (all your timing on this version: ${fmtMin(out.review_minutes)}).`;
 };
 
@@ -2185,9 +2205,13 @@ $("savedReset").onclick = async () => {
   $("savedMsg").classList.remove("hidden");
   if (ok) { $("savedList").innerHTML = ""; $("savedReset").classList.add("hidden"); $("savedLead").classList.add("hidden"); if (!noiseTouched) $("denoise").checked = false; }
 };
-$("tipsDone").onclick = () => {
-  $("tipsCard").classList.add("hidden");
-  fetch("/api/tips-seen", { method: "POST" }).catch(() => {});
+$("tipsDone").onclick = async () => {
+  $("tipsDone").disabled = true;
+  let ok = false;
+  try { ok = (await fetch("/api/tips-seen", { method: "POST" })).ok; } catch (_) {}
+  $("tipsDone").disabled = false;
+  $("tipsCard").classList.toggle("hidden", ok);
+  $("tipsMsg").textContent = ok ? "" : "I couldn't save that just now. Please try again.";
 };
 
 
