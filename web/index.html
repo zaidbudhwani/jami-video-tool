@@ -765,7 +765,7 @@ function updateLength() {
       if (c < voiceSecs - 1) { text += " Your clips are shorter than your voice-over, so the last picture will be held at the end. Add another clip to cover it."; warn = true; }
       else if (c > voiceSecs * 6) { text += " You have a lot more footage than voice-over, so I'll only use part of each clip."; warn = true; }
     } else if (!voice) {
-      text = `Clips ${lenWords(c)} in total.` + (wideVideo() ? (c > 900 ? " A YouTube video made here is 15 minutes at most, so a long one is split into parts." : "")
+      text = `Clips ${lenWords(c)} in total.` + (wideVideo() ? (c > 900 ? " A YouTube video made here accepts up to 15 minutes of clips. Split longer recordings into shorter videos before adding them." : "")
         : c > 60 ? " Videos are 60 seconds at most, so a long one is split into parts." : "");
     }
   }
@@ -827,6 +827,7 @@ function setMode(long) {
   $("readyLine").textContent = longMode ? "Tap Make my Shorts when your long video is in." : "Tap Make my video when your clips are in order.";
   $("listLabel").textContent = longMode ? "Your long video" : "Clips, in play order";
   render();
+  setShape();
 }
 document.querySelectorAll('input[name="mode"]').forEach(r => r.onchange = () => setMode(r.value === "long"));
 // Social video (vertical, the default) or YouTube video (horizontal). Shorts from a long video are always upright.
@@ -835,6 +836,11 @@ function setShape() {
   const wide = $("shapeHL").querySelector("input").checked;
   $("shapeVL").classList.toggle("on", !wide); $("shapeHL").classList.toggle("on", wide);
   $("tallFillL").classList.toggle("hidden", !wide);
+  if (!longMode) {
+    $("subLine").textContent = wide ? "Add your clips and, if you like, a voice-over. Get back a finished horizontal YouTube video, with a title and description."
+      : "Add your phone clips and, if you like, a voice-over. Get back a finished vertical video and a caption for each place you post.";
+    $("tipLong").textContent = wide ? "Up to 15 minutes of clips. Split longer recordings before adding them." : "Over a minute? I split it into parts.";
+  }
   updateLength();
 }
 document.querySelectorAll('input[name="shape"]').forEach(r => r.onchange = setShape);
@@ -1398,7 +1404,7 @@ function finish(id, r) {
   }
 
   // --- what I did, in plain words ---
-  const chips = [`<span class="chip">Video is the right size for TikTok, Reels and Shorts</span>`];
+  const chips = [`<span class="chip">${rep.settings?.orientation === "horizontal" && !hl ? "Video is horizontal, 1920x1080, for YouTube" : "Video is the right size for TikTok, Reels and Shorts"}</span>`];
   if (hl) chips.push(`<span class="chip">Cut ${parts.length} Short${parts.length > 1 ? "s" : ""} from your ${rep.original ? mmss(rep.original) + " " : ""}video</span>`);
   if (hl && c && c.source && !/^auto/.test(c.source)) chips.push(`<span class="chip">Only the words you say went to the AI helper, never pictures</span>`);
   if (c && c.format_label && !hl) chips.push(`<span class="chip">Looks like a ${esc(c.format_label)} <button class="linkbtn chipbtn no-example" id="fmtChange">Not right?</button></span>`);
@@ -1478,7 +1484,7 @@ function showCopy(src, part) {
   if (src.cta) box.appendChild(field("Closing line", src.cta));
   const unit = R && R.hl ? "Short" : "Part";
   if (part && n > 1) box.insertAdjacentHTML("afterbegin", `<p class="part-for">Showing the words for ${unit} ${part} of ${n}.</p>`);
-  const pc = src.captions || {}, avail = PLATFORMS.filter(([k]) => pc[k]);
+  const pc = src.captions || {}, avail = PLATFORMS.filter(([k]) => pc[k]).map(([k, name]) => [k, src.orientation === "horizontal" && k === "youtube_shorts" ? "YouTube" : name]);
   $("platformCard").classList.toggle("hidden", !avail.length);
   if (!avail.length) return;
   const label = part && n > 1 ? `${unit} ${part}` : "";
@@ -1832,7 +1838,7 @@ function changes() {
   if (pick.pos) c.caption_margin = +Math.min(MARGIN[1], Math.max(MARGIN[0], cur.caption_margin + STEP.pos * pick.pos)).toFixed(3);
   if (pick.capoff) c.captions_on = cur.captions_on === false;
   if (pick.pause) c.pause_gap = +(cur.pause_gap + STEP.pause * pick.pause).toFixed(2);
-  if (pick.frame) c.framing = pick.frame;
+  if (pick.frame) { c.framing = pick.frame; if (cur.orientation === "horizontal") c.tall_clips = pick.frame === "fit" ? "bars" : "fill"; }
   if (pick.fillers) c.remove_fillers = cur.remove_fillers === false;
   if (pick.clips) c.match_clips = cur.match_clips === false;
   if (pick.order) c.auto_order = cur.auto_order === false;
@@ -1944,7 +1950,11 @@ function resetFeedback(report) {
   $("startGroup").classList.toggle("hidden", report.mode === "own_audio" || hl || (!skippedAny && cur.skip_dead_start !== false));
   $("noiseToggle").textContent = cur.denoise ? "Keep the original sound" : "Remove background noise";
   $("capToggle").textContent = cur.captions_on === false ? "Turn captions on" : "Turn captions off";
-  $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio" && !hl);
+  $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio" && !hl && cur.orientation !== "horizontal");
+  const wide = cur.orientation === "horizontal" && !hl;
+  document.querySelector('[data-k="frame"][data-v="auto"]').textContent = wide ? (report.mode === "own_audio" ? "Fill upright clips, keep my face (cuts top and bottom)" : "Fill upright clips (cuts top and bottom)") : "Fill the screen, centered on me";
+  document.querySelector('[data-k="frame"][data-v="fill"]').textContent = wide ? "Fill upright clips, centered crop (cuts top and bottom)" : "Fill the screen, centered crop";
+  document.querySelector('[data-k="frame"][data-v="fit"]').textContent = wide ? "Show every clip whole, with plain bars" : "Show the whole frame";
   $("musicGroup").classList.toggle("hidden", !report.music);
   document.querySelector('.opt[data-k="pos"][data-v="-1"]').disabled = cur.caption_margin <= MARGIN[0] + 0.001;
   document.querySelector('.opt[data-k="pos"][data-v="1"]').disabled = cur.caption_margin >= MARGIN[1] - 0.001;

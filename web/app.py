@@ -1382,6 +1382,8 @@ async def feedback(job_id: str, request: Request):
     # A remake starts from the one-off choices of the version she is looking at (e.g. the noise
     # checkbox, or a change she didn't save for all videos), then adds what she just changed.
     before = _own_settings(job_id)
+    if before.get("orientation") == "horizontal" and "framing" in merged:
+        merged["tall_clips"] = "bars" if merged["framing"] == "fit" else "fill"
     overrides = {**before, **merged}
     if "caption_fixes" in before or "caption_fixes" in merged:
         overrides["caption_fixes"] = {**before.get("caption_fixes", {}), **merged.get("caption_fixes", {})}

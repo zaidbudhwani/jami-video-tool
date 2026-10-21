@@ -244,7 +244,7 @@ def youtube_post(job, words, total, no_writer=False):
     return {"file": "longform.json", "srt": "long.srt"}
 
 
-NEEDS_ONE_LONG_VIDEO ="Long video mode needs one long video; I made a normal video instead."
+NEEDS_ONE_LONG_VIDEO = "Long video mode needs one long video; I made a normal video instead."
 
 
 def long_video(a, opts, clips, job, job_id, t0):
@@ -314,6 +314,9 @@ def main(argv=None):
             settings._current["orientation"] = opts["orientation"] = "vertical"   # Shorts are always upright
             return long_video(a, opts, clips, job, job_id, t0)
         hl_note = {"clip": None, "kind": "highlights", "message": NEEDS_ONE_LONG_VIDEO}
+    if layout.horizontal() and not voice and sum(lengths) > layout.max_seconds():
+        raise JamiError("A horizontal YouTube video made here can use up to 15 minutes of source clips. "
+                        "Split the recording into shorter videos and add one at a time.", clips[0])
     track = None if a.no_music or not opts["music_on"] else music.pick_track()
     fit = {}
 
@@ -392,7 +395,7 @@ def main(argv=None):
     transcript = " ".join(w["word"] for w in words)  # includes her word fixes
     (job / "transcript.txt").write_text(transcript, encoding="utf-8")
     kept, ai_note, copy_error = False, None, None
-    if not a.no_writer and a.reuse:
+    if not layout.horizontal() and not a.no_writer and a.reuse:
         # A remake (bigger captions, different pauses) shouldn't rewrite the titles and captions she may already like:
         # keep them when the words are exactly the same
         old = Path(a.reuse)
@@ -408,7 +411,10 @@ def main(argv=None):
             copy_status, kept = "ok (kept)", True
             print("6/6 Keeping the titles and captions you already have (the words didn't change)")
     if not a.no_writer and not kept:
-        if writer.has_key():
+        if layout.horizontal():
+            local_copy.write_local_copy(transcript, job, unsure=[u["word"] for u in unsure])
+            copy_status = "ok (auto)"
+        if not layout.horizontal() and writer.has_key():
             print("6/6 Writing titles, hook, description (AI)...")
             try:
                 writer.write_copy(transcript, job)
@@ -418,13 +424,13 @@ def main(argv=None):
                 copy_error = ai.explain(e, "copy")
                 ai_note = ("The AI title writer wasn't available this time, so these titles and captions are simpler ones "
                            "built from your own words. They're fine to use, or tap Remake video to try the AI again.")
-        if copy_status != "ok":
+        if copy_status != "ok" and not layout.horizontal():
             if not writer.has_key():
                 print("6/6 Writing titles, hook, description (auto, from her own words)...")
             local_copy.write_local_copy(transcript, job, unsure=[u["word"] for u in unsure])
             copy_status = "ok (auto)"
 
-    if len(parts) > 1 and (job / "copy.json").exists() and not kept:
+    if not layout.horizontal() and len(parts) > 1 and (job / "copy.json").exists() and not kept:
         print(f"   Writing a title and captions for each of the {len(parts)} parts...")
         local_copy.add_part_copy(job, outputs, use_ai=writer.has_key() and not ai_note and not a.no_writer, unsure=unsure)
     if (job / "copy.json").exists():
@@ -441,7 +447,22 @@ def main(argv=None):
         extra["not_shown"] = not_shown_report(job, words, length)
         extra["short_footage"] = short_footage_report(job, words, length)
     if layout.horizontal():   # a YouTube video: also the long-video post (title ideas, description with chapters, tags)
-        extra["longform"] = youtube_post(job, words, final_len, a.no_writer)
+        old = Path(a.reuse) if a.reuse else None
+        same = old and (old / "transcript.txt").exists() and (old / "transcript.txt").read_text(encoding="utf-8").strip() == transcript.strip()
+        longform.write_long_srt(words, job / "long.srt")
+        same_timing = old and (old / "long.srt").exists() and (old / "long.srt").read_bytes() == (job / "long.srt").read_bytes()
+        if same and same_timing and (old / "longform.json").exists():
+            shutil.copy(old / "longform.json", job / "longform.json")
+            extra["longform"] = {"file": "longform.json", "srt": "long.srt"}
+        else:
+            extra["longform"] = youtube_post(job, words, final_len, a.no_writer)
+        if (job / "copy.json").exists():
+            cp = json.loads((job / "copy.json").read_text(encoding="utf-8"))
+            kit = json.loads((job / "longform.json").read_text(encoding="utf-8"))
+            cp.update(titles=kit["titles"], description=kit["description"], hook="", cta="",
+                      captions={"youtube_shorts": kit["description"]}, orientation="horizontal")
+            cp.pop("parts", None)
+            (job / "copy.json").write_text(json.dumps(cp, indent=2, ensure_ascii=False), encoding="utf-8")
     skipped = [hers.get(n, n) for n in fit.pop("unused", [])]
     report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
               "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),

@@ -105,7 +105,7 @@ words = [{"word": "Word.", "start": t, "end": t + 0.3} for t in range(0, 600)]
 check("a 10-minute talk stays one video", own_audio.split_points(words, 600.0) == [(0.0, 600.0)])
 words = [{"word": "Word.", "start": t, "end": t + 0.3} for t in range(0, 1200)]
 parts = own_audio.split_points(words, 1200.0)
-check("a 20-minute talk becomes 2 parts under 15 minutes", len(parts) == 2 and all(b - a <= 899.5 for a, b in parts), parts)
+check("internal splitter bounds parts; public horizontal pipeline rejects a 20-minute source", len(parts) == 2 and all(b - a <= 899.5 for a, b in parts), parts)
 settings.configure({})
 words = [{"word": "Word.", "start": t, "end": t + 0.3} for t in range(0, 100)]
 check("vertical still splits at 60 s", len(own_audio.split_points(words, 100.0)) == 2)
@@ -145,6 +145,84 @@ r = extras({"orientation": "horizontal", "highlights": 3})
 check("Shorts from a long video cannot be horizontal", r[0] == "400", r)
 r = extras({"orientation": "horizontal", "tall_clips": "stretch"})
 check("bad fill choice is a plain 400", r[0] == "400", r)
+
+print("final check boundaries and split edge cases")
+settings.configure({"orientation": "horizontal"})
+for total in (899.5, 899.6, 900, 1800, 2700.1):
+    parts = own_audio.split_points([], total)
+    check(f"empty transcript {total}s: contiguous, bounded parts", parts[0][0] == 0 and parts[-1][1] == total
+          and all(0 < b-a <= 899.501 for a,b in parts) and all(a[1] == b[0] for a,b in zip(parts,parts[1:])), parts)
+for dur, accepted in ((899.5, True), (899.99, True), (900, False)):
+    info = {"duration": dur, "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "codec_name": "h264"},
+                                       {"codec_type": "audio", "codec_name": "aac"}]}
+    with mock.patch.object(pipeline.ff, "probe", return_value=info):
+        try:
+            pipeline.verify("fake.mp4")
+            ok = True
+        except Exception:
+            ok = False
+    check(f"finished length {dur} accepted={accepted}", ok == accepted)
+from jami_tool import postpack
+check("horizontal alt text", "horizontal" in postpack.alt_text({}, "horizontal") and "vertical" not in postpack.alt_text({}, "horizontal"))
+info = probe(1080, 1080)
+settings.configure({"orientation": "horizontal", "tall_clips": "fill", "framing": "fill"})
+with mock.patch.object(own_audio.facecrop, "plan_rows_crop", side_effect=AssertionError("centre mode must not face crop")):
+    vf, _ = own_audio.horizontal_frame("fake.mp4", info, "fill")
+check("horizontal centre fill does not use face crop", "crop=1920:1080" in vf)
+settings.configure({"orientation": "horizontal", "tall_clips": "bars"})
+vf, _ = own_audio.horizontal_frame("fake.mp4", info, "auto")
+check("horizontal bars wins over auto framing", "pad=1920:1080" in vf)
+
+print("landscape whole-frame and source boundary")
+settings.configure({"orientation": "horizontal"})
+vf, _ = own_audio.horizontal_frame("fake.mp4", probe(1440, 1080), "fit")
+check("explicit fit keeps a 4:3 landscape whole", "force_original_aspect_ratio=decrease" in vf and "pad=1920:1080" in vf)
+cfg = DATA / "horizontal.json"
+cfg.write_text(json.dumps({"orientation": "horizontal"}), encoding="utf-8")
+with mock.patch.object(pipeline, "OUT_DIR", DATA / "boundary"), mock.patch.object(pipeline, "find_inputs", return_value=([Path("one.mp4")], None)), mock.patch.object(assemble, "check_clip", return_value=(900.0, False)), mock.patch.object(own_audio, "prepare", side_effect=AssertionError("must reject before preparing")):
+    try:
+        pipeline.main([str(DATA), "--settings", str(cfg), "--job-id", "too-long"])
+        rejected = False
+    except pipeline.JamiError as e:
+        rejected = "15 minutes" in str(e) and "Split" in str(e)
+check("over-limit horizontal source rejected before normalization", rejected)
+# A requested highlights run must clear horizontal before the child workflow starts.
+with mock.patch.object(pipeline, "OUT_DIR", DATA / "boundary"), mock.patch.object(pipeline, "find_inputs", return_value=([Path("one.mp4")], None)), mock.patch.object(assemble, "check_clip", return_value=(150.0, False)), mock.patch.object(pipeline, "long_video", return_value=0) as lv:
+    pipeline.main([str(DATA), "--settings", str(cfg), "--job-id", "shorts", "--highlights", "2"])
+    check("Shorts dispatch clears horizontal", lv.call_args.args[1]["orientation"] == "vertical" and not layout.horizontal())
+
+print("remake keeps per-video settings and maps framing")
+import asyncio
+from starlette.requests import Request
+for mode, tall in (("fit", "bars"), ("fill", "fill")):
+    jid = "horizontal-remake-" + mode
+    W.OUT.mkdir(parents=True, exist_ok=True)
+    (W.OUT / (jid + ".source")).write_text(str(DATA), encoding="utf-8")
+    W._settings_arg(jid, {"orientation": "horizontal", "tall_clips": "fill", "privacy": "private"})
+    req = Request({"type": "http", "method": "POST", "path": "/", "headers": [], "state": {"user": "tester"}})
+    with mock.patch.object(W, "_mine", return_value="tester"), mock.patch.object(W, "_json_body", new=mock.AsyncMock(return_value={"changes": {"framing": mode}, "remake": True})), mock.patch.object(W, "_start") as start:
+        response = asyncio.run(W.feedback(jid, req))
+    new = W._own_settings(response["job_id"])
+    check(f"remake {mode}: horizontal preserved, {tall}", new.get("orientation") == "horizontal" and new.get("tall_clips") == tall and new.get("privacy") == "private", new)
+
+print("horizontal kit, remake timing and remembered framing")
+with mock.patch.object(settings, "load_prefs", return_value={"framing": "fit"}):
+    check("horizontal upload does not inherit vertical fit", settings.configure({"orientation": "horizontal", "tall_clips": "fill"})["framing"] == "auto")
+    check("horizontal explicit fit still wins", settings.configure({"orientation": "horizontal", "framing": "fit"})["framing"] == "fit")
+kit = {"titles": ["The complete video"], "description": "The complete YouTube description.", "chapters": [], "tags": [], "source": "fallback", "ai_cost_usd": 0}
+spoken = [{"word": w, "start": i, "end": i + .8} for i,w in enumerate("Today I am making a smoothie with fruit and milk.".split())]
+out = DATA / "kit-proof"
+def rendered(job, video, ass, name, **kwargs):
+    (job / name).write_bytes(b"test-only")
+with mock.patch.object(pipeline, "OUT_DIR", out), mock.patch.object(pipeline, "find_inputs", return_value=([Path("one.mp4")], None)), mock.patch.object(assemble, "check_clip", return_value=(100, False)), mock.patch.object(own_audio, "prepare", return_value=("video.mp4", spoken, [(0,100)], {"timeline": []})) as prep, mock.patch.object(pipeline.quality, "analyze", return_value=[]), mock.patch.object(pipeline, "render", side_effect=rendered), mock.patch.object(pipeline, "verify", return_value=100), mock.patch.object(pipeline.transcribe, "uncertain_words", return_value=[]), mock.patch.object(pipeline.writer, "write_copy", side_effect=AssertionError("must not call short-form AI writer")), mock.patch.object(pipeline.longform, "build_kit", return_value=kit) as build:
+    pipeline.main([str(DATA), "--settings", str(cfg), "--job-id", "kit1", "--no-music"])
+    cp = json.loads((out / "kit1" / "copy.json").read_text(encoding="utf-8"))
+    check("horizontal copy comes from YouTube kit, no Shorts hashtag", cp["titles"] == kit["titles"] and cp["description"] == kit["description"] and "#shorts" not in json.dumps(cp).lower())
+    pipeline.main([str(DATA), "--settings", str(cfg), "--job-id", "kit2", "--no-music", "--reuse", str(out / "kit1")])
+    check("same words and timing keep existing YouTube kit", build.call_count == 1)
+    prep.return_value = ("video.mp4", [{**w, "start": w["start"]+1, "end": w["end"]+1} for w in spoken], [(0,100)], {"timeline": []})
+    pipeline.main([str(DATA), "--settings", str(cfg), "--job-id", "kit3", "--no-music", "--reuse", str(out / "kit1")])
+    check("changed timing rebuilds chapters rather than retaining stale timestamps", build.call_count == 2)
 
 settings.configure({})
 print()

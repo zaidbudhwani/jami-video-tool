@@ -96,6 +96,7 @@ def common(job, name, expect_whole_width=None):
     check(f"{job.name}: sound present (about -14 LUFS)", loud and -17 < loud["lufs"] < -11, loud)
     dur = info["duration"]
     first, last = picture_columns(final, [dur * k / 6 for k in range(1, 6)])
+    print(f"   measured duration={dur:.3f}s loudness={loud} codecs={v['codec_name']} SAR={v.get('sample_aspect_ratio')} fps={v['r_frame_rate']}")
     print(f"   picture spans columns {first}-{last} of 1920")
     if expect_whole_width:
         shown = (last - first + 1) if first is not None else 0
@@ -111,6 +112,9 @@ def common(job, name, expect_whole_width=None):
     check(f"{job.name}: captions inside the frame with room at the edges",
           box is not None and box[0] >= 40 and box[2] <= W - 40 and box[3] <= H - 20, box)
     check(f"{job.name}: captions in the lower third", box is not None and box[1] >= H * 2 / 3 - 40, box)
+    cp = json.loads((job / "copy.json").read_text(encoding="utf-8"))
+    check(f"{job.name}: YouTube copy has no Shorts hashtag", "#shorts" not in json.dumps(cp).lower() and cp.get("orientation") == "horizontal")
+    subprocess.run([FFMPEG, "-v", "error", "-ss", "3", "-i", str(final), "-frames:v", "1", str(job / "review.png")], check=True)
     return info, json.loads((job / "report.json").read_text(encoding="utf-8"))
 
 

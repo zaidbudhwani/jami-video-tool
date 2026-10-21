@@ -706,3 +706,32 @@ the saved finished-video timeline of the one measured tour (11 clips, 19 phrases
 Limits that stay attached: one tour; the key is a model's labelling, not a person's; there are no independent held-out houses
 (splitting phrases inside the same tour shows nothing about a new house); "supported" is the key's judgement of what the
 filmed clips can show.
+
+
+## Horizontal YouTube output (phase2/horizontal-youtube, unmerged)
+
+Upload choice `orientation`: `vertical` (default, unchanged 1080x1920 under 60 seconds) or `horizontal`
+(1920x1080, 30 fps). `tall_clips`: `bars` (default, upright/square pictures shown whole) or `fill`
+(cut top/bottom without stretching). Both are per video, validated, preserved on remakes and never remembered.
+The chunked `/api/uploads` JSON and legacy multipart `/api/jobs` accept both fields. Horizontal and highlights
+cannot be requested together through the website; highlight child renders always use vertical orientation.
+
+Horizontal talking footage accepts at most 899.5 seconds total SOURCE duration, leaving a half-second encode
+margin under 15 minutes. Longer sources are rejected before normalization/rendering with instructions to split
+recordings manually. Horizontal voice-over may be at most 899.5 seconds AFTER trimming pauses; it is rejected
+if longer. Automatic horizontal multipart output is not supported. Vertical multipart behaviour is unchanged.
+
+Landscape clips fill by default. Explicit framing `fit` shows EVERY talking clip whole, including landscape.
+For upright/square talking clips, bars win by default; choosing fill on a remake sets `tall_clips=fill` and uses
+face-aware fixed crop for `auto`, centred crop for `fill`. `fit` sets `tall_clips=bars`. Voice-over clips use a
+centred crop when fill is chosen. No moving crop or stretching is introduced.
+
+Horizontal captions use a 1920x1080 ASS canvas with scaled size and lower-third margins. The result's `longform`
+field points to the existing YouTube kit and SRT routes, also included in the post pack. The kit describes the
+single rendered output. Horizontal uploads start with auto framing rather than a remembered vertical framing preference. Copy titles/description come from that kit, avoiding a separate short-form AI writer.
+For schema compatibility the YouTube description occupies `captions.youtube_shorts`, but `copy.orientation`
+is `horizontal`: the page and pack label it YouTube, without adding a Shorts hashtag. The kit is preserved on
+remakes when the transcript and caption timing are identical; changed timing rebuilds chapters. Alt text and result notes describe horizontal output.
+
+Verification: `tests/test_horizontal.py`, `tests/test_horizontal_render.py` (tour, wide, square; runs in run_all),
+and `E2E_ONLY=horizontal` with a port in 8341-8349. No AI keys are needed.

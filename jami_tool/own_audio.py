@@ -35,6 +35,8 @@ def horizontal_frame(clip, info, mode):
     "fill the screen", one fixed crop of the top and bottom that keeps her face in. Never stretched, never moving."""
     W, H = layout.size()
     w, h = facecrop.display_size(info)
+    if mode == "fit":
+        return layout.fit_filter(), {"mode": "whole frame", "why": "shown whole as requested"}
     if layout.is_landscape(w, h):
         if mode == "auto":
             crop, why = facecrop.plan_crop(clip, info, (W, H))
@@ -45,7 +47,7 @@ def horizontal_frame(clip, info, mode):
     if layout.shows_whole(w, h):
         print("    framing: whole frame with bars at the sides (upright clip)")
         return layout.fit_filter(), {"mode": "whole frame", "why": "upright clip, shown whole"}
-    crop, why = facecrop.plan_rows_crop(clip, info, (W, H))
+    crop, why = facecrop.plan_rows_crop(clip, info, (W, H)) if mode == "auto" else (None, "centre of the picture")
     print(f"    framing: fills the screen, top and bottom cut ({why})")
     if not crop:
         return layout.fill_filter(), {"mode": "full screen", "why": why}

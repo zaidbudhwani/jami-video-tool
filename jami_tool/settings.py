@@ -111,6 +111,9 @@ def load_prefs(path=None):
 def configure(overrides=None):
     """Called once per run: defaults <- remembered prefs <- this run's overrides."""
     s = {**DEFAULTS, **load_prefs(), **(overrides or {})}
+    # A vertical framing preference must not override this video's explicit horizontal upload choice.
+    if (overrides or {}).get("orientation") == "horizontal" and "framing" not in overrides:
+        s["framing"] = "auto"
     s["caption_fixes"] = {**load_prefs().get("caption_fixes", {}), **(overrides or {}).get("caption_fixes", {})}
     _current.clear()
     _current.update(clamp(s))
