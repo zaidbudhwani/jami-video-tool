@@ -69,7 +69,8 @@ r = c.get(f"/api/jobs/{JOB}/shots")
 rows = r.json().get("rows", []) if r.status_code == 200 else []
 check("/shots: one row per phrase", r.status_code == 200 and len(rows) == 3, r.text)
 check("/shots: the clip on screen for each phrase", [x["clip"] for x in rows] == [1, 2, 3], rows)
-check("/shots: match words from the saved scores", [x["match"] for x in rows] == ["good match", "not sure", "no footage for this"], rows)
+check("/shots: match words from the saved scores", [x["match"] for x in rows] == ["possible match", "not sure", "no footage for this"], rows)
+check("/shots: raw AI scores remain transparent", rows[0]["shown_score"] == 9 and rows[0]["best_score"] == 9, rows[0])
 check("/shots: her word fixes are applied to the words", rows and "Jami," in rows[0]["text"] and "Jamie" not in rows[0]["text"], rows[:1])
 check("/shots: her earlier choice is marked", [x["pinned"] for x in rows] == [False, False, True], rows)
 check("/shots: someone else's video is not found", o.get(f"/api/jobs/{JOB}/shots").status_code == 404)
@@ -77,7 +78,7 @@ check("/shots: someone else's video is not found", o.get(f"/api/jobs/{JOB}/shots
 words = [{"word": w, "start": i * 1.0, "end": i * 1.0 + 0.9} for i, w in enumerate("Hello there. This is the kitchen. Bye now.".split())]
 (d / "words_trimmed.json").write_text(json.dumps(words), encoding="utf-8")
 rows2 = c.get(f"/api/jobs/{JOB}/shots").json()["rows"]
-check("/shots without scores: rows from her words, no match word", len(rows2) == 3 and all(x["match"] is None for x in rows2), rows2)
+check("/shots without scores: rows from her words, no match word", len(rows2) == 3 and all(x["match"] is None and x["shown_score"] is None and x["best_score"] is None for x in rows2), rows2)
 (d / "match" / "scores.off").rename(d / "match" / "scores.json")
 rep2 = {**report, "mode": "own_audio"}
 (d / "report.json").write_text(json.dumps(rep2), encoding="utf-8")

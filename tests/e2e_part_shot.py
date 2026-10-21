@@ -38,7 +38,7 @@ def run(page, ctx):
         r.update(extra or {})
         return r
 
-    rows = [{"start": 0.0, "end": 4.0, "text": "This is the front of the house.", "clip": 1, "slot_start": 0, "slot_end": 5, "match": "good match", "pinned": False},
+    rows = [{"start": 0.0, "end": 4.0, "text": "This is the front of the house.", "clip": 1, "slot_start": 0, "slot_end": 5, "match": "possible match", "shown_score": 8, "best_score": 9, "pinned": False},
             {"start": 4.0, "end": 9.0, "text": "Here is the big kitchen.", "clip": 2, "slot_start": 5, "slot_end": 10, "match": "not sure", "pinned": False},
             {"start": 9.0, "end": 14.0, "text": "The living room gets the light.", "clip": 3, "slot_start": 10, "slot_end": 15, "match": "no footage for this", "pinned": True},
             {"start": 14.0, "end": 20.0, "text": "Out back is the deck.", "clip": 4, "slot_start": 15, "slot_end": 20, "match": None, "pinned": False}]
@@ -81,7 +81,8 @@ def run(page, ctx):
         return route.fulfill(status=200, headers=J, body="{}")
 
     p = page.context.new_page()
-    p.set_viewport_size({"width": 430, "height": 900})
+    p.set_viewport_size({"width": 390, "height": 844})
+    p.emulate_media(reduced_motion="reduce")
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.route("**/api/jobs/**", handle)
 
@@ -97,14 +98,23 @@ def run(page, ctx):
     texts = p.locator("#shotList .said").all_inner_texts()
     check("shot: rows show her words", texts == [f'"{r["text"]}"' for r in rows], texts)
     mws = p.locator("#shotList .mw").all_inner_texts()
-    check("shot: plain match words from the scores", "Good match" in mws[0] and "Not sure" in mws[1] and "No footage for this" in mws[2], mws)
-    check("shot: no scores -> no confidence word", not any(w in mws[3] for w in ("Good match", "Not sure", "No footage")) and "Clip 4 (Deck.mov)" in mws[3], mws[3])
+    check("shot: plain match words from the scores", "Possible match" in mws[0] and "Not sure" in mws[1] and "No footage for this" in mws[2], mws)
+    check("shot: no scores -> no confidence word", not any(w in mws[3] for w in ("Possible match", "Not sure", "No footage")) and "Clip 4 (Deck.mov)" in mws[3], mws[3])
     check("shot: her earlier choice is marked", "your choice" in mws[2] and "your choice" not in mws[1], mws)
     check("shot: rows name the clip on screen", "Clip 2 (Kitchen.mov)" in mws[1], mws[1])
     p.wait_for_function("() => document.querySelectorAll('#shotList .shot img.cthumb').length === 4", timeout=20000)
     check("shot: every row gets the clip's small picture", p.locator("#shotList .shot img.cthumb").count() == 4)
     small = p.evaluate("[...document.querySelectorAll('#shotList .shot, #shotList .change')].map(b => b.getBoundingClientRect().height).filter(h => h < 44).length")
     check("shot: rows and Change buttons are at least 44 px tall", small == 0, small)
+
+    check("phone: shot page fits 390px", p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    p.locator("#shotCard").scroll_into_view_if_needed()
+    p.screenshot(path=ctx.SHOTS / "phone-shot-list.png")
+    p.emulate_media(reduced_motion="reduce")
+    check("phone: reduced motion disables result flash", p.evaluate("(() => { const e=document.createElement('div'); e.className='flash'; document.body.append(e); const a=getComputedStyle(e).animationName; e.remove(); return a === 'none'; })()"))
+    check("phone: reduced motion removes decorative canvas", p.locator("#heroStage canvas").count() == 0)
+
+    check("shot: AI score is shown without claiming human verification", "AI score: 8/10 (best available: 9/10)" in mws[0] and "not checked by a person" in p.inner_text("#shotCard"))
 
     # the jump
     p.locator("#shotList .shot").nth(3).click()
@@ -132,7 +142,10 @@ def run(page, ctx):
     p.keyboard.press("Tab")
     ring = p.evaluate("getComputedStyle(document.activeElement).outlineStyle")
     check("shot: keyboard focus is visible", ring not in ("none", ""), ring)
+    p.screenshot(path=ctx.SHOTS / "phone-shot-picker-focus.png")
+    check("phone: picker fits 390px", p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
     row.locator(".cancel").click()
+    check("shot: Cancel returns focus to Change this shot", row.locator(".change").evaluate("e => e === document.activeElement"))
     check("shot: Cancel closes the picker", row.locator(".picker").count() == 0 and row.locator(".change").get_attribute("aria-expanded") == "false")
     row.locator(".change").click()
     pick = row.locator(".picker button")

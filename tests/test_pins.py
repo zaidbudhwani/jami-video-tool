@@ -6,7 +6,7 @@
    pins are never remembered for future videos.
 2. match.apply_pins on synthetic plans: only the pinned slot (and, when her clip played elsewhere, the slot it came
    from) changes; a too-short clip moves one cut only; impossible pins are skipped with a reason.
-3. match.match_word: "good match" / "not sure" / "no footage for this" / nothing without scores.
+3. match.match_word: "possible match" / "not sure" / "no footage for this" / nothing without scores.
 4. Effect proof, rendered on this laptop with four solid-colour clips and a tone as the voice (no Whisper, no AI, no
    key): the real pipeline makes a video, then a remake with one pin. The timelines are compared slot by slot, and the
    finished video's colour at the pinned moment is measured. Run once with matching off (no key) and once with
@@ -92,7 +92,7 @@ print("match_word")
 W = match.match_word
 check("no scores -> no word", W([], None) is None)
 check("nothing scores well anywhere -> no footage", W([2, 3], 3) == "no footage for this")
-check("shown clip scores 7+ -> good match", W([4, 8], 9) == "good match")
+check("shown clip scores 7+ -> possible match", W([4, 8], 9) == "possible match")
 check("in between -> not sure", W([5, 6], 8) == "not sure")
 
 

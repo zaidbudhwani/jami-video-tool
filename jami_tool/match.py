@@ -746,7 +746,7 @@ def apply_pins(order, slots, usable, pins):
     return order, [round(s, 3) for s in slots], applied, skipped
 
 
-GOOD_MATCH = 7       # the clip on screen scores at least this for the phrase: "good match"
+POSSIBLE_MATCH = 7   # uncalibrated AI score heuristic, not human-verified confidence
 
 
 def match_word(shown_scores, best_any):
@@ -756,6 +756,6 @@ def match_word(shown_scores, best_any):
         return None
     if best_any < NOT_SHOWN_BELOW:
         return "no footage for this"
-    if shown_scores and max(shown_scores) >= GOOD_MATCH:
-        return "good match"
+    if shown_scores and max(shown_scores) >= POSSIBLE_MATCH:
+        return "possible match"
     return "not sure"

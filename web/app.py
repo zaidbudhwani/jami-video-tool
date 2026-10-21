@@ -1177,7 +1177,7 @@ def _shot_rows(d, report):
         slot = next((t for t in tl if t["start"] <= mid < t["end"]), tl[-1])
         m = re.match(r"^0*(\d+)\.", str(slot.get("clip", "")))
         n = int(m.group(1)) if m else None
-        word = None
+        word, shown_score, best_score = None, None, None
         if sc and n and 0 < n <= len(scores):
             try:
                 best = max(float(r[j]) for clip in scores for r in clip if r is not None and len(r) > j)
@@ -1185,11 +1185,14 @@ def _shot_rows(d, report):
                 ft = ftimes[n - 1]
                 near = [f for f, at in enumerate(ft) if lo - 0.5 <= at <= hi] or \
                        [min(range(len(ft)), key=lambda f: abs(ft[f] - max(0.0, mid - slot["start"])))]
-                word = match.match_word([float(scores[n - 1][f][j]) for f in near], best)
+                shown = [float(scores[n - 1][f][j]) for f in near]
+                word = match.match_word(shown, best)
+                shown_score, best_score = max(shown), best
             except (ValueError, TypeError, IndexError, KeyError):
                 word = None
         rows.append({"start": round(t0, 2), "end": round(t1, 2), "text": fixed(str(texts[j]).strip()), "clip": n,
                      "slot_start": slot["start"], "slot_end": slot["end"], "match": word,
+                     "shown_score": shown_score, "best_score": best_score,
                      "pinned": bool(slot.get("pinned"))})
     return rows
 
