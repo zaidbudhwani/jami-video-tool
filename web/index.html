@@ -497,6 +497,13 @@
       <p class="help-line hidden clips-only" id="voiceLine" role="status"></p>
       <input id="voiceFile" type="file" accept="audio/*,.m4a,.webm,.ogg,.mp3,.wav" hidden>
 
+      <fieldset class="modecard clips-only section-gap" id="shapeBox" style="border:0;padding:0;margin:16px 0 0">
+        <legend class="label">What shape of video?</legend>
+        <label class="modeopt on" id="shapeVL"><input type="radio" name="shape" value="vertical" checked><span><b>Social video (vertical)</b><small>Upright, for Shorts, Reels and TikTok. Under 60 seconds.</small></span></label>
+        <label class="modeopt" id="shapeHL"><input type="radio" name="shape" value="horizontal"><span><b>YouTube video (horizontal, 1920x1080)</b><small>Sideways, for a normal YouTube video. Up to 15 minutes.</small></span></label>
+        <label class="check top hidden" id="tallFillL"><input type="checkbox" id="tallFill"><span>Fill the screen with my upright clips<br><span class="muted">Normally a clip filmed upright on your phone is shown whole, with plain bars at the sides. Tick this to fill the screen instead: the top and bottom of those clips are cut off.</span></span></label>
+      </fieldset>
+
       <div class="label section-gap"><label for="hints">Names or places I should know</label></div>
       <input id="hints" class="opt-field" maxlength="400" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. Ellis Park Dr, Shellsburg">
       <p class="help-line">Optional. A few street or town names help me spell them right in the captions.</p>
@@ -553,7 +560,7 @@
       <span class="muted" id="timerTxt" role="status"></span>
     </div>
     <p class="split-note hidden" id="splitNote"></p>
-    <p class="next-line hidden" id="ytJump" style="margin:0 4px 12px">Also ready: a title, a description with chapters and a captions file for your long video. <button class="linkbtn" id="ytJumpBtn" style="min-height:44px">Jump to it</button></p>
+    <p class="next-line hidden" id="ytJump" style="margin:0 4px 12px"><span id="ytJumpText">Also ready: a title, a description with chapters and a captions file for your long video.</span> <button class="linkbtn" id="ytJumpBtn" style="min-height:44px">Jump to it</button></p>
     <div class="opts hidden" id="partTabs" role="tablist" aria-label="Parts of your video" style="margin-bottom:12px"></div>
     <div id="players"></div>
     <div class="card hidden no-example" id="compareCard" role="region" aria-labelledby="cmpHead">
@@ -700,13 +707,20 @@
     </div>
 
     <div class="card hidden" id="ytCard">
-      <h2>For your long video on YouTube</h2>
+      <h2 id="ytHead">For your long video on YouTube</h2>
       <p class="muted" style="margin-top:0" id="ytSrc"></p>
       <div id="ytBody"></div>
+      <div id="ytSrtBox">
       <a class="big secondary" id="srtLink" href="#" download style="margin-top:12px">Download captions file (.srt)</a>
       <p class="muted" style="margin:8px 0 0">Upload this with your long video in YouTube Studio so it has captions. Your long video itself isn't changed.</p>
+      </div>
       <div class="label" style="margin-top:18px">What to do next</div>
-      <ol class="how" style="flex-direction:column;margin:0">
+      <ol class="how hidden" style="flex-direction:column;margin:0" id="ytStepsWide">
+        <li>Save your video (the captions are already in the picture).</li>
+        <li>Upload it to YouTube yourself, as you usually do.</li>
+        <li>Paste the title and description from this card.</li>
+      </ol>
+      <ol class="how" style="flex-direction:column;margin:0" id="ytStepsLong">
         <li>Upload your long video to YouTube yourself, as you usually do.</li>
         <li>Paste the title and description from this card.</li>
         <li>Add the captions file under Subtitles.</li>
@@ -874,7 +888,7 @@ function updateLength() {
   const cs = clips.map(f => clipSecs.get(f));
   const known = clips.length && cs.every(x => x !== undefined && x >= 0);
   let text = "", warn = false;
-  if (clips.length > 20) { text = `That's ${clips.length} clips. A video is under 60 seconds, so I may only use part of some of them.`; warn = true; }
+  if (clips.length > 20 && !wideVideo()) { text = `That's ${clips.length} clips. A video is under 60 seconds, so I may only use part of some of them.`; warn = true; }
   else if (known) {
     const c = cs.reduce((a, b) => a + b, 0);
     if (voice && voiceSecs > 0) {
@@ -882,11 +896,12 @@ function updateLength() {
       if (c < voiceSecs - 1) { text += " Your clips are shorter than your voice-over, so the last picture will be held at the end. Add another clip to cover it."; warn = true; }
       else if (c > voiceSecs * 6) { text += " You have a lot more footage than voice-over, so I'll only use part of each clip."; warn = true; }
     } else if (!voice) {
-      text = `Clips ${lenWords(c)} in total.` + (c > 60 ? " Videos are 60 seconds at most, so a long one is split into parts." : "");
+      text = `Clips ${lenWords(c)} in total.` + (wideVideo() ? (c > 900 ? " A YouTube video made here accepts up to 15 minutes of clips. Split longer recordings into shorter videos before adding them." : "")
+        : c > 60 ? " Videos are 60 seconds at most, so a long one is split into parts." : "");
     }
   }
   line.textContent = text; line.classList.toggle("hidden", !text); line.classList.toggle("warn", warn);
-  const vtxt = voice && voiceSecs > 55 ? `Videos are 60 seconds at most. Your voice-over is ${lenWords(voiceSecs)}. I trim the pauses, but it may still be too long.` : "";
+  const vtxt = voice && (wideVideo() ? voiceSecs > 900 : voiceSecs > 55) ? wideVideo() ? `A YouTube video made here is 15 minutes at most. Your voice-over is ${lenWords(voiceSecs)}. I trim the pauses, but it may still be too long.` : `Videos are 60 seconds at most. Your voice-over is ${lenWords(voiceSecs)}. I trim the pauses, but it may still be too long.` : "";
   vline.textContent = vtxt; vline.classList.toggle("hidden", !vtxt); vline.classList.toggle("warn", !!vtxt);
   refreshGate();
 }
@@ -943,8 +958,23 @@ function setMode(long) {
   $("readyLine").textContent = longMode ? "Tap Make my Shorts when your long video is in." : "Tap Make my video when your clips are in order.";
   $("listLabel").textContent = longMode ? "Your long video" : "Clips, in play order";
   render();
+  setShape();
 }
 document.querySelectorAll('input[name="mode"]').forEach(r => r.onchange = () => setMode(r.value === "long"));
+// Social video (vertical, the default) or YouTube video (horizontal). Shorts from a long video are always upright.
+function wideVideo() { return !longMode && $("shapeHL").querySelector("input").checked; }
+function setShape() {
+  const wide = $("shapeHL").querySelector("input").checked;
+  $("shapeVL").classList.toggle("on", !wide); $("shapeHL").classList.toggle("on", wide);
+  $("tallFillL").classList.toggle("hidden", !wide);
+  if (!longMode) {
+    $("subLine").textContent = wide ? "Add your clips and, if you like, a voice-over. Get back a finished horizontal YouTube video, with a title and description."
+      : "Add your phone clips and, if you like, a voice-over. Get back a finished vertical video and a caption for each place you post.";
+    $("tipLong").textContent = wide ? "Up to 15 minutes of clips. Split longer recordings before adding them." : "Over a minute? I split it into parts.";
+  }
+  updateLength();
+}
+document.querySelectorAll('input[name="shape"]').forEach(r => r.onchange = setShape);
 $("toClips").onclick = () => setMode(false);
 $("shortsN").oninput = refreshGate;
 
@@ -1238,6 +1268,7 @@ $("go").onclick = async () => {
       clips: clips.map(file), voice: voice && !longMode ? file(voice) : null, denoise: $("denoise").checked, manual_order: manualOrder, music_duck: $("musicDuck").checked,
       hints: $("hints").value.trim() || null, format: longMode ? "auto" : $("kind").value || "auto", private: longMode ? false : $("private").checked,
       highlights: longMode ? shortsCount() : null, music: TRACKS.length ? uploadMusic || "auto" : null,
+      orientation: wideVideo() ? "horizontal" : "vertical", tall_clips: wideVideo() && $("tallFill").checked ? "fill" : "bars",
     });
     if (!start.ok) return fail(start.json.detail || "I couldn't start the upload. Please try again.");
     const { job_id, slots, chunk } = start.json;
@@ -1506,7 +1537,7 @@ function finish(id, r) {
   }
 
   // --- what I did, in plain words ---
-  const chips = [`<span class="chip">Video is the right size for TikTok, Reels and Shorts</span>`];
+  const chips = [`<span class="chip">${rep.settings?.orientation === "horizontal" && !hl ? "Video is horizontal, 1920x1080, for YouTube" : "Video is the right size for TikTok, Reels and Shorts"}</span>`];
   if (hl) chips.push(`<span class="chip">Cut ${parts.length} Short${parts.length > 1 ? "s" : ""} from your ${rep.original ? mmss(rep.original) + " " : ""}video</span>`);
   if (hl && c && c.source && !/^auto/.test(c.source)) chips.push(`<span class="chip">Only the words you say went to the AI helper, never pictures</span>`);
   if (c && c.format_label && !hl) chips.push(`<span class="chip">Looks like a ${esc(c.format_label)} <button class="linkbtn chipbtn no-example" id="fmtChange">Not right?</button></span>`);
@@ -1587,7 +1618,7 @@ function showCopy(src, part) {
   if (src.cta) box.appendChild(field("Closing line", src.cta));
   const unit = R && R.hl ? "Short" : "Part";
   if (part && n > 1) box.insertAdjacentHTML("afterbegin", `<p class="part-for">Showing the words for ${unit} ${part} of ${n}.</p>`);
-  const pc = src.captions || {}, avail = PLATFORMS.filter(([k]) => pc[k]);
+  const pc = src.captions || {}, avail = PLATFORMS.filter(([k]) => pc[k]).map(([k, name]) => [k, src.orientation === "horizontal" && k === "youtube_shorts" ? "YouTube" : name]);
   $("platformCard").classList.toggle("hidden", !avail.length);
   if (!avail.length) return;
   const label = part && n > 1 ? `${unit} ${part}` : "";
@@ -1742,6 +1773,10 @@ async function drawLong(id, rep, r) {
   if (tags.length) box.appendChild(field("Tags", tags.join(", ")));
   $("ytSrc").textContent = kit.source === "ai" ? "Written in your voice from what you say in the video. Change anything you like, then paste it into YouTube."
     : "Pulled from your own words. Change anything you like, then paste it into YouTube.";
+  const wide = rep.mode !== "highlights";   // a horizontal YouTube video made here, not Shorts from a long video
+  $("ytHead").textContent = wide ? "For your video on YouTube" : "For your long video on YouTube";
+  $("ytSrtBox").classList.toggle("hidden", wide); $("ytStepsWide").classList.toggle("hidden", !wide); $("ytStepsLong").classList.toggle("hidden", wide);
+  $("ytJumpText").textContent = wide ? "Also ready: a title and a description with chapters for YouTube." : "Also ready: a title, a description with chapters and a captions file for your long video.";
   $("srtLink").href = `/api/jobs/${id}/long.srt`;
   $("srtLink").onclick = () => logEvent("download");
   card.classList.remove("hidden");
@@ -1940,7 +1975,7 @@ function changes() {
   if (pick.pos) c.caption_margin = +Math.min(MARGIN[1], Math.max(MARGIN[0], cur.caption_margin + STEP.pos * pick.pos)).toFixed(3);
   if (pick.capoff) c.captions_on = cur.captions_on === false;
   if (pick.pause) c.pause_gap = +(cur.pause_gap + STEP.pause * pick.pause).toFixed(2);
-  if (pick.frame) c.framing = pick.frame;
+  if (pick.frame) { c.framing = pick.frame; if (cur.orientation === "horizontal") c.tall_clips = pick.frame === "fit" ? "bars" : "fill"; }
   if (pick.fillers) c.remove_fillers = cur.remove_fillers === false;
   if (pick.clips) c.match_clips = cur.match_clips === false;
   if (pick.order) c.auto_order = cur.auto_order === false;
@@ -2125,7 +2160,11 @@ function resetFeedback(report) {
   $("startGroup").classList.toggle("hidden", report.mode === "own_audio" || hl || (!skippedAny && cur.skip_dead_start !== false));
   $("noiseToggle").textContent = cur.denoise ? "Keep the original sound" : "Remove background noise";
   $("capToggle").textContent = cur.captions_on === false ? "Turn captions on" : "Turn captions off";
-  $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio" && !hl);
+  $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio" && !hl && cur.orientation !== "horizontal");
+  const wide = cur.orientation === "horizontal" && !hl;
+  document.querySelector('[data-k="frame"][data-v="auto"]').textContent = wide ? (report.mode === "own_audio" ? "Fill upright clips, keep my face (cuts top and bottom)" : "Fill upright clips (cuts top and bottom)") : "Fill the screen, centered on me";
+  document.querySelector('[data-k="frame"][data-v="fill"]').textContent = wide ? "Fill upright clips, centered crop (cuts top and bottom)" : "Fill the screen, centered crop";
+  document.querySelector('[data-k="frame"][data-v="fit"]').textContent = wide ? "Show every clip whole, with plain bars" : "Show the whole frame";
   $("duckToggle").textContent = cur.music_duck ? "Keep music steady" : "Dip music while I speak";
   fbReport = report; musicReady.then(drawFbMusic);
   document.querySelector('.opt[data-k="pos"][data-v="-1"]').disabled = cur.caption_margin <= MARGIN[0] + 0.001;

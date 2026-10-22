@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (ai, assemble, captions, denoise, facecrop, ff, final_checks, highlights, local_copy, longform, match, music, own_audio,
+from . import (ai, assemble, captions, denoise, facecrop, ff, final_checks, highlights, layout, local_copy, longform, match, music, own_audio,
                quality, settings, silence, transcribe, writer)
 from .config import (FFMPEG, AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, OUT_DIR, PEAK_LIMIT_DB, TRUE_PEAK_TARGET, VOICE_LUFS,
                      WIDTH)
@@ -183,11 +183,19 @@ def wide_warnings(clips, timeline, hers, limit=3):
             w, h = facecrop.display_size(ff.probe(c))
         except Exception:
             continue
+        if layout.horizontal():   # a YouTube video: upright clips are shown whole unless she chose to fill the screen
+            if layout.shows_whole(w, h) or layout.is_landscape(w, h):
+                continue
+            shown = layout.shown_share(w, h)
+            if shown < 0.75:
+                found.append((shown, hers.get(c.name, c.name), "tall"))
+            continue
         shown = (WIDTH / HEIGHT) / (w / h)    # share of the width that still shows
         if shown < 0.75:
             found.append((shown, hers.get(c.name, c.name), w > h * 1.05))
     found.sort()
-    out = [{"clip": n, "kind": "wide", "message": f"{n} was filmed sideways, so only the middle of it shows."
+    out = [{"clip": n, "kind": "wide", "message": f"{n} was filmed upright, so its top and bottom are cut off to fill the screen."
+            if side == "tall" else f"{n} was filmed sideways, so only the middle of it shows."
             if side else f"{n} is wider than a phone screen, so only the middle of it shows."}
            for _, n, side in found[:limit]]
     if len(found) > limit:
@@ -230,11 +238,14 @@ def verify(final):
     v = next(s for s in info["streams"] if s["codec_type"] == "video")
     a = [s for s in info["streams"] if s["codec_type"] == "audio"]
     problems = []
-    if (v["width"], v["height"]) != (WIDTH, HEIGHT):
+    if (v["width"], v["height"]) != layout.size():
         problems.append(f"size is {v['width']}x{v['height']}")
     if v["codec_name"] != "h264" or not a or a[0]["codec_name"] != "aac":
         problems.append("codecs aren't H.264/AAC")
-    if info["duration"] >= 60:
+    if layout.horizontal():
+        if info["duration"] >= layout.H_MAX_SECONDS + 0.5:
+            problems.append(f"length is {info['duration']:.1f}s (YouTube videos made here are at most 15 minutes)")
+    elif info["duration"] >= 60:
         problems.append(f"length is {info['duration']:.1f}s (Shorts must be under 60s)")
     if problems:
         raise JamiError("Finished video failed its final check: " + "; ".join(problems), final)
@@ -257,6 +268,24 @@ def finished_warnings(video, ass, words, timeline, hers, peak, part=None, offset
             w["message"] = f"Part {part}: {w['message']}"
         print(f"  HEADS UP: {w['message']}")
     return found
+
+
+def youtube_post(job, words, total, no_writer=False):
+    """Horizontal (YouTube) video: the same YouTube post writer as long video mode (longform.json, long.srt). Only her
+    words go to Claude, and only when a key is set; otherwise the plain post built from her own words."""
+    print("6/6 Writing the YouTube post (title, description with chapters, tags)...")
+    try:
+        kit = longform.build_kit(words, total, key=False if no_writer else None)
+    except Exception as e:   # the video is done: never lose it over the post
+        print(f"  YouTube post failed, using the plain one: {type(e).__name__}: {str(e)[:300]}")
+        kit = longform.fallback_kit(words, total)
+    (job / "longform.json").write_text(json.dumps(kit, indent=2, ensure_ascii=False), encoding="utf-8")
+    longform.write_long_srt(words, job / "long.srt")
+    if kit.get("ai_cost_usd") and (job / "copy.json").exists():
+        copy = json.loads((job / "copy.json").read_text(encoding="utf-8"))
+        copy["ai_cost_usd"] = round(float(copy.get("ai_cost_usd") or 0) + float(kit["ai_cost_usd"]), 4)
+        (job / "copy.json").write_text(json.dumps(copy, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {"file": "longform.json", "srt": "long.srt"}
 
 
 NEEDS_ONE_LONG_VIDEO = "Long video mode needs one long video; I made a normal video instead."
@@ -326,8 +355,12 @@ def main(argv=None):
     hl_note = None
     if opts["highlights"]:
         if not voice and len(clips) == 1 and lengths[0] > highlights.MIN_LONG:
+            settings._current["orientation"] = opts["orientation"] = "vertical"   # Shorts are always upright
             return long_video(a, opts, clips, job, job_id, t0)
         hl_note = {"clip": None, "kind": "highlights", "message": NEEDS_ONE_LONG_VIDEO}
+    if layout.horizontal() and not voice and sum(lengths) > layout.max_seconds():
+        raise JamiError("A horizontal YouTube video made here can use up to 15 minutes of source clips. "
+                        "Split the recording into shorter videos and add one at a time.", clips[0])
     track = choose_track(a.folder, opts, a.no_music)
     fit = {}
 
@@ -337,7 +370,11 @@ def main(argv=None):
         print(f"2/6 Trimming pauses over {settings.get('pause_gap'):g}s...")
         voice_wav, words, length = silence.trim_silence(voice, words, job)
         print(f"  {ff.probe(voice)['duration']:.1f}s -> {length:.1f}s")
-        if length > MAX_SECONDS:
+        if layout.horizontal() and length > layout.max_seconds():
+            raise JamiError(f"Voice-over is {length / 60:.1f} minutes even after trimming pauses. A YouTube video made here "
+                            f"can be at most 15 minutes. Re-record about {(length - layout.max_seconds()) / 60 + 1:.0f} "
+                            "minutes shorter, or split it into two videos.", voice)
+        if not layout.horizontal() and length > MAX_SECONDS:
             raise JamiError(f"Voice-over is {length:.1f}s even after trimming pauses. Short-form videos must be "
                             f"under 60s. Re-record about {length - MAX_SECONDS + 1:.0f}s shorter.", voice)
         print("3/6 Normalizing and joining clips...")
@@ -405,7 +442,7 @@ def main(argv=None):
     transcript = " ".join(w["word"] for w in words)  # includes her word fixes
     (job / "transcript.txt").write_text(transcript, encoding="utf-8")
     kept, ai_note, copy_error = False, None, None
-    if not a.no_writer and a.reuse:
+    if not layout.horizontal() and not a.no_writer and a.reuse:
         # A remake (bigger captions, different pauses) shouldn't rewrite the titles and captions she may already like:
         # keep them when the words are exactly the same
         old = Path(a.reuse)
@@ -421,7 +458,10 @@ def main(argv=None):
             copy_status, kept = "ok (kept)", True
             print("6/6 Keeping the titles and captions you already have (the words didn't change)")
     if not a.no_writer and not kept:
-        if writer.has_key():
+        if layout.horizontal():
+            local_copy.write_local_copy(transcript, job, unsure=[u["word"] for u in unsure])
+            copy_status = "ok (auto)"
+        if not layout.horizontal() and writer.has_key():
             print("6/6 Writing titles, hook, description (AI)...")
             try:
                 writer.write_copy(transcript, job)
@@ -431,13 +471,13 @@ def main(argv=None):
                 copy_error = ai.explain(e, "copy")
                 ai_note = ("The AI title writer wasn't available this time, so these titles and captions are simpler ones "
                            "built from your own words. They're fine to use, or tap Remake video to try the AI again.")
-        if copy_status != "ok":
+        if copy_status != "ok" and not layout.horizontal():
             if not writer.has_key():
                 print("6/6 Writing titles, hook, description (auto, from her own words)...")
             local_copy.write_local_copy(transcript, job, unsure=[u["word"] for u in unsure])
             copy_status = "ok (auto)"
 
-    if len(parts) > 1 and (job / "copy.json").exists() and not kept:
+    if not layout.horizontal() and len(parts) > 1 and (job / "copy.json").exists() and not kept:
         print(f"   Writing a title and captions for each of the {len(parts)} parts...")
         local_copy.add_part_copy(job, outputs, use_ai=writer.has_key() and not ai_note and not a.no_writer, unsure=unsure)
     if (job / "copy.json").exists():
@@ -453,6 +493,23 @@ def main(argv=None):
     if voice:
         extra["not_shown"] = not_shown_report(job, words, length)
         extra["short_footage"] = short_footage_report(job, words, length)
+    if layout.horizontal():   # a YouTube video: also the long-video post (title ideas, description with chapters, tags)
+        old = Path(a.reuse) if a.reuse else None
+        same = old and (old / "transcript.txt").exists() and (old / "transcript.txt").read_text(encoding="utf-8").strip() == transcript.strip()
+        longform.write_long_srt(words, job / "long.srt")
+        same_timing = old and (old / "long.srt").exists() and (old / "long.srt").read_bytes() == (job / "long.srt").read_bytes()
+        if same and same_timing and (old / "longform.json").exists():
+            shutil.copy(old / "longform.json", job / "longform.json")
+            extra["longform"] = {"file": "longform.json", "srt": "long.srt"}
+        else:
+            extra["longform"] = youtube_post(job, words, final_len, a.no_writer)
+        if (job / "copy.json").exists():
+            cp = json.loads((job / "copy.json").read_text(encoding="utf-8"))
+            kit = json.loads((job / "longform.json").read_text(encoding="utf-8"))
+            cp.update(titles=kit["titles"], description=kit["description"], hook="", cta="",
+                      captions={"youtube_shorts": kit["description"]}, orientation="horizontal")
+            cp.pop("parts", None)
+            (job / "copy.json").write_text(json.dumps(cp, indent=2, ensure_ascii=False), encoding="utf-8")
     skipped = [hers.get(n, n) for n in fit.pop("unused", [])]
     report = {"job_id": job_id, "mode": "voice" if voice else "own_audio", "parts": outputs,
               "final": str(job / outputs[0]["file"]), "length": round(final_len, 2),

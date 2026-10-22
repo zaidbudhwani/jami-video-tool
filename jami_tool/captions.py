@@ -2,14 +2,14 @@
 import re
 from pathlib import Path
 
-from . import settings
-from .config import CAPTION_MAX_WORDS, CAPTION_MIN_SECONDS, CAPTION_MIN_WORDS, HEIGHT, WIDTH
+from . import layout, settings
+from .config import CAPTION_MAX_WORDS, CAPTION_MIN_SECONDS, CAPTION_MIN_WORDS
 
 
 # Plain bold white, black outline, no animation. Bottom-centre anchored; size and
 # height come from her feedback (settings), clamped out of the bottom 20%.
 def style():
-    size, margin = settings.get("caption_size"), int(HEIGHT * settings.get("caption_margin"))
+    size, margin, _ = layout.caption_geometry()   # vertical: caption_size, caption_margin x 1920 (unchanged)
     outline = max(4, round(size / 13))
     return (f"Style: Default,Arial,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
             f"-1,0,0,0,100,100,0,0,1,{outline},0,2,150,150,{margin},1")
@@ -85,7 +85,8 @@ def rows(text):
 
 def write_ass(words, job_dir, name="captions.ass"):
     lines = group_lines(words) if settings.get("captions_on") and words else []
-    base, size = int(HEIGHT * settings.get("caption_margin")), settings.get("caption_size")
+    size, base, floor = layout.caption_geometry()
+    width, height = layout.size()
 
     def margin_for(stacked):
         """A caption of 3 or more rows grows upward over the picture: sink it one row per extra row so its top edge sits
@@ -93,14 +94,14 @@ def write_ass(words, job_dir, name="captions.ass"):
         extra = stacked.count(r"\N") - 1
         if extra < 1:
             return 0   # 0 = the style's own margin
-        return max(int(HEIGHT * 0.2), base - round(size * 1.15) * extra)
+        return max(floor, base - round(size * 1.15) * extra)
 
     out = []
     for l in lines:
         stacked = rows(l["text"].replace("{", "(").replace("}", ")"))
         out.append(f"Dialogue: 0,{_ts(l['start'])},{_ts(l['end'])},Default,,0,0,{margin_for(stacked)},," + stacked)
     body = "\n".join(out)
-    ass = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 0\n\n"
+    ass = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\nWrapStyle: 0\n\n"
            "[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,"
            "Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,"
            f"MarginL,MarginR,MarginV,Encoding\n{style()}\n\n"

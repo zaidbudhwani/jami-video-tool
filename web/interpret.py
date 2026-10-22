@@ -95,6 +95,10 @@ def clean_values(changes):
         want = S.DEFAULTS[k]
         if k == "format":
             ok = isinstance(v, str) and v in S.FORMAT_KEYS
+        elif k == "orientation":
+            ok = isinstance(v, str) and v in S.ORIENTATIONS
+        elif k == "tall_clips":
+            ok = isinstance(v, str) and v in S.TALL_CLIPS
         elif k == "framing":
             ok = v in ("auto", "fill", "fit")
         elif isinstance(want, bool):

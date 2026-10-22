@@ -93,7 +93,7 @@ def _clean(text):
     return " ".join(text.split())
 
 
-def alt_text(copy):
+def alt_text(copy, orientation="vertical"):
     """One or two plain sentences describing the video for people who cannot see it."""
     copy = copy or {}
     desc = copy.get("description") or ""
@@ -105,8 +105,8 @@ def alt_text(copy):
     if len(first) > 220:
         cut = first[:219]
         first = (cut[:cut.rfind(" ")] if " " in cut else cut).rstrip(" ,;:") + "..."
-    label = (copy.get("format_label") or "Short").lower()
-    tail = f"A vertical {label} video from Jami Gordon of Pinnacle Realty, with captions on the screen."
+    label = (copy.get("format_label") or ("YouTube" if orientation == "horizontal" else "Short")).lower()
+    tail = f"A {orientation} {label} video from Jami Gordon of Pinnacle Realty, with captions on the screen."
     return (first + " " + tail).strip() if first else tail
 
 
@@ -131,6 +131,7 @@ def post_text(copy, files):
         caps = c.get("captions") or {}
         for key, name in PLATFORMS.items():
             if caps.get(key):
+                name = "YouTube" if c.get("orientation") == "horizontal" and key == "youtube_shorts" else name
                 out += [name.upper(), "-" * len(name), caps[key], ""]
     lines = copy.get("checklist") or []
     if lines:
@@ -164,7 +165,7 @@ def build(job_dir, dest_path):
                 extras.append((cover_name, work / cover_name))
             except JamiError:
                 pass   # a missing cover must not stop the pack
-        (work / "alt-text.txt").write_text(alt_text(copy) + "\n", encoding="utf-8")
+        (work / "alt-text.txt").write_text(alt_text(copy, (_load(job_dir / "report.json").get("settings") or {}).get("orientation", "vertical")) + "\n", encoding="utf-8")
         (work / "post-text.txt").write_text(post_text(copy, files), encoding="utf-8")
         extras += [("alt-text.txt", work / "alt-text.txt"), ("post-text.txt", work / "post-text.txt")]
 

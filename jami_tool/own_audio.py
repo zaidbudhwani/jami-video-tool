@@ -8,7 +8,7 @@ import math
 import re
 from pathlib import Path
 
-from . import facecrop, ff, settings, silence, transcribe
+from . import facecrop, ff, layout, settings, silence, transcribe
 from .assemble import ENCODE, FRAME, check_clip
 from .config import AUDIO_RATE, FPS, HEIGHT, MAX_SECONDS, SCALER, TONEMAP, WIDTH
 from .errors import JamiError, NoSpeechError
@@ -29,6 +29,31 @@ def is_vertical(info):
     return h / w >= 1.5
 
 
+def horizontal_frame(clip, info, mode):
+    """Horizontal (16:9) video, talking to camera. Landscape clips fill the frame (a clip wider than 16:9 is cut around
+    her face, as in a vertical video). Upright and square clips are shown whole with plain side bars, or, when she chose
+    "fill the screen", one fixed crop of the top and bottom that keeps her face in. Never stretched, never moving."""
+    W, H = layout.size()
+    w, h = facecrop.display_size(info)
+    if mode == "fit":
+        return layout.fit_filter(), {"mode": "whole frame", "why": "shown whole as requested"}
+    if layout.is_landscape(w, h):
+        if mode == "auto":
+            crop, why = facecrop.plan_crop(clip, info, (W, H))
+            if crop:
+                print(f"    framing: face-centred crop ({why})")
+                return f"{crop},setsar=1,fps={FPS},format=yuv420p", {"mode": "face-centred", "why": why}
+        return layout.fill_filter(), {"mode": "full screen", "why": ""}
+    if layout.shows_whole(w, h):
+        print("    framing: whole frame with bars at the sides (upright clip)")
+        return layout.fit_filter(), {"mode": "whole frame", "why": "upright clip, shown whole"}
+    crop, why = facecrop.plan_rows_crop(clip, info, (W, H)) if mode == "auto" else (None, "centre of the picture")
+    print(f"    framing: fills the screen, top and bottom cut ({why})")
+    if not crop:
+        return layout.fill_filter(), {"mode": "full screen", "why": why}
+    return f"{crop},setsar=1,fps={FPS},format=yuv420p", {"mode": "full screen, top and bottom cut", "why": why}
+
+
 def normalize_av(clip, out, hdr):
     """Like voice-over mode, but keep the clip's audio (or add silence).
 
@@ -38,7 +63,9 @@ def normalize_av(clip, out, hdr):
     info = ff.probe(clip)
     mode = settings.get("framing")
     framing = {"mode": "full screen", "why": ""}
-    if is_vertical(info) or mode == "fill":
+    if layout.horizontal():
+        frame, framing = horizontal_frame(clip, info, mode)
+    elif is_vertical(info) or mode == "fill":
         frame = FRAME
     elif mode == "fit":
         frame = FIT
@@ -89,7 +116,8 @@ def cut_pauses(job, segs):
 
 
 def split_points(words, total):
-    """Split into the fewest parts under MAX_SECONDS, cutting between sentences."""
+    """Split into the fewest parts under MAX_SECONDS (15 minutes for a horizontal video), cutting between sentences."""
+    MAX_SECONDS = layout.max_seconds()   # noqa: N806
     if total <= MAX_SECONDS:
         return [(0.0, total)]
     n = math.ceil(total / MAX_SECONDS)

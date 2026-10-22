@@ -39,10 +39,12 @@ DEFAULTS = {
     "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
     "music_on": True,
     "music_db": -22.0,
-    "pins": [],                 # per-video "Change this shot": [{"start": s, "end": e, "clip": n}] shows her clip n
+    "pins": [],                # per-video "Change this shot": [{"start": s, "end": e, "clip": n}] shows her clip n
                                  # (1 = her first clip) at that moment of the finished video. Never remembered.
     "music_track": "",           # "" = the tool picks (rotating per video); else the file name of an installed track (assets/music)
     "music_duck": False,         # opt-in: the music dips a few dB more while she speaks (not yet judged by ear: keep off)
+    "orientation": "vertical",   # per-video: vertical (1080x1920 Short, under 60 s) | horizontal (1920x1080 YouTube video, up to 15 min)
+    "tall_clips": "bars",        # per-video, horizontal only: bars (upright clips shown whole, plain bars at the sides) | fill (cuts top and bottom)
 }
 
 MAX_PINS = 30
@@ -50,6 +52,8 @@ MAX_PINS = 30
 ENGINES = ("claude", "qwen", "qwen_video")
 EXPERIMENTAL = ("qwen", "qwen_video")   # other outside providers: NOT approved for her content (only Claude is)
 LOCAL_ENGINES = ("clip",)      # on-laptop matcher (jami_tool/localmatch.py): accepted, never the default
+ORIENTATIONS = ("vertical", "horizontal")
+TALL_CLIPS = ("bars", "fill")
 FORMAT_KEYS = ("auto", "house_tour", "recipe", "tips", "market_update", "qa")
 
 # Guard rails so a button can't break the brief's rules
@@ -130,6 +134,10 @@ def clamp(s):
     s["music_track"] = track if isinstance(track, str) and re.fullmatch(r"[\w][\w .()'&,-]{0,118}\.\w{2,4}", track) else ""
     if s["format"] not in FORMAT_KEYS:
         s["format"] = "auto"
+    if s.get("orientation") not in ORIENTATIONS:
+        s["orientation"] = "vertical"
+    if s.get("tall_clips") not in TALL_CLIPS:
+        s["tall_clips"] = "bars"
     if s["framing"] not in ("auto", "fill", "fit"):
         s["framing"] = "auto"
     return s
@@ -145,6 +153,9 @@ def load_prefs(path=None):
 def configure(overrides=None):
     """Called once per run: defaults <- remembered prefs <- this run's overrides."""
     s = {**DEFAULTS, **load_prefs(), **(overrides or {})}
+    # A vertical framing preference must not override this video's explicit horizontal upload choice.
+    if (overrides or {}).get("orientation") == "horizontal" and "framing" not in overrides:
+        s["framing"] = "auto"
     s["caption_fixes"] = {**load_prefs().get("caption_fixes", {}), **(overrides or {}).get("caption_fixes", {})}
     _current.clear()
     _current.update(clamp(s))

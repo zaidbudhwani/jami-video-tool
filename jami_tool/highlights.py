@@ -717,7 +717,7 @@ def run(folder, clip, job_id, n, settings_overrides=None, reuse=None, no_music=F
 
     hdir = job / "highlights"
     hdir.mkdir(exist_ok=True)
-    child_opts = {**opts, "highlights": 0}
+    child_opts = {**opts, "highlights": 0, "orientation": "vertical", "tall_clips": "bars"}
     results = []                                         # one per Short that worked
     print("3/6 Cutting your Shorts out of the video...")
     for i, m in enumerate(moments, 1):
