@@ -673,3 +673,89 @@ def not_shown(scores, phrase_times, texts, limit=3):
         found.append((best[j], -(t1 - t0), {"at": round(t0, 1), "said": text.rstrip(",;: "), "idea": idea_for(text)}))
     found.sort(key=lambda f: (f[0], f[1]))
     return sorted((f[2] for f in found[:limit]), key=lambda d: d["at"])
+
+
+# ---------- "Change this shot": her own choice of clip for a moment ----------
+
+def apply_pins(order, slots, usable, pins):
+    """Put the clip she chose on screen at each pinned moment, changing as little else as possible.
+
+    order: the clips as played (indices into usable, 0 = her first clip); slots: seconds each one plays;
+    usable: seconds each clip can give. A pin {"start", "end", "clip"} (clip 1 = her first clip) is about the
+    clip on screen at the middle of start..end. That slot gets her clip. If her clip already plays elsewhere,
+    the two swap places (no clip is ever shown twice). Slot times stay the same unless a clip is too short
+    for its new slot: then the cut next to it moves just enough, into a neighbour that has footage to spare.
+    A pin that can't be done is skipped with a plain reason; it never stops the video.
+    Returns (order, slots, applied, skipped): applied = [{"pos", "clip", "start", "end"}], skipped = [{"pin", "why"}].
+    """
+    order, slots = list(order), [float(s) for s in slots]
+    locked, applied, skipped = set(), [], []
+
+    def starts():
+        return [sum(slots[:i]) for i in range(len(slots))]
+
+    def make_fit(p):
+        """Shrink slot p to its clip's length, giving the extra to the nearest slots that have footage to spare."""
+        extra = slots[p] - usable[order[p]]
+        if extra <= 1e-6:
+            return True
+        slots[p] = float(usable[order[p]])
+        for j in sorted((j for j in range(len(slots)) if j != p), key=lambda j: (j in locked, abs(j - p), j < p)):
+            take = min(extra, usable[order[j]] - slots[j])
+            if take > 1e-6:
+                slots[j] += take
+                extra -= take
+            if extra <= 1e-6:
+                return True
+        return False
+
+    for pin in sorted(pins or [], key=lambda q: q["start"]):
+        c = int(pin["clip"]) - 1
+        if not 0 <= c < len(usable):
+            skipped.append({"pin": pin, "why": f"Clip {pin['clip']} isn't in this video"})
+            continue
+        mid, st = (pin["start"] + pin["end"]) / 2, starts()
+        p = next((i for i in range(len(slots)) if st[i] <= mid < st[i] + slots[i]), None)
+        if p is None:
+            skipped.append({"pin": pin, "why": "that moment is past the end of the video"})
+            continue
+        if order[p] == c:
+            locked.add(p)
+            applied.append({"pos": p, "clip": c + 1})
+            continue
+        q = order.index(c) if c in order else None
+        if q is not None and q in locked:
+            skipped.append({"pin": pin, "why": f"Clip {c + 1} is already your choice for another moment"})
+            continue
+        before = (list(order), list(slots))
+        if q is None:
+            order[p] = c
+        else:
+            order[p], order[q] = order[q], order[p]
+        ok = make_fit(p) and (q is None or make_fit(q))
+        changed = [i for i in range(len(slots)) if order[i] != before[0][i] or abs(slots[i] - before[1][i]) > 1e-6]
+        if not ok or any(slots[i] > usable[order[i]] + 1e-6 or slots[i] < MIN_SLOT - 1e-6 for i in changed):
+            order, slots = before
+            skipped.append({"pin": pin, "why": f"Clip {c + 1} is too short for that part"})
+            continue
+        locked.add(p)
+        applied.append({"pos": p, "clip": c + 1})
+    st = starts()
+    for a in applied:
+        a.update(start=round(st[a["pos"]], 2), end=round(st[a["pos"]] + slots[a["pos"]], 2))
+    return order, [round(s, 3) for s in slots], applied, skipped
+
+
+POSSIBLE_MATCH = 7   # uncalibrated AI score heuristic, not human-verified confidence
+
+
+def match_word(shown_scores, best_any):
+    """The plain word for one row of the review list. shown_scores: the scores (0-10) of the frames of the clip on
+    screen for this phrase; best_any: the best score any clip got for it. None when there are no scores."""
+    if best_any is None:
+        return None
+    if best_any < NOT_SHOWN_BELOW:
+        return "no footage for this"
+    if shown_scores and max(shown_scores) >= POSSIBLE_MATCH:
+        return "possible match"
+    return "not sure"

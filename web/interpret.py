@@ -103,6 +103,9 @@ def clean_values(changes):
             ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
         elif isinstance(want, dict):
             ok = isinstance(v, dict)
+        elif k == "pins":   # "Change this shot": tidy list of {start, end, clip}; junk entries are dropped
+            v = S.clean_pins(v)
+            ok = bool(v)
         else:
             ok = isinstance(v, str)
         if ok:
@@ -499,6 +502,7 @@ LABELS = {
     "start_at_hook": lambda v: "starting at your first real line" if v else "keeping your greeting",
     "format": lambda v: f"kind of video: {FORMAT_NAMES.get(v, v)}",
     "hints": lambda v: f"names to listen for: {v}" if v else "no names to listen for",
+    "pins": lambda v: "; ".join(f"Clip {p['clip']} at {int(p['start'] // 60)}:{int(p['start'] % 60):02d}" for p in v),
 }
 
 

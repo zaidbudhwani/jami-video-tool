@@ -759,3 +759,6 @@ two raters' agreement. The earlier one-tour model-made key converts with `--impo
 
 **What it does NOT show.** Whether the video looks or sounds good, whether Jami likes the cut, the hook or the captions, or
 how it does on houses unlike the ones filmed. It measures picture-against-words on a 0.05 s grid, nothing else.
+
+### Match labels and saved scores
+The shot review uses an uncalibrated threshold of 7/10 for "possible match". It is not a probability or human-verified confidence. `/shots` includes `shown_score` (maximum sampled score near this phrase in the shown clip) and `best_score` (best saved score for that phrase anywhere); both are null without scores. Raw scores are kept in API/test evidence; the UI uses conservative words without numeric scores. Original saved scores are never rewritten. Independent human answer keys are still needed to calibrate labels.
