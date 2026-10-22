@@ -94,7 +94,7 @@
   .voice.missing { background: var(--accent-soft); color: var(--ink); display: block; }
   .voice.missing p { margin: 0 0 10px; }
   .vbtns { display: flex; flex-wrap: wrap; gap: 8px; }
-  .vbtns button, .lite { min-height: 44px; padding: 0 14px; }
+  .vbtns button, .lite, #addFix { min-height: 44px; padding: 0 14px; }
   .vbtns #recGo { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
   .rec { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .rec .dot { width: 14px; height: 14px; border-radius: 50%; background: #c0392b; flex: none; }
@@ -169,6 +169,7 @@
   video { display: block; width: 100%; max-height: 72vh; background: #000; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 4px; }
   .chip { font-size: 14px; border-radius: 18px; padding: 4px 12px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  @media (prefers-color-scheme: light) { .chip { color: #266da3; } }   /* the accent on its soft tint is 4.2:1; this is 4.8:1 */
   .chip.warn { background: var(--warn-soft); color: var(--warn); }
   .notehead { font-size: 13px; font-weight: 600; color: var(--muted); margin: 12px 0 6px; }
   .notehead:first-child { margin-top: 0; }

@@ -38,7 +38,7 @@
   .btn.small { padding: 7px 12px; font-size: 14px; }
   .btn:disabled { opacity: .6; }
   input, select { font: inherit; color: var(--ink); background: transparent; border: 1.5px solid var(--line); border-radius: 10px; padding: 11px 12px; width: 100%; }
-  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  input:focus, select:focus { border-color: var(--accent); }   /* the ring comes from :focus-visible below */
   select option { color: #1f1f1f; }
   label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
   label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; margin-top: 12px; }
@@ -93,7 +93,8 @@
   .nav .seg a { border-radius: 999px; padding: 0 16px; white-space: nowrap; }
   .nav .seg a:hover { background: transparent; color: var(--accent); }
   .nav .seg a.cur { background: var(--card); color: var(--accent); box-shadow: 0 1px 4px rgba(20, 45, 75, .14); }
-  .nav .navbtn { border-radius: 999px; }
+  .nav .navbtn { border-radius: 999px; max-width: 100%; min-width: 44px; }
+  .nav #acct { min-width: 0; }
   .menu { top: 62px; border-radius: 16px; }
   @media (max-width: 420px) { .nav .seg a { padding: 0 11px; font-size: 14px; } .navuser { max-width: 64px; } }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
