@@ -707,7 +707,6 @@ Limits that stay attached: one tour; the key is a model's labelling, not a perso
 (splitting phrases inside the same tour shows nothing about a new house); "supported" is the key's judgement of what the
 filmed clips can show.
 
-
 ### Finished-check limits (Phase 1 follow-up)
 
 `final_check` warnings remain advisory and render with the other result-page warnings. A check that cannot run can
@@ -720,3 +719,43 @@ Repeated-footage comparison samples at most 2400 frames: each float32 square arr
 several arrays and temporaries coexist. This caps the quadratic comparison allocation, not total process memory:
 frame decoding and caption masks still grow with duration. Longer inputs use coarser sampling and can miss brief
 repeats. Runtime and false-alarm rate on the full saved-job archive remain unmeasured.
+
+### How to run an evaluation (many houses, person-made keys)
+
+**What to film.** 3 to 5 tours of *different* houses (not two takes of one house), each a normal voice-over video made with
+the tool. Different layouts, sizes and lighting matter more than more clips of one house. Keep each finished job folder.
+
+**Who marks.** Two people, each marking alone (not Jami unless she wants to; never in front of each other). For each job:
+
+    venv\Scripts\python tests\answer_key_tool.py out\<job> --rater A [--house "12 Elm St"] [--clips <her clips folder>]
+
+then open the address it prints (http://127.0.0.1:8321/). For every phrase she says, each clip is marked **Shows it**,
+**Wrong room** (showing it would contradict her words) or **Neither**. It saves `answer_key.A.json` next to the job as you go,
+works offline, needs no key and listens on this computer only. The second person runs the same with `--rater B`.
+Give the same `--house` to two jobs of one house so they count as one house.
+
+**Score.**
+
+    venv\Scripts\python tests\evaluate_matching.py out\house-1 out\house-2 out\house-3 --csv evaluation.csv [--holdout "house-3"]
+
+It reads only saved files and calls nothing. For each job, rater and timeline ("finished" = the saved video, which is Claude's
+plan when the job ran with a key; "her_order" = her clips in filmed order, the no-Claude plan; plus any `timeline.<name>.json`
+or `alternatives\<name>.json` saved next to the job) it prints the four figures, then the pooled figures over houses with a
+95% bootstrap interval over houses (fixed seed `--seed 0`, `--boot 2000` draws), the difference from her own order, and the
+two raters' agreement. The earlier one-tour model-made key converts with `--import-legacy <key> --job out\engine-A-claude
+--clips samples\tour --out-dir <folder>` and then reproduces the table above (passed as `--keys <folder>`).
+
+**What each number means.**
+- *Footage coverage*: the share of narration that some filmed clip could show. Low means film more, not match better.
+- *Accuracy when supported*: when a fitting clip exists, how much of that time it is on screen. The matcher's own job.
+- *Accuracy across all narration*: how much of everything she says is shown properly (coverage x the line above).
+- *Contradictions*: time a clip of the wrong room is on screen while she talks about another. The worst error; keep it near 0.
+- *Interval*: the range the pooled figure would plausibly move to with other houses like these. With 3 houses it is wide;
+  if Claude-minus-her-order includes zero, these houses do not show Claude is better.
+- *Agreement* (percent and Cohen's kappa over every clip x phrase): below 0.4 the key is too unsure to trust the figures;
+  write down how the raters read "shows it" and mark again. Figures are printed for each rater separately.
+- *Held-out houses*: if you change the matcher while looking at some houses, quote the figures for the houses you did NOT
+  look at (`--holdout`, or a fixed one-in-three pick when there are 3 or more houses).
+
+**What it does NOT show.** Whether the video looks or sounds good, whether Jami likes the cut, the hook or the captions, or
+how it does on houses unlike the ones filmed. It measures picture-against-words on a 0.05 s grid, nothing else.
