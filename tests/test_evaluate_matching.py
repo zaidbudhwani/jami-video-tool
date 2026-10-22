@@ -1,4 +1,4 @@
-"""The evaluation runner (tests/evaluate_matching.py) and the answer-key page (tests/answer_key_tool.py).
+r"""The evaluation runner (tests/evaluate_matching.py) and the answer-key page (tests/answer_key_tool.py).
 Run: venv\Scripts\python tests\test_evaluate_matching.py
 Synthetic jobs and keys whose numbers are worked out by hand below; no footage, no AI, nothing leaves this computer."""
 import json
