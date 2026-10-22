@@ -420,7 +420,7 @@ def fake_main_factory(fail=(), many_parts=()):
             "format_label": "Tips", "disclosure": "", "checklist": ["x"], "ai_cost_usd": 0.02, "review_notes": [f"note {i}"]}), encoding="utf-8")
         (job / "report.json").write_text(json.dumps({
             "job_id": cid, "mode": "own_audio", "parts": [{"file": "final.mp4", "length": 20.5 + i, "size_mb": 1.5, "text": f"words of short {i}"}],
-            "music": None, "denoised": False, "copy": "ok", "warnings": [{"clip": "Clip 1 (Short %d)" % i, "kind": "shake", "message": "Clip 1 (Short %d) is shaky." % i}],
+            "music": None, "denoised": False, "copy": "ok", "warnings": [{"clip": "Clip 1 (Short %d)" % i, "kind": "shake", "message": "Clip 1 (Short %d) is shaky." % i}, {"clip": None, "kind": "final_check", "check": "black", "at": 2.5, "message": "The picture goes black at 0:02. Next step: review it."}],
             "uncertain_words": [{"word": "brazer", "at": 1.0, "p": 0.3, "part": 1}], "framing": [{"clip": "hl%d.mp4" % i, "mode": "face-centred", "why": "w"}],
             "retakes": []}), encoding="utf-8")
         return 0
@@ -469,6 +469,10 @@ def t_run():
               and all(p["file"] == f"final_part{p['part']}.mp4" and p["of"] == k for p in copy["parts"]))
         check("copy: parts carry titles, hook, description, cta and the platform captions", all(set(p) >= {"titles", "hook", "description", "cta", "captions"} for p in copy["parts"]))
         check("copy: cost is summed", abs(copy["ai_cost_usd"] - 0.02 * k) < 1e-6, str(copy["ai_cost_usd"]))
+        final = [w for w in rep["warnings"] if w["kind"] == "final_check"]
+        check("run: each child's finished check survives gathering the Shorts", len(final) == k
+              and all(w["check"] == "black" and w["at"] == 2.5 for w in final)
+              and [w["part"] for w in final] == list(range(1, k + 1)), final)
         check("run: warnings are worded for the Short", all(w["message"].startswith("Short ") for w in rep["warnings"]), str(rep["warnings"]))
         check("run: a Short's start and end are in the long video's seconds", all(0 <= p["start_at"] < p["end_at"] <= total for p in rep["parts"]))
         check("run: uncertain words carry the Short number", all(u["part"] in range(1, k + 1) for u in rep["uncertain_words"]))
@@ -484,6 +488,9 @@ def t_run():
             check("run: failure adds a plain warning naming the moment",
                   any("couldn't be made into a Short" in w["message"] and "fake" not in w["message"] for w in rep["warnings"]), str(rep["warnings"]))
             check("run: the surviving Short is renumbered", len(rep["parts"]) == 1 and rep["parts"][0]["file"] == "final_part1.mp4")
+        final = [w for w in rep["warnings"] if w["kind"] == "final_check"]
+        check("run: surviving Short's finished warning is renumbered", final and final[0]["part"] == 1
+              and final[0]["message"].startswith("Short 1:"), final)
         # all fail
         pipeline.main = fake_main_factory(fail=(1, 2, 3))[1]
         try:
