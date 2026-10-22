@@ -39,7 +39,7 @@ def run(page, ctx):
                            "It is a family-friendly yard.")
     btn.click()
     ctx.expect(msg).to_contain_text("shots to film")
-    items = page.locator("#shotList li")
+    items = page.locator("#planList li")
     texts = [items.nth(i).inner_text() for i in range(items.count())]
     check("shot list: one shot per thing she names, in her order", [t.split("\n")[0] for t in texts] ==
           ["“large deck”", "“big open kitchen”", "“granite island”", "“yard”"], texts)
@@ -53,7 +53,7 @@ def run(page, ctx):
     page.fill("#shotText", "Hi everybody, thanks for watching.")
     btn.click()
     ctx.expect(msg).to_contain_text("I didn't find things to film")
-    check("shot list: nothing to film -> the list is cleared", page.locator("#shotList li").count() == 0)
+    check("shot list: nothing to film -> the list is cleared", page.locator("#planList li").count() == 0)
     check("shot list: no page errors", not errors, errors)
     page.set_viewport_size({"width": 390, "height": 844})
     page.fill("#shotText", "The large deck and the kitchen.")
@@ -68,7 +68,7 @@ def run(page, ctx):
     page.route("**/api/shotlist", lambda r: r.fulfill(status=503, json={"detail": "unavailable"}))
     btn.click()
     ctx.expect(msg).to_contain_text("Try again")
-    check("failed request clears stale shots and re-enables the button", page.locator("#shotList li").count() == 0
+    check("failed request clears stale shots and re-enables the button", page.locator("#planList li").count() == 0
           and btn.is_enabled())
     page.unroute("**/api/shotlist")
 

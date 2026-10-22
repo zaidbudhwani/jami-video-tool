@@ -472,7 +472,7 @@
             </div>
             <button id="shotBtn" class="lite">List the shots I need</button>
             <p class="help-line hidden" id="shotMsg" role="status"></p>
-            <ol id="shotList" class="shot-list"></ol>
+            <ol id="planList" class="shot-list"></ol>
             <ul id="shotTips" class="shot-tips hidden"></ul>
           </div>
         </details>
@@ -2554,8 +2554,8 @@ fetch("/api/shotlist/sources").then(r => r.ok ? r.json() : null).then(j => {
 }).catch(() => {});
 $("shotReuse").onchange = () => { if ($("shotReuse").value) $("shotText").value = ""; };
 $("shotText").oninput = () => { if ($("shotText").value.trim()) $("shotReuse").value = ""; };
-function drawShots(j) {
-  const ol = $("shotList"), tips = $("shotTips");
+function drawFilmList(j) {
+  const ol = $("planList"), tips = $("shotTips");
   ol.innerHTML = ""; tips.innerHTML = "";
   (j.shots || []).forEach(s => {
     const li = document.createElement("li");
@@ -2572,14 +2572,14 @@ $("shotBtn").onclick = async () => {
   const text = $("shotText").value.trim(), job = $("shotReuse").value;
   m.classList.remove("hidden", "warn");
   if (!text && !job) { m.textContent = "Type or paste what you plan to say first."; m.classList.add("warn"); $("shotText").focus(); return; }
-  drawShots({});
+  drawFilmList({});
   b.disabled = true; m.textContent = "Reading your words…";
   try {
     const r = await fetch("/api/shotlist", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(job ? { job_id: job } : { text }) });
     if (!r.ok) throw new Error("no");
     const j = await r.json();
-    drawShots(j);
+    drawFilmList(j);
     const n = (j.shots || []).length;
     m.textContent = n ? `${n} shot${n === 1 ? "" : "s"} to film, in the order you say them. Use them or ignore them.`
       : "I didn't find things to film in those words. Name what you will show, like “the deck” or “the kitchen”.";
