@@ -58,3 +58,7 @@ venv\Scripts\python tests\e2e_site.py     # the whole website in a real browser 
 Her style is **raw**: no transitions, zooms or effects. Nothing posts by itself. Her footage and words go to no outside AI
 service without her approval. Everything she sees is plain English. Property copy describes the place, never who it suits.
 Never commit `.env`, `users.json`, `secret.key`, `yt/`, videos or `out/`.
+
+## Team
+
+Joshua Mitchell and Braylon Lepa.
