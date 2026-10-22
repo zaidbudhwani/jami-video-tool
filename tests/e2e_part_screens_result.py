@@ -410,8 +410,8 @@ def run(page, ctx):
           and p.evaluate("document.getElementById('splitNote').getBoundingClientRect().top < document.querySelector('#part1').getBoundingClientRect().top"))
     check("sr: part tabs sit above the players", p.locator("#partTabs .tab").count() == 3
           and p.evaluate("document.getElementById('partTabs').getBoundingClientRect().top < document.querySelector('#part1').getBoundingClientRect().top"))
-    check("sr: each part has its own Save button with its size", [b.inner_text() for b in p.locator("#players .big").all()] == ["Save part 1 (41 MB)", "Save part 2 (42 MB)", "Save part 3 (43 MB)"],
-          [b.inner_text() for b in p.locator("#players .big").all()])
+    check("sr: each part has its own Save button with its size", [b.inner_text() for b in p.locator("#players a.big, #players button.save").all()] == ["Save part 1 (41 MB)", "Save part 2 (42 MB)", "Save part 3 (43 MB)"],
+          [b.inner_text() for b in p.locator("#players a.big, #players button.save").all()])
     check("sr: part 1 words are showing", "Part 1 title one" in p.locator("#copy").inner_text() and "Showing the words for Part 1 of 3" in p.locator("#copy").inner_text())
     p.locator("#partTabs .tab").nth(1).click()
     p.wait_for_timeout(700)

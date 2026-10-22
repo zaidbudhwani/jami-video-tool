@@ -526,8 +526,59 @@ def index(request: Request):
 @app.get("/api/prefs")
 def prefs(request: Request):
     """What the upload page needs to show her saved choice in the noise checkbox."""
-    from jami_tool import settings as S
-    return {"denoise": {**S.DEFAULTS, **S.load_prefs(_prefs_file(request.state.user))}.get("denoise") is True}
+    from jami_tool import music, settings as S
+    saved = S.clamp({**S.DEFAULTS, **S.load_prefs(_prefs_file(request.state.user))})
+    track = saved["music_track"] if music.find(saved["music_track"]) else ""   # a remembered track that was since removed: automatic
+    return {"denoise": saved.get("denoise") is True,
+            "music": music.NO_MUSIC if saved.get("music_on") is False else track}
+
+
+# ---------- music: the installed tracks, a 10-second preview of each ----------
+MUSIC_CACHE = DATA_DIR / "cache" / "music"
+_music_lock = threading.Lock()
+
+
+@app.get("/api/music")
+def music_list():
+    """The installed tracks with the titles from LICENSES.txt, for the music choice (signed-in people only)."""
+    from jami_tool import music
+    return {"tracks": music.tracks(), "preview_seconds": music.PREVIEW_SECONDS}
+
+
+@app.get("/api/music/{name}")
+def music_preview(name: str):
+    """The first 10 seconds of one installed track, by its exact file name. Nothing else in the music folder (the
+    licence list, a full track, any other file) can be read through this route."""
+    from jami_tool import music
+    track = music.find(name)
+    if not track:
+        raise HTTPException(404, "That track isn't installed.")
+    st = track.stat()
+    out = MUSIC_CACHE / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', track.stem)[:80]}-{st.st_size}-{int(st.st_mtime)}.mp3"
+    with _music_lock:
+        if not out.is_file():
+            MUSIC_CACHE.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(".part.mp3")
+            try:
+                music.preview(track, tmp)
+                tmp.replace(out)
+            except Exception:
+                tmp.unlink(missing_ok=True)
+                raise HTTPException(500, "I couldn't play that track just now.")
+    return FileResponse(out, media_type="audio/mpeg")
+
+
+def _music_choice(value):
+    """The music choice of an upload or a remake -> settings overrides. "" / "auto" = let the tool pick, "none" = no
+    music, otherwise the exact file name of an installed track (anything else is a plain 400)."""
+    from jami_tool import music
+    if value is None or value in ("", "auto"):
+        return {"music_on": True, "music_track": ""} if value is not None else {}
+    if value == music.NO_MUSIC:
+        return {"music_on": False}
+    if not isinstance(value, str) or not music.find(value):
+        raise HTTPException(400, "That music track isn't installed any more. Pick another one, or No music.")
+    return {"music_on": True, "music_track": value}
 
 
 @app.delete("/api/prefs")
@@ -771,6 +822,8 @@ def _clean_extras(body):
         if not ok or not 1 <= int(shorts) <= 5:
             raise HTTPException(400, "How many Shorts has to be a whole number from 1 to 5.")
         out["highlights"] = int(shorts)
+    if "music" in body:   # her music choice for this video: automatic, a track, or none
+        out.update(_music_choice(body.get("music")))
     return out
 
 
@@ -1342,42 +1395,25 @@ def _job_settings(job_id):
         return {}
 
 
-@app.post("/api/jobs/{job_id}/feedback")
-async def feedback(job_id: str, request: Request):
-    """Apply her feedback: button choices plus anything she typed, then remake the video.
-
-    Body: {"changes": {setting: value}, "remember": bool, "comment": str, "remake": bool}
-    A typed comment is read by Claude and turned into settings. Requests no setting can do are
-    saved as open items on the admin page so they get fixed in the code.
-    """
-    owner = _mine(request, job_id)
-    user = request.state.user
-    from jami_tool import settings as S
-    S = importlib.reload(S)  # re-read DEFAULTS so a newly added setting isn't dropped until a restart
-
-    body = await _json_body(request)
-    # Only settings with the right kind of value get through (a number for a number...); anything else is dropped
+def _button_changes(body):
+    """Her button choices from a feedback body: only settings with the right kind of value get through (a number for a
+    number...), caption fixes tidied, and a music track only if it is installed."""
     changes = clean_values(body.get("changes"))
     if "caption_fixes" in changes:
         # no { } or backslashes (they are subtitle codes) and a sane length
         _tidy = lambda t: re.sub(r"[{}\\]", "", str(t)).strip()[:80]
         changes["caption_fixes"] = {_tidy(k): _tidy(v) for k, v in changes["caption_fixes"].items()
                                     if _tidy(k) and _tidy(v)}
-    by_hand = body.get("by_hand_minutes")
-    by_hand = int(by_hand) if (isinstance(by_hand, (int, float)) and not isinstance(by_hand, bool)
-                               and 1 <= by_hand <= 1440) else None
-    remember = bool(body.get("remember"))
-    comment = str(body.get("comment") or "")[:2000]
-    remake = bool(body.get("remake"))
-    if remake and jobs.get(job_id, {}).get("status") in ("queued", "running"):
-        raise HTTPException(409, "This video is still being made. Try again when it's finished.")
+    if changes.get("music_track"):
+        from jami_tool import music
+        if not music.find(changes["music_track"]):
+            raise HTTPException(400, "That music track isn't installed any more. Pick another one, or No music.")
+    return changes
 
-    typed, unsupported, how, ai_cost = {}, [], "none", 0.0
-    if comment.strip() and remake:
-        typed, unsupported, how, ai_cost = await run_in_threadpool(interpret_full, comment, _job_settings(job_id))
-    elif comment.strip():
-        unsupported = [comment.strip()]   # "Just send feedback": a note for the team, nothing to apply
-    # Buttons win over words when both touch the same setting; caption fixes combine
+
+def _merge_changes(job_id, typed, changes, unsupported):
+    """Buttons win over words when both touch the same setting; caption fixes combine. Raises a plain 400 for a word
+    that breaks the posting rules; drops (and says so in `unsupported`) a Shorts count that can't apply."""
     merged = {**typed, **changes}
     if "caption_fixes" in typed or "caption_fixes" in changes:
         merged["caption_fixes"] = {**typed.get("caption_fixes", {}), **changes.get("caption_fixes", {})}
@@ -1397,6 +1433,113 @@ async def feedback(job_id: str, request: Request):
                 unsupported.append("Choosing how many Shorts only works for a video made from one long video.")
         else:
             merged["highlights"] = int(n)
+    return merged
+
+
+# Previews she has seen but not confirmed yet: token -> what the note was read as. Kept in memory for 30 minutes, so
+# Confirm applies exactly what she was shown (and a typed note is read by the AI once, not twice).
+PLANS = {}
+PLAN_MINUTES = 30
+_plans_lock = threading.Lock()
+MUSIC_GUIDE = "To pick a different track, choose one under Music in More options, then tap Remake video."
+
+
+def _take_plan(token, job_id, user, comment):
+    """The preview this Confirm belongs to, used once. None when there is none (an old page, expired, another video)."""
+    if not isinstance(token, str):
+        return None
+    with _plans_lock:
+        now = time.time()
+        for k in [k for k, v in PLANS.items() if now - v["t"] > PLAN_MINUTES * 60]:
+            PLANS.pop(k, None)
+        plan = PLANS.get(token)
+        if not plan or plan["job"] != job_id or plan["user"] != user or plan["comment"] != comment:
+            return None
+        return PLANS.pop(token)
+
+
+@app.post("/api/jobs/{job_id}/feedback/preview")
+async def feedback_preview(job_id: str, request: Request):
+    """The plain preview before a remake: a dry run. Nothing is made, saved, remembered or sent to the team.
+
+    Body: like /feedback ({"changes", "comment"}) plus "answered": [question groups she already answered].
+    Answer: {"plan": token for Confirm, "will": [...], "keep": [...], "cant": [...], "already": [...], "guide": [...],
+    "question": {"group", "text", "options": [{"label", "changes"}]} | null, "changes": {setting: value}}.
+    A vague note ("fix the captions") gets ONE question instead of a guess; the reader's guess for that part is dropped."""
+    _mine(request, job_id)
+    user = request.state.user
+    from web import interpret as I
+    from jami_tool import music
+    body = await _json_body(request)
+    changes = _button_changes(body)
+    comment = str(body.get("comment") or "")[:2000]
+    answered = [str(a) for a in body.get("answered")] if isinstance(body.get("answered"), list) else []
+    if jobs.get(job_id, {}).get("status") in ("queued", "running"):
+        raise HTTPException(409, "This video is still being made. Try again when it's finished.")
+    cur = _job_settings(job_id)
+    typed, unsupported, how, cost = {}, [], "none", 0.0
+    if comment.strip():
+        typed, unsupported, how, cost = await run_in_threadpool(interpret_full, comment, cur)
+    question = I.follow_up(comment, cur, answered=answered) if comment.strip() else None
+    if question and set(question["keys"]) & set(changes):
+        question = None   # a button already says which way
+    if question:   # ask instead of guessing: what the reader guessed for that part is not applied
+        typed = {k: v for k, v in typed.items() if k not in question["keys"]}
+        question = {"group": question["group"], "text": question["text"], "options": question["options"]}
+    merged = _merge_changes(job_id, typed, changes, unsupported)
+    already = [u for u in unsupported if re.match(r"^Already (that way|as far as it goes):", u)]
+    guide = [u for u in unsupported if u == I.CLIP_GUIDE]
+    cant = [u for u in unsupported if u not in already and u not in guide]
+    if music.installed():   # "use a different song": she can pick one herself now
+        asks = [u for u in cant if re.search(r"\b(?:music|song|track)\b", u, re.I)]
+        if asks:
+            cant = [u for u in cant if u not in asks]
+            guide.append(MUSIC_GUIDE)
+    try:
+        has_music = bool(json.loads((OUT / job_id / "report.json").read_text(encoding="utf-8")).get("music"))
+    except (OSError, ValueError, AttributeError):
+        has_music = False
+    token = uuid.uuid4().hex
+    with _plans_lock:
+        PLANS[token] = {"job": job_id, "user": user, "comment": comment, "typed": typed,
+                        "unsupported": unsupported, "how": how, "cost": cost, "t": time.time()}
+    return {"plan": token, "will": I.plan_words(merged, cur), "keep": I.plan_keeps(merged, cur, has_music),
+            "cant": cant, "already": already, "guide": guide, "question": question, "changes": merged}
+
+
+@app.post("/api/jobs/{job_id}/feedback")
+async def feedback(job_id: str, request: Request):
+    """Apply her feedback: button choices plus anything she typed, then remake the video.
+
+    Body: {"changes": {setting: value}, "remember": bool, "comment": str, "remake": bool}
+    A typed comment is read by Claude and turned into settings. Requests no setting can do are
+    saved as open items on the admin page so they get fixed in the code.
+    """
+    owner = _mine(request, job_id)
+    user = request.state.user
+    from jami_tool import settings as S
+    S = importlib.reload(S)  # re-read DEFAULTS so a newly added setting isn't dropped until a restart
+
+    body = await _json_body(request)
+    changes = _button_changes(body)
+    by_hand = body.get("by_hand_minutes")
+    by_hand = int(by_hand) if (isinstance(by_hand, (int, float)) and not isinstance(by_hand, bool)
+                               and 1 <= by_hand <= 1440) else None
+    remember = bool(body.get("remember"))
+    comment = str(body.get("comment") or "")[:2000]
+    remake = bool(body.get("remake"))
+    if remake and jobs.get(job_id, {}).get("status") in ("queued", "running"):
+        raise HTTPException(409, "This video is still being made. Try again when it's finished.")
+
+    typed, unsupported, how, ai_cost = {}, [], "none", 0.0
+    plan = _take_plan(body.get("plan"), job_id, user, comment) if remake else None
+    if plan:   # she confirmed a preview: apply exactly what it showed her, without reading the note a second time
+        typed, unsupported, how, ai_cost = dict(plan["typed"]), list(plan["unsupported"]), plan["how"], plan["cost"]
+    elif comment.strip() and remake:
+        typed, unsupported, how, ai_cost = await run_in_threadpool(interpret_full, comment, _job_settings(job_id))
+    elif comment.strip():
+        unsupported = [comment.strip()]   # "Just send feedback": a note for the team, nothing to apply
+    merged = _merge_changes(job_id, typed, changes, unsupported)
     applied = describe(merged)
     if merged.get("highlights"):
         applied.append(f"{merged['highlights']} Short{'' if merged['highlights'] == 1 else 's'}")

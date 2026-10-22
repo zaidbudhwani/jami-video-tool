@@ -514,3 +514,107 @@ def describe(changes):
         elif k in LABELS:
             out.append(LABELS[k](v))
     return out
+
+
+# ---------------------------------------------------------------- the plain preview before a remake
+
+def _music_title(v):
+    try:
+        from jami_tool import music
+        return music.title_of(v)
+    except Exception:
+        return None
+
+
+LABELS["music_track"] = lambda v: f"music: {_music_title(v) or v}" if v else "music picked for you"
+
+# Notes that name a part of the video but not which way to change it ("fix the captions", "the music isn't right").
+# Instead of guessing, the preview asks ONE question with two or three answers. (group, subject, question, answers,
+# keys the answer sets; a guess the reader made for those keys is dropped while the question is open).
+_VAGUE_WORDS = re.compile(r"\b(?:change|changed|fix|fixed|adjust|tweak|different|redo|do something|sort out|not right|isn'?t right|"
+                          r"aren'?t right|off|weird|strange|wrong|bad|don'?t like|do not like|hate|not great|not good|better|improve)\b")
+_VAGUE = [
+    ("captions", re.compile(rf"\b{_CAP}\b"), "Should the captions be bigger or smaller?",
+     [("Bigger", lambda c: {"caption_size": c["caption_size"] + 10}), ("Smaller", lambda c: {"caption_size": c["caption_size"] - 10})],
+     ("caption_size", "caption_margin", "captions_on")),
+    ("music", re.compile(r"\b(?:music|song|soundtrack)\b"), "Should the music be quieter, louder, or off?",
+     [("Quieter", lambda c: {"music_db": c["music_db"] - 4}), ("Louder", lambda c: {"music_db": c["music_db"] + 4}),
+      ("No music", lambda c: {"music_on": False})],
+     ("music_db", "music_on")),
+    ("pauses", re.compile(rf"\b{_PAUSE}\b"), "Should I cut more of the pauses (snappier) or keep more (more natural)?",
+     [("Cut more", lambda c: {"pause_gap": c["pause_gap"] - 0.25}), ("Keep more", lambda c: {"pause_gap": c["pause_gap"] + 0.25})],
+     ("pause_gap",)),
+]
+
+
+def follow_up(note, current, answered=()):
+    """ONE question for the first vague part of a note, or None. -> {"group", "text", "keys", "options": [{"label",
+    "changes"}]}. A group in `answered` (she already picked an answer, or a button set it) is never asked again."""
+    cur = {**S.DEFAULTS, **{k: v for k, v in (current or {}).items() if k in S.DEFAULTS}}
+    text = (note or "").replace("’", "'").lower()
+    for clause in re.split(r"[.!?\n;,]+|\s+(?:and also|and then|and|also|then|but|plus)\s+", text):
+        clause = clause.strip()
+        if not clause or _IMPOSSIBLE.search(clause) or _INJECTION.search(clause) or not _VAGUE_WORDS.search(clause):
+            continue
+        for group, subject, question, answers, keys in _VAGUE:
+            if group in answered or not subject.search(clause):
+                continue
+            if set(_rule_changes(clause, cur)) & set(keys):
+                continue   # the clause already says which way ("captions bigger", "music off")
+            if group == "captions" and any(rx.search(clause) for rx in _FIX_RX):
+                continue   # "fix Jamie to Jami in the captions" is a word fix, not a vague note
+            options = []
+            for label, fn in answers:
+                want = fn(cur)
+                probe = S.clamp({**S.DEFAULTS, **cur, **want})
+                want = {k: (round(probe[k], 3) if isinstance(probe[k], float) else probe[k]) for k in want}
+                if any(want[k] != cur.get(k) for k in want):
+                    options.append({"label": label, "changes": want})
+            if len(options) >= 2:
+                return {"group": group, "text": question, "keys": list(keys), "options": options}
+    return None
+
+
+def plan_words(changes, current):
+    """What a remake WILL do, in her words: ["make the captions bigger", ...]."""
+    cur = {**S.DEFAULTS, **{k: v for k, v in (current or {}).items() if k in S.DEFAULTS}}
+    out = []
+    for k, v in changes.items():
+        was = cur.get(k)
+        if k == "caption_fixes":
+            out += [f'change "{a}" to "{b}" in the captions' for a, b in v.items()]
+        elif k == "caption_size":
+            out.append("make the captions bigger" if v > was else "make the captions smaller")
+        elif k == "caption_margin":
+            out.append("move the captions higher" if v > was else "move the captions lower")
+        elif k == "captions_on":
+            out.append("turn the captions on" if v else "take the captions off")
+        elif k == "pause_gap":
+            out.append("cut more of the pauses (snappier)" if v < was else "keep more of the pauses (more natural)")
+        elif k == "remove_fillers":
+            out.append("cut the ums and uhs" if v else "keep the ums and uhs")
+        elif k == "music_db":
+            out.append("make the music quieter" if v < was else "make the music louder")
+        elif k == "music_on":
+            out.append("add music" if v else "take the music out")
+        elif k == "music_track":
+            out.append(f"use the music {_music_title(v)}" if v and _music_title(v) else "pick the music for you")
+        elif k == "highlights":
+            out.append(f"make {v} Short{'' if v == 1 else 's'}")
+        elif k in LABELS:
+            out.append(LABELS[k](v))
+    return out
+
+
+def plan_keeps(changes, current, has_music=False):
+    """What stays as it is, so she knows the rest of her video is safe."""
+    cur = {**S.DEFAULTS, **{k: v for k, v in (current or {}).items() if k in S.DEFAULTS}}
+    keys = set(changes)
+    out = ["your clips and your voice"]
+    if not keys & {"auto_order", "match_clips", "match_twice", "stabilize", "skip_dead_start"}:
+        out.append("your clip order")
+    if not keys & {"caption_size", "caption_margin", "captions_on", "caption_fixes"} and cur.get("captions_on") is not False:
+        out.append("the captions as they are")
+    if not keys & {"music_db", "music_on", "music_track"} and has_music:
+        out.append("the same music")
+    return out

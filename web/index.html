@@ -193,6 +193,20 @@
   .check { display: flex; gap: 10px; align-items: center; margin-top: 16px; font-size: 15px; min-height: 44px; }
   .check input { width: 20px; height: 20px; accent-color: var(--accent); }
   .summary { font-size: 14px; color: var(--accent); margin-top: 12px; min-height: 1.2em; }
+  .plan { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 2px; margin-top: 12px; background: var(--bg); }
+  .plan h3 { margin: 0 0 6px; font-size: 17px; }
+  .plan .plan-h { font-weight: 600; margin: 10px 0 2px; }
+  .plan ul { margin: 0 0 4px; padding-left: 20px; }
+  .plan-ask p { font-weight: 600; margin: 12px 0 8px; }
+  fieldset.music-pick { border: 0; padding: 0; margin: 0; min-width: 0; }
+  fieldset.music-pick legend { padding: 0; }
+  .music-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .mrow { display: flex; align-items: center; gap: 8px; }
+  .mrow label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 44px; cursor: pointer; font-size: 15px; }
+  .mrow input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+  .mrow .by { color: var(--muted); font-size: 13px; }
+  .mrow .play { min-height: 44px; min-width: 76px; padding: 8px 12px; border-radius: 99px; background: var(--bg); flex: none; }
+  .mrow .play[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
   .row2 { display: flex; gap: 10px; }
   .row2 .big { margin-top: 14px; }
   .secondary { background: var(--card) !important; color: var(--ink) !important; border: 1px solid var(--line) !important; }
@@ -430,6 +444,11 @@
 
       <p class="help-line long-only" id="longAiNote">To find the moments and write the titles, the words you say (text only) are sent to an AI helper. Pictures from your video are never shared.</p>
       <label class="check top clips-only"><input type="checkbox" id="private"><span>Don't share any pictures from my clips<br><span class="muted">Normally a few small pictures from your clips go to an AI helper so it can match your clips to your words. Tick this to keep them private. Your clips then stay in the order you set.</span></span></label>
+      <fieldset class="music-pick hidden" id="musicPick"><legend class="label">Music</legend>
+        <p class="help-line" style="margin:-2px 0 8px">Quiet music plays under your voice. Tap Play to hear the first 10 seconds of a track.</p>
+        <div class="music-list" id="musicList"></div>
+        <p class="help-line music-note">These tracks are from Pixabay's free music library. Even free music can, now and then, get a copyright claim on YouTube. If that happens, tell us and we'll take that track out.</p>
+      </fieldset>
       <label class="check top"><input type="checkbox" id="denoise"><span>Remove background noise (wind, fans, traffic)</span></label>
       <p id="pickErr" class="err-box" role="alert"></p>
       <button class="linkbtn long-only hidden" id="toClips" style="margin:8px auto 0">Use A video from my clips instead</button>
@@ -525,10 +544,12 @@
           <button class="opt" data-k="frame" data-v="fit">Show the whole frame</button>
         </div></div>
 
-        <div class="fb-group" id="musicGroup"><div class="label">Music</div><div class="opts">
+        <div class="fb-group" id="musicGroup"><div class="label">Music</div><div class="opts" id="musicLevel">
           <button class="opt" data-k="music" data-v="-1">Quieter</button><button class="opt" data-k="music" data-v="1">Louder</button>
           <button class="opt" data-k="music" data-v="off">No music</button>
-        </div></div>
+        </div>
+          <div class="music-list" id="fbMusicList" role="radiogroup" aria-label="Which music"></div>
+        </div>
 
         <div class="fb-group" id="kindGroup"><div class="label"><label for="fmtSel">What kind of video is this?</label></div>
           <select id="fmtSel" class="opt-field">
@@ -559,6 +580,12 @@
         <div class="summary" id="summary" role="status"></div>
         <p id="fbGuide" class="guide-box hidden" role="status"></p>
       <p id="fbErr" class="err-box" role="alert"></p>
+        <div class="plan hidden" id="plan" role="region" aria-labelledby="planHead">
+          <h3 id="planHead" tabindex="-1">Before I remake it</h3>
+          <div id="planBody"></div>
+          <div class="plan-ask hidden" id="planAsk"><p id="planQ"></p><div class="opts" id="planOpts"></div></div>
+          <div class="row2"><button class="big secondary" id="planBack">Back</button><button class="big" id="planGo">Confirm</button></div>
+        </div>
         <button class="big" id="remake" disabled>Remake video</button>
       </div>
       <div class="quiet-row">
@@ -1127,7 +1154,7 @@ $("go").onclick = async () => {
     const start = await postJSON("/api/uploads", {
       clips: clips.map(file), voice: voice && !longMode ? file(voice) : null, denoise: $("denoise").checked, manual_order: manualOrder,
       hints: $("hints").value.trim() || null, format: longMode ? "auto" : $("kind").value || "auto", private: longMode ? false : $("private").checked,
-      highlights: longMode ? shortsCount() : null,
+      highlights: longMode ? shortsCount() : null, music: TRACKS.length ? uploadMusic || "auto" : null,
     });
     if (!start.ok) return fail(start.json.detail || "I couldn't start the upload. Please try again.");
     const { job_id, slots, chunk } = start.json;
@@ -1771,11 +1798,13 @@ const NAMES = {
   format: v => `treat it as: ${(v === "auto" ? "let the Video Maker decide" : FORMAT_NAMES[v] || v).toLowerCase()}`,
   hints: () => "names and places",
   highlights: v => `${v} Short${+v === 1 ? "" : "s"}`,
+  track: v => v === "" ? "music picked for me" : `music: ${trackTitle(v)}`,
 };
 document.querySelectorAll(".opt").forEach(b => b.onclick = () => {
   const k = b.dataset.k, v = b.dataset.v;
   if (!k) return;
   pick[k] = pick[k] === v ? undefined : v;   // tap again to undo
+  if (k === "music" && pick.music === "off" && pick.track !== undefined) { pick.track = undefined; drawFbMusic(); }   // no music wins over a track
   document.querySelectorAll(`.opt[data-k="${k}"]`).forEach(x => x.classList.toggle("on", pick[k] === x.dataset.v));
   updateSummary();
 });
@@ -1838,11 +1867,13 @@ function changes() {
   if (pick.format) c.format = pick.format;
   if (pick.hints !== undefined) c.hints = pick.hints;
   if (pick.highlights) c.highlights = +pick.highlights;
+  if (pick.track !== undefined) { c.music_track = pick.track; if (!fbReport || !fbReport.music) c.music_on = true; }
   const f = fixes();
   if (Object.keys(f).length) c.caption_fixes = f;
   return c;
 }
 function updateSummary() {
+  if (!$("plan").classList.contains("hidden")) closePlan();   // she changed something: the preview is out of date
   const list = Object.entries(pick).filter(([, v]) => v !== undefined).map(([k, v]) => NAMES[k](isNaN(+v) || v === "" ? v : +v));
   const f = Object.entries(fixes()).map(([a, b]) => `"${a}" → "${b}"`);
   const all = [...list, ...f];
@@ -2008,7 +2039,7 @@ function resetFeedback(report) {
   $("noiseToggle").textContent = cur.denoise ? "Keep the original sound" : "Remove background noise";
   $("capToggle").textContent = cur.captions_on === false ? "Turn captions on" : "Turn captions off";
   $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio" && !hl);
-  $("musicGroup").classList.toggle("hidden", !report.music);
+  fbReport = report; musicReady.then(drawFbMusic);
   document.querySelector('.opt[data-k="pos"][data-v="-1"]').disabled = cur.caption_margin <= MARGIN[0] + 0.001;
   document.querySelector('.opt[data-k="pos"][data-v="1"]').disabled = cur.caption_margin >= MARGIN[1] - 0.001;
   $("fmtSel").value = FORMAT_NAMES[cur.format] ? cur.format : "auto";
@@ -2067,15 +2098,82 @@ async function askRemake(body, errEl) {
   poll(r.job_id);
   return true;
 }
-async function sendFeedback(remake) {
-  const body = { changes: remake ? changes() : {}, remember: $("remember").checked, comment: $("comment").value, remake,
-                 by_hand_minutes: +$("byHand").value || null };
+async function sendFeedback(remake, plan) {
+  const body = { changes: remake ? { ...changes(), ...planExtra } : {}, remember: $("remember").checked, comment: $("comment").value, remake,
+                 by_hand_minutes: +$("byHand").value || null, ...(plan ? { plan } : {}) };
   $("fbErr").textContent = "";
   $("fbGuide").classList.add("hidden");
   const r = await askRemake(body, $("fbErr"));
   if (r && !remake) { $("sendOnly").textContent = "Thanks! Sent ✓"; $("comment").value = ""; $("byHand").value = ""; syncSend(); }
+  return r;
 }
-$("remake").onclick = () => sendFeedback(true);
+
+// ---------- the plain preview before a remake ----------
+// A typed note is shown back to her in plain words first ("I will: ... I'll keep: ... I can't: ..."), with Confirm and
+// Back; a vague note gets one question instead of a guess. Button-only changes skip it: the "Will change:" line above
+// the button already says exactly what they do, and buttons are never a guess.
+let planToken = null, planExtra = {}, planAnswered = [];
+function closePlan() {
+  $("plan").classList.add("hidden"); $("remake").classList.remove("hidden");
+  planToken = null; planExtra = {}; planAnswered = [];
+}
+const firstUp = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+function planList(head, items, cls) {
+  return items.length ? `<p class="plan-h">${head}</p><ul class="${cls}">${items.map(t => `<li>${esc(firstUp(t))}</li>`).join("")}</ul>` : "";
+}
+async function previewRemake() {
+  $("fbErr").textContent = ""; $("fbGuide").classList.add("hidden");
+  const body = { changes: { ...changes(), ...planExtra }, comment: $("comment").value, answered: planAnswered };
+  let res, r;
+  $("remake").disabled = true;
+  try {
+    res = await fetch(`/api/jobs/${jobId}/feedback/preview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    r = await res.json().catch(() => ({}));
+  } catch (_) {
+    $("fbErr").textContent = "The Video Maker computer isn't answering right now. Nothing was lost. Try again in a minute. " + helpSentence();
+    return;
+  } finally { $("remake").disabled = false; }
+  if (!res.ok) { $("fbErr").textContent = r.detail || "I couldn't read that just now. Please try again."; return; }
+  const will = r.will || [], q = r.question;
+  if (!will.length && !q) {   // nothing the video can change: the same answer as always (and the note reaches the team)
+    const extra = planExtra; closePlan(); planExtra = extra;
+    await sendFeedback(true, r.plan); planExtra = {};
+    return;
+  }
+  planToken = r.plan;
+  $("planBody").innerHTML = planList("I will:", will, "plan-will")
+    + planList("I'll keep:", r.keep || [], "plan-keep")
+    + planList("I can't do this (I'll send it to the team):", r.cant || [], "plan-cant")
+    + planList("Already that way:", (r.already || []).map(t => t.replace(/^Already (that way|as far as it goes):\s*/, "").replace(/\.$/, "")), "plan-already")
+    + planList("You can do this yourself:", r.guide || [], "plan-guide");
+  $("planAsk").classList.toggle("hidden", !q);
+  $("planOpts").innerHTML = "";
+  if (q) {
+    $("planQ").textContent = q.text;
+    q.options.forEach(o => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "opt"; b.textContent = o.label;
+      b.onclick = () => { planExtra = { ...planExtra, ...o.changes }; planAnswered = [...planAnswered, q.group]; previewRemake(); };
+      $("planOpts").appendChild(b);
+    });
+  }
+  $("planGo").disabled = !!q;
+  $("planGo").textContent = q ? "Answer the question first" : "Confirm";
+  $("plan").classList.remove("hidden"); $("remake").classList.add("hidden");
+  $("planHead").focus({ preventScroll: true });
+  $("plan").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
+}
+$("planBack").onclick = () => { closePlan(); $("comment").focus(); };
+$("planGo").onclick = async () => {
+  if (!planToken) return;
+  $("planGo").disabled = true;
+  const token = planToken, extra = planExtra;
+  $("plan").classList.add("hidden"); $("remake").classList.remove("hidden");
+  planExtra = extra;
+  const ok = await sendFeedback(true, token);
+  planToken = null; planExtra = {}; planAnswered = [];
+  if (!ok) $("planGo").disabled = false;
+};
+$("remake").onclick = () => { if (!$("comment").value.trim()) return sendFeedback(true); closePlan(); previewRemake(); };
 $("sendOnly").onclick = () => sendFeedback(false);
 // "Back to normal": forget what she saved for future videos (only her own)
 $("backNormal").onclick = () => { $("normalAsk").classList.remove("hidden"); $("normalMsg").classList.add("hidden"); };
@@ -2192,7 +2290,72 @@ fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
 // ...unless she already ticked it herself before the answer arrived
 let noiseTouched = false;
 $("denoise").onchange = () => { noiseTouched = true; };
-fetch("/api/prefs").then(r => r.ok ? r.json() : {}).then(p => { if (!noiseTouched) $("denoise").checked = !!p.denoise; }).catch(() => {});
+fetch("/api/prefs").then(r => r.ok ? r.json() : {}).then(p => {
+  if (!noiseTouched) $("denoise").checked = !!p.denoise;
+  if (!musicTouched && typeof p.music === "string") { uploadMusic = p.music; drawUploadMusic(); }   // her remembered music
+}).catch(() => {});
+
+// ---------- music: the installed tracks, a 10-second preview of each, her choice ----------
+let TRACKS = [], musicTouched = false, uploadMusic = "", fbReport = null;
+const player = new Audio(); player.preload = "none";
+let playingBtn = null;
+function stopPreview() {
+  player.pause();
+  if (playingBtn) { playingBtn.setAttribute("aria-pressed", "false"); playingBtn.textContent = "Play"; playingBtn = null; }
+}
+player.onended = stopPreview;
+player.onerror = () => { const b = playingBtn; if (b && player.getAttribute("src")) { stopPreview(); b.textContent = "Can't play"; } };
+function trackTitle(file) { const t = TRACKS.find(t => t.file === file); return t ? `"${t.title}"` + (t.artist ? ` by ${t.artist}` : "") : "a track"; }
+// rows: "Pick one for me", each installed track (with Play), and optionally "No music"
+function drawMusic(box, group, chosen, opts) {
+  stopPreview();
+  const rows = [["", opts.autoLabel || "Pick one for me", ""], ...TRACKS.map(t => [t.file, t.title, t.artist]), ...(opts.none ? [["none", "No music", ""]] : [])];
+  box.innerHTML = "";
+  rows.forEach(([value, title, artist], i) => {
+    const row = document.createElement("div"); row.className = "mrow";
+    row.innerHTML = `<label><input type="radio" name="${group}"><span>${esc(title)}${artist ? ` <span class="by">by ${esc(artist)}</span>` : ""}</span></label>`;
+    const input = row.querySelector("input");
+    input.value = value; input.checked = value === chosen;
+    input.onchange = () => opts.onPick(value);
+    if (value && value !== "none") {
+      const b = document.createElement("button"); b.type = "button"; b.className = "play"; b.textContent = "Play";
+      b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", `Play 10 seconds of ${title}`);
+      b.onclick = () => {
+        if (playingBtn === b) return stopPreview();
+        stopPreview();
+        player.src = `/api/music/${encodeURIComponent(value)}`;
+        playingBtn = b; b.setAttribute("aria-pressed", "true"); b.textContent = "Stop";
+        player.play().catch(() => { if (playingBtn === b) { stopPreview(); b.textContent = "Can't play"; } });
+      };
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  });
+}
+function drawUploadMusic() {
+  if (TRACKS.length) drawMusic($("musicList"), "upMusic", uploadMusic, { none: true, onPick: v => { musicTouched = true; uploadMusic = v; } });
+}
+// The Change panel: which track this video uses, and the choice of another one
+function drawFbMusic() {
+  const report = fbReport;
+  if (!report) return;
+  $("musicGroup").classList.toggle("hidden", !report.music && !TRACKS.length);
+  $("musicLevel").classList.toggle("hidden", !report.music);
+  $("fbMusicList").classList.toggle("hidden", !TRACKS.length);
+  if (!TRACKS.length) return;
+  const mine = cur.music_track && TRACKS.some(t => t.file === cur.music_track) ? cur.music_track : "";
+  const shown = pick.track !== undefined ? pick.track : report.music ? mine : null;
+  drawMusic($("fbMusicList"), "fbMusic", shown, {
+    autoLabel: report.music && !mine ? `Pick one for me (this video has ${trackTitle(report.music)})` : "Pick one for me",
+    onPick: v => {
+      pick.track = report.music && v === mine ? undefined : v;
+      if (pick.music === "off") { pick.music = undefined; document.querySelectorAll('.opt[data-k="music"]').forEach(x => x.classList.remove("on")); }
+      updateSummary();
+    },
+  });
+}
+const musicReady = fetch("/api/music").then(r => r.ok ? r.json() : {}).then(j => { TRACKS = j.tracks || []; }).catch(() => { TRACKS = []; })
+  .then(() => { $("musicPick").classList.toggle("hidden", !TRACKS.length); drawUploadMusic(); });
 
 // ---------- a quiet one-time hint to add this to the home screen ----------
 let installEvent = null;
