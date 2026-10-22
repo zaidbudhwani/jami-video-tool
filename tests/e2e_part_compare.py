@@ -8,6 +8,7 @@ No pipeline run, nothing sent anywhere. Checks: the button only on a remake, one
 by side on a wide screen, nothing plays until she taps Play, she hears only the newer version, both start from the
 same moment and stay together, one Play/Pause, the position slider, close, 44 px buttons."""
 import json
+import shutil
 import subprocess
 import sys
 
@@ -151,3 +152,7 @@ def run(page, ctx):
     # the example video never offers it
     check("compare: no JavaScript errors", not errors, errors)
     p.close()
+    for jid in ("cmp-v1", "cmp-v2"):   # synthetic jobs: later parts (content) scan every copy.json in this data folder
+        shutil.rmtree(out / jid, ignore_errors=True)
+        for ext in ("owner", "parent"):
+            (out / f"{jid}.{ext}").unlink(missing_ok=True)

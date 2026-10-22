@@ -145,3 +145,5 @@ def run(page, ctx):
     page.locator("#frameGroup").scroll_into_view_if_needed()
     page.screenshot(path=ctx.SHOTS / "horizontal-framing.png")
     page.unroute("**/api/jobs/hz-fixture**")
+    page.emulate_media(reduced_motion="no-preference")   # this page is shared: later parts (motion) need the real setting
+    page.set_viewport_size({"width": 430, "height": 900})
