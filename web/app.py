@@ -525,11 +525,12 @@ def index(request: Request):
 
 @app.get("/api/prefs")
 def prefs(request: Request):
-    """What the upload page needs to show her saved choice in the noise checkbox."""
+    """What the upload page needs to show her saved audio choices (noise checkbox, music, ducking)."""
     from jami_tool import music, settings as S
     saved = S.clamp({**S.DEFAULTS, **S.load_prefs(_prefs_file(request.state.user))})
     track = saved["music_track"] if music.find(saved["music_track"]) else ""   # a remembered track that was since removed: automatic
     return {"denoise": saved.get("denoise") is True,
+            "music_duck": saved.get("music_duck") is True,
             "music": music.NO_MUSIC if saved.get("music_on") is False else track}
 
 
@@ -598,7 +599,7 @@ def reset_prefs(request: Request):
 def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Optional[UploadFile] = File(None),
                denoise: Optional[bool] = Form(None), hints: Optional[str] = Form(None),
                format: Optional[str] = Form(None), private: Optional[bool] = Form(None),
-               highlights: Optional[str] = Form(None)):
+               highlights: Optional[str] = Form(None), music_duck: Optional[bool] = Form(None)):
     """Clips arrive in the order she set on the page and are saved as 01, 02, 03...
 
     denoise is the "Remove background noise" checkbox: a choice for this video only.
@@ -609,7 +610,7 @@ def create_job(request: Request, clips: List[UploadFile] = File(...), voice: Opt
             shorts = int(str(highlights).strip())
         except ValueError:
             shorts = -1
-    extras = _clean_extras({"hints": hints, "format": format, "private": private, "highlights": shorts})
+    extras = _clean_extras({"hints": hints, "format": format, "private": private, "highlights": shorts, "music_duck": music_duck})
     if extras.get("highlights"):
         _check_long_upload(len(clips), bool(voice))
     if voice and Path(voice.filename).suffix.lower() not in AUDIO_EXT:
@@ -810,6 +811,11 @@ def _clean_extras(body):
             raise HTTPException(400, "I don't know that kind of video. Pick one from the list, or leave it on automatic.")
         if fmt != "auto":
             out["format"] = fmt
+    duck = body.get("music_duck")
+    if duck is not None:
+        if not isinstance(duck, bool):
+            raise HTTPException(400, "The music dipping choice has to be on or off.")
+        out["music_duck"] = duck
     private = body.get("private")
     if private is not None:
         if not isinstance(private, bool):
@@ -2018,6 +2024,57 @@ def ideas_list(request: Request, n: str = "5"):
     if len(IDEAS_CACHE) > 200:
         IDEAS_CACHE.clear()
     return {"ideas": result}
+
+
+SHOTS_LOCK = threading.Lock()
+SHOTS_CACHE = {}   # (user, text) -> (time, answer): asking again for the same words must not cost another Claude call
+
+
+@app.get("/api/shotlist/sources")
+def shotlist_sources(request: Request):
+    """Her own earlier videos that have words to reuse: [{"job_id", "title"}], newest first, at most 10."""
+    me = request.state.user
+    rows = []
+    for d in OUT.iterdir():
+        if (d.is_dir() and JOB_RE.match(d.name) and not d.name.startswith("_") and d.name != _demo_id()
+                and _read(OUT / f"{d.name}.owner") == me and (_read(d / "transcript.txt") or "").strip()):
+            rows.append((d.stat().st_mtime, d.name))
+    rows.sort(reverse=True)
+    return {"videos": [{"job_id": j, "title": _job_title(j) or "An earlier video"} for _, j in rows[:10]]}
+
+
+@app.post("/api/shotlist")
+async def shotlist_make(request: Request):
+    """{"text": what she plans to say} or {"job_id": one of her videos, to reuse its voice-over words}.
+    Returns {"shots": [{"phrase", "film", "seconds"}], "tips", "warnings", "source": "ai"|"plain"}. Claude when there is a
+    key (her words only), a plain list made on this computer otherwise. Suggestions only."""
+    from jami_tool import shotlist
+    body = await _json_body(request)
+    text = body.get("text")
+    if body.get("job_id"):
+        _mine(request, str(body["job_id"]))
+        text = _read(OUT / str(body["job_id"]) / "transcript.txt") or ""
+    if not isinstance(text, str):
+        raise HTTPException(400, "The words box needs plain text.")
+    text = " ".join(text.split())[:shotlist.MAX_TEXT]
+    if not text:
+        raise HTTPException(400, "Type or paste what you plan to say first.")
+    key = (request.state.user, text)
+    return await run_in_threadpool(_cached_shots, key)
+
+
+def _cached_shots(key):
+    from jami_tool import shotlist
+    # Serialize lookup + generation so simultaneous identical taps cannot bill twice.
+    with SHOTS_LOCK:
+        hit = SHOTS_CACHE.get(key)
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+        result = shotlist.shot_list(key[1])
+        if len(SHOTS_CACHE) >= 200:
+            SHOTS_CACHE.clear()
+        SHOTS_CACHE[key] = (time.time(), result)
+        return result
 
 
 # ---- post pack ----

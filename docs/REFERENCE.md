@@ -461,6 +461,7 @@ Order of precedence: built-in defaults, then her remembered `prefs.json` (look-a
 | `highlights` | 0 (0 to 5) | Long video mode: 0 = off; 1 to 5 = cut that many Shorts from ONE long talking video (over 75 seconds) and write the YouTube post for it. Per video, never remembered. See "Long video mode". |
 | `denoise` | false | Remove background noise (needs `assets/tools/deep-filter*.exe`). |
 | `music_on`, `music_db` | true, -22 (-32 to -14) | Music bed and its level. |
+| `music_duck` | false | Opt-in gentle ducking: the music dips about 4 dB more while she speaks (sidechain from the levelled voice, 150 ms attack, 900 ms release, before the peak guard). Measure with `tests/measure_ducking.py`. Not yet judged by ear: keep off until a blind listening comparison. |
 
 "Use these settings for all my future videos" saves only the look-and-feel keys (`REMEMBER_KEYS`: captions, size, height, pauses,
 fillers, dead start, stabilize, framing, denoise, music). Per-video keys (`hints`, `format`, `cut_retakes`, `start_at_hook`,
@@ -528,6 +529,7 @@ All need a signed-in session unless marked public. "Owner" means the person who 
 | GET `/api/posting/reminder.ics` | `?day=YYYY-MM-DD&time=HH:MM&title=`: a one-hour calendar file; nothing is sent. |
 | GET `/api/videos`, GET `/videos` | My videos data and page. |
 | GET `/api/formats`, GET `/api/ideas?n=5` | Video kinds with their "film this" lists; ideas (cached per person, so repeated taps cost nothing). |
+| POST `/api/shotlist` `{text}` or `{job_id}`, GET `/api/shotlist/sources` | Shot list for what she plans to say (or an earlier video's voice-over words, her own videos only): `{shots: [{phrase, film, seconds}], tips, warnings, source: "ai" or "plain"}`. Claude with a key (her words only), a plain list from the things she names otherwise (`jami_tool/shotlist.py`). Cached per person and text for 10 minutes. |
 | GET `/api/demo`, `/api/demo/thumb`, `/api/demo/video/{n}` | The example video named by `out/_demo.txt`; `{available:false}` when there is none. |
 | GET `/manifest.webmanifest`, `/sw.js`, `/assets/icon-192.png`, `/assets/icon-512.png` | Public: phone-app files. |
 | GET `/admin`, `/api/admin/feedback`, `/api/admin/health`, `/api/admin/failures` | Admin: requests; health card (`disk_free_gb`, `jobs_total`, `jobs_failed`, `key_present`, `last_job_at`, `keep_awake`, `help_contact_set`); last 20 failures. |
@@ -762,3 +764,20 @@ how it does on houses unlike the ones filmed. It measures picture-against-words 
 
 ### Match labels and saved scores
 The shot review uses an uncalibrated threshold of 7/10 for "possible match". It is not a probability or human-verified confidence. `/shots` includes `shown_score` (maximum sampled score near this phrase in the shown clip) and `best_score` (best saved score for that phrase anywhere); both are null without scores. Raw scores are kept in API/test evidence; the UI uses conservative words without numeric scores. Original saved scores are never rewritten. Independent human answer keys are still needed to calibrate labels.
+
+### Ducking and shot-list verification (21 Oct 2026, phase2 branch only)
+
+`music_duck` stays OFF by default. The upload checkbox and result-page Music button send a real boolean;
+chunked uploads, legacy uploads, remakes and remembered audio preferences carry it through the existing settings.
+Ducking requires a music bed and runs before the existing encoded-peak guard. No other provider is introduced.
+
+Shot-list requests require text or an owned job ID. Concurrent identical requests share the process-local cached
+answer (10 minutes); different server processes/restarts do not share that cache. Returned filming instructions use
+the existing plain templates, not unchecked model prose. Both paths recognize the existing subject vocabulary;
+unknown nouns and complex/ambiguous negatives still need her review. Explicit negatives are omitted, and accepted
+AI rows are restored to narration order. The browser clears stale shots when a new request fails.
+
+See `AUDIO-VERIFICATION-CODEX.md` for the measured off/on matrix, test results and remaining human checks.
+The -14 LUFS voice target was NOT reached exactly on these real inputs: recipe measured -14.8 and tour -15.6
+in both modes. Ducking did not change that baseline; the shared leveller was not redesigned in this lane.
+Keep ducking off until a person completes a blind listening comparison. No claim of improved perceived quality.

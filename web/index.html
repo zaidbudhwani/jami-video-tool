@@ -110,6 +110,14 @@
   .check.top input { margin-top: 3px; flex: none; }
   .idea { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 10px; background: var(--bg); }
   .idea b { font: 600 17px/1.3 var(--serif); display: block; }
+  .shotplan { display: grid; gap: 8px; margin-top: 8px; }
+  .shotplan select { min-height: 44px; }
+  .shot-list { margin: 4px 0 0; padding-left: 22px; }
+  .shot-list li { margin: 8px 0; }
+  .shot-list li b { display: block; }
+  .shot-list li span { color: var(--muted); font-size: 15px; }
+  .shot-tips { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+  .shot-tips li.fh { color: var(--ink); font-weight: 600; }
   .idea ul { margin: 6px 0 8px; padding-left: 20px; color: var(--muted); font-size: 14px; }
   .film { margin-top: 12px; }
   .film summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--accent); }
@@ -417,6 +425,20 @@
         <button id="ideasBtn" class="lite">What should I film this week?</button>
         <p class="help-line hidden" id="ideasMsg" role="status"></p>
         <div id="ideas"></div>
+        <details class="film" id="shotPlan"><summary>Plan my shots from what I'll say</summary>
+          <div class="shotplan">
+            <label class="label" for="shotText">What you plan to say</label>
+            <textarea id="shotText" maxlength="4000" placeholder="e.g. Come see the large deck off the back, then the kitchen with its big island."></textarea>
+            <div class="shot-reuse hidden" id="shotReuseWrap">
+              <label class="label" for="shotReuse">Or reuse the words of an earlier video</label>
+              <select id="shotReuse" class="opt-field"><option value="">Choose a video</option></select>
+            </div>
+            <button id="shotBtn" class="lite">List the shots I need</button>
+            <p class="help-line hidden" id="shotMsg" role="status"></p>
+            <ol id="shotList" class="shot-list"></ol>
+            <ul id="shotTips" class="shot-tips hidden"></ul>
+          </div>
+        </details>
       </div>
     </div>
 
@@ -449,6 +471,7 @@
         <div class="music-list" id="musicList"></div>
         <p class="help-line music-note">These tracks are from Pixabay's free music library. Even free music can, now and then, get a copyright claim on YouTube. If that happens, tell us and we'll take that track out.</p>
       </fieldset>
+      <label class="check top"><input type="checkbox" id="musicDuck"><span>Dip the music gently while I speak (optional)</span></label>
       <label class="check top"><input type="checkbox" id="denoise"><span>Remove background noise (wind, fans, traffic)</span></label>
       <p id="pickErr" class="err-box" role="alert"></p>
       <button class="linkbtn long-only hidden" id="toClips" style="margin:8px auto 0">Use A video from my clips instead</button>
@@ -547,6 +570,7 @@
         <div class="fb-group" id="musicGroup"><div class="label">Music</div><div class="opts" id="musicLevel">
           <button class="opt" data-k="music" data-v="-1">Quieter</button><button class="opt" data-k="music" data-v="1">Louder</button>
           <button class="opt" data-k="music" data-v="off">No music</button>
+          <button class="opt" data-k="duck" data-v="1" id="duckToggle">Dip music while I speak</button>
         </div>
           <div class="music-list" id="fbMusicList" role="radiogroup" aria-label="Which music"></div>
         </div>
@@ -1152,7 +1176,7 @@ $("go").onclick = async () => {
   try {
     const file = f => ({ name: f.name, size: f.size });
     const start = await postJSON("/api/uploads", {
-      clips: clips.map(file), voice: voice && !longMode ? file(voice) : null, denoise: $("denoise").checked, manual_order: manualOrder,
+      clips: clips.map(file), voice: voice && !longMode ? file(voice) : null, denoise: $("denoise").checked, manual_order: manualOrder, music_duck: $("musicDuck").checked,
       hints: $("hints").value.trim() || null, format: longMode ? "auto" : $("kind").value || "auto", private: longMode ? false : $("private").checked,
       highlights: longMode ? shortsCount() : null, music: TRACKS.length ? uploadMusic || "auto" : null,
     });
@@ -1794,6 +1818,7 @@ const NAMES = {
   starts: () => cur.skip_dead_start === false ? "skip shaky starts" : "keep clip starts",
   noise: () => cur.denoise ? "keep original sound" : "remove background noise",
   frame: v => ({ auto: "center on me", fill: "centered crop", fit: "show whole frame" })[v],
+  duck: () => cur.music_duck ? "keep music steady" : "dip music while I speak",
   music: v => v === "off" ? "no music" : v > 0 ? "louder music" : "quieter music",
   format: v => `treat it as: ${(v === "auto" ? "let the Video Maker decide" : FORMAT_NAMES[v] || v).toLowerCase()}`,
   hints: () => "names and places",
@@ -1862,6 +1887,7 @@ function changes() {
   if (pick.steady) c.stabilize = cur.stabilize === false;
   if (pick.starts) c.skip_dead_start = cur.skip_dead_start === false;
   if (pick.noise) c.denoise = !cur.denoise;
+  if (pick.duck) c.music_duck = !cur.music_duck;
   if (pick.music === "off") c.music_on = false;
   else if (pick.music) c.music_db = cur.music_db + STEP.music * pick.music;
   if (pick.format) c.format = pick.format;
@@ -2015,7 +2041,7 @@ function resetFeedback(report) {
   $("fbCard").classList.add("hidden"); $("fbOpen").classList.remove("hidden");   // the posting kit comes first; changes are one tap away
   $("moreOpts").open = false; thumbsFor = null;
   $("byHand").value = ""; $("fbErr").textContent = ""; $("normalAsk").classList.add("hidden"); $("normalMsg").classList.add("hidden");
-  cur = Object.assign({ highlights: 3, captions_on: true, caption_size: 78, caption_margin: 0.36, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, match_twice: false, stabilize: true, denoise: false, music_db: -22, framing: "auto", hints: "", format: "auto" }, report.settings);
+  cur = Object.assign({ highlights: 3, captions_on: true, caption_size: 78, caption_margin: 0.36, pause_gap: 0.7, remove_fillers: true, skip_dead_start: true, match_clips: true, auto_order: true, match_twice: false, stabilize: true, denoise: false, music_duck: false, music_db: -22, framing: "auto", hints: "", format: "auto" }, report.settings);
   // asked for but it didn't happen (program missing or failed): the video has its original sound
   if (report.denoised === false) cur.denoise = false;
   pick = {};
@@ -2039,6 +2065,7 @@ function resetFeedback(report) {
   $("noiseToggle").textContent = cur.denoise ? "Keep the original sound" : "Remove background noise";
   $("capToggle").textContent = cur.captions_on === false ? "Turn captions on" : "Turn captions off";
   $("frameGroup").classList.toggle("hidden", report.mode !== "own_audio" && !hl);
+  $("duckToggle").textContent = cur.music_duck ? "Keep music steady" : "Dip music while I speak";
   fbReport = report; musicReady.then(drawFbMusic);
   document.querySelector('.opt[data-k="pos"][data-v="-1"]').disabled = cur.caption_margin <= MARGIN[0] + 0.001;
   document.querySelector('.opt[data-k="pos"][data-v="1"]').disabled = cur.caption_margin >= MARGIN[1] - 0.001;
@@ -2262,6 +2289,50 @@ $("ideasBtn").onclick = async () => {
   b.disabled = false;
 };
 
+// ---------- shot list: what to film for the words she plans to say ----------
+fetch("/api/shotlist/sources").then(r => r.ok ? r.json() : null).then(j => {
+  if (!j || !Array.isArray(j.videos) || !j.videos.length) return;
+  j.videos.forEach(v => { const o = document.createElement("option"); o.value = v.job_id; o.textContent = v.title; $("shotReuse").appendChild(o); });
+  $("shotReuseWrap").classList.remove("hidden");
+}).catch(() => {});
+$("shotReuse").onchange = () => { if ($("shotReuse").value) $("shotText").value = ""; };
+$("shotText").oninput = () => { if ($("shotText").value.trim()) $("shotReuse").value = ""; };
+function drawShots(j) {
+  const ol = $("shotList"), tips = $("shotTips");
+  ol.innerHTML = ""; tips.innerHTML = "";
+  (j.shots || []).forEach(s => {
+    const li = document.createElement("li");
+    const b = document.createElement("b"); b.textContent = `“${s.phrase}”`;
+    const sp = document.createElement("span"); sp.textContent = `${s.film} About ${s.seconds} seconds.`;
+    li.append(b, sp); ol.appendChild(li);
+  });
+  (j.warnings || []).forEach(w => { const li = document.createElement("li"); li.className = "fh"; li.textContent = w; tips.appendChild(li); });
+  if ((j.shots || []).length) (j.tips || []).forEach(t => { const li = document.createElement("li"); li.textContent = t; tips.appendChild(li); });
+  tips.classList.toggle("hidden", !tips.children.length);
+}
+$("shotBtn").onclick = async () => {
+  const b = $("shotBtn"), m = $("shotMsg");
+  const text = $("shotText").value.trim(), job = $("shotReuse").value;
+  m.classList.remove("hidden", "warn");
+  if (!text && !job) { m.textContent = "Type or paste what you plan to say first."; m.classList.add("warn"); $("shotText").focus(); return; }
+  drawShots({});
+  b.disabled = true; m.textContent = "Reading your words…";
+  try {
+    const r = await fetch("/api/shotlist", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(job ? { job_id: job } : { text }) });
+    if (!r.ok) throw new Error("no");
+    const j = await r.json();
+    drawShots(j);
+    const n = (j.shots || []).length;
+    m.textContent = n ? `${n} shot${n === 1 ? "" : "s"} to film, in the order you say them. Use them or ignore them.`
+      : "I didn't find things to film in those words. Name what you will show, like “the deck” or “the kitchen”.";
+  } catch (_) {
+    m.textContent = "I couldn't make the list just now. Try again in a moment.";
+    m.classList.add("warn");
+  }
+  b.disabled = false;
+};
+
 // ---------- header ----------
 $("acctBtn").onclick = e => {
   e.stopPropagation();
@@ -2288,10 +2359,12 @@ fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
 }).catch(() => {});
 // Start the noise checkbox from her saved choice (off unless she saved it on)
 // ...unless she already ticked it herself before the answer arrived
-let noiseTouched = false;
+let noiseTouched = false, duckTouched = false;
+$("musicDuck").onchange = () => { duckTouched = true; };
 $("denoise").onchange = () => { noiseTouched = true; };
 fetch("/api/prefs").then(r => r.ok ? r.json() : {}).then(p => {
   if (!noiseTouched) $("denoise").checked = !!p.denoise;
+  if (!duckTouched) $("musicDuck").checked = !!p.music_duck;
   if (!musicTouched && typeof p.music === "string") { uploadMusic = p.music; drawUploadMusic(); }   // her remembered music
 }).catch(() => {});
 

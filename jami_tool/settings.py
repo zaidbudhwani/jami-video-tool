@@ -39,9 +39,10 @@ DEFAULTS = {
     "denoise": False,            # remove background noise (wind, fans, traffic); opt-in, her style is raw
     "music_on": True,
     "music_db": -22.0,
-    "pins": [],                  # per-video "Change this shot": [{"start": s, "end": e, "clip": n}] shows her clip n
+    "pins": [],                 # per-video "Change this shot": [{"start": s, "end": e, "clip": n}] shows her clip n
                                  # (1 = her first clip) at that moment of the finished video. Never remembered.
     "music_track": "",           # "" = the tool picks (rotating per video); else the file name of an installed track (assets/music)
+    "music_duck": False,         # opt-in: the music dips a few dB more while she speaks (not yet judged by ear: keep off)
 }
 
 MAX_PINS = 30
@@ -117,6 +118,7 @@ def clamp(s):
     s["denoise"] = s["denoise"] is True   # only a real yes: the text "false" must not turn it on
     s["match_twice"] = s["match_twice"] is True   # same: it costs money, so only a real yes
     s["start_at_hook"] = s["start_at_hook"] is True
+    s["music_duck"] = s.get("music_duck") is True   # only a real yes
     s["highlights"] = clamp_highlights(s.get("highlights"))
     s["cut_retakes"] = s["cut_retakes"] is not False   # on unless she explicitly keeps both takes
     s["pins"] = clean_pins(s.get("pins"))
@@ -156,7 +158,7 @@ def get(key):
 # Choices about the look and feel that are worth keeping for every future video. Per-video things (what kind of
 # video it is, the names to listen for, one-off switches) are never saved: they would leak into the next video.
 REMEMBER_KEYS = ("captions_on", "caption_size", "caption_margin", "pause_gap", "remove_fillers", "skip_dead_start",
-                 "stabilize", "framing", "denoise", "music_on", "music_db", "music_track")
+                 "stabilize", "framing", "denoise", "music_on", "music_db", "music_track", "music_duck")
 
 
 def remember(changes, path=None):

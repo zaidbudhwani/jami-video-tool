@@ -112,10 +112,26 @@ def enforce_peak(job_dir, out):
     return m and m["true_peak"]
 
 
+# Optional gentle ducking (setting music_duck, off by default): while she speaks the music bed dips a few more dB under
+# the 20 LU it already sits under her voice, and comes back up in her pauses. Sidechain = the levelled voice drives a
+# compressor on the music only. Slow attack and a long release so it moves smoothly with her phrases and never "pumps"
+# on single syllables. Threshold -22 dBFS, ratio 2: her levelled speech (about -15 dBFS RMS) takes about 4 dB
+# off the bed. makeup=1: the music is never turned UP. The voice itself is untouched; the peak guard still runs last.
+DUCK = "sidechaincompress=threshold=0.0794:ratio=2:attack=150:release=900:knee=4:detection=rms:link=maximum:makeup=1"
+
+
+def music_graph(level, music_in, duck):
+    """Audio part of the render graph when there is music: voice (levelled) + bed, optional ducking, then the peak guard."""
+    if not duck:
+        return f"{level}[vo];[vo]{music_in}amix=inputs=2:duration=first:normalize=0,{PEAK_GUARD}[a]"
+    return (f"{level},asplit=2[vo][key];{music_in}[key]{DUCK}[bed];"
+            f"[vo][bed]amix=inputs=2:duration=first:normalize=0,{PEAK_GUARD}[a]")
+
+
 MAX_RATE, BUF_SIZE = "8M", "16M"   # keeps a minute of busy footage near 60 MB at most: quick to send to a phone
 
 
-def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=None):
+def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=None, duck=None):
     """Burn captions, level the voice, mix optional music, encode for TikTok/Reels/Shorts.
 
     ss/dur pick one part of a long video. They go on the picture AND the separate
@@ -130,7 +146,9 @@ def render(job_dir, video, ass, out, voice=None, music_wav=None, ss=None, dur=No
     level = f"{src}{loudness_filter(job_dir, voice or video, window)},aresample={AUDIO_RATE},aformat=channel_layouts=stereo"
     if music_wav:
         args += ["-i", music_wav]
-        audio = f"{level}[vo];[vo][{2 if voice else 1}:a]amix=inputs=2:duration=first:normalize=0,{PEAK_GUARD}[a]"
+        if duck is None:
+            duck = settings.get("music_duck")
+        audio = music_graph(level, f"[{2 if voice else 1}:a]", duck)
     else:
         audio = f"{level},{PEAK_GUARD}[a]"
     graph = f"[0:v]subtitles={ass}[v];{audio}"

@@ -1,4 +1,4 @@
-"""Step 5: optional flat music bed, levelled by loudness to sit about 20 LU under her voice. No ducking in v1."""
+"""Step 5: optional flat music bed, levelled by loudness to sit about 20 LU under her voice. Optional gentle ducking under her voice happens in pipeline.render (setting music_duck, off by default)."""
 import hashlib
 import re
 import subprocess
