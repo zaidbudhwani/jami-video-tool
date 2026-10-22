@@ -123,6 +123,19 @@ check("absent words: mid_phrase_cuts returns empty list",
       match.mid_phrase_cuts([5.0, 5.0], None, 10.0) == [] and match.mid_phrase_cuts([5.0, 5.0], [], 10.0) == [])
 check("single clip: mid_phrase_cuts returns empty list (no internal cuts)",
       match.mid_phrase_cuts([12.0], uneven_words, 12.0) == [])
+single_phrase_words = [
+    {"word": "This", "start": 0.0, "end": 1.4},
+    {"word": "is", "start": 1.5, "end": 2.9},
+    {"word": "one", "start": 3.0, "end": 4.4},
+    {"word": "sentence.", "start": 4.5, "end": 6.0},
+]
+check("single-phrase narration with multiple clips [3.0, 3.0] reports mid-phrase cut at 3.0s",
+      match.mid_phrase_cuts([3.0, 3.0], single_phrase_words, 6.0) == [3.0],
+      match.mid_phrase_cuts([3.0, 3.0], single_phrase_words, 6.0))
+check("idea_for extracts noun phrase after article ('Here you can see the attached garage')",
+      match.idea_for("Here you can see the attached garage.") == "A short clip of the attached garage"
+      and match.idea_for("This home also includes an attached garage.") == "A short clip of an attached garage",
+      match.idea_for("Here you can see the attached garage."))
 check("very short clips/voice: plan_slots returns None cleanly so assemble falls back to play-in-order",
       assemble.plan_slots([2.0, 2.0], 0.8, [{"word": "Hi.", "start": 0.0, "end": 0.8}]) is None)
 
@@ -221,8 +234,12 @@ with tempfile.TemporaryDirectory() as td:
     k_empty = match.cache_key(checked, per_clip, phr_2, "claude", ["", ""])
     k_lbl1 = match.cache_key(checked, per_clip, phr_2, "claude", ["kitchen", "deck"])
     k_lbl2 = match.cache_key(checked, per_clip, phr_2, "claude", ["porch", "deck"])
+    k_pipe1 = match.cache_key(checked, per_clip, phr_2, "claude", ["a|b", "c"])
+    k_pipe2 = match.cache_key(checked, per_clip, phr_2, "claude", ["a", "b|c"])
     check("cache_key is unchanged when labels are empty", k_none == k_empty)
     check("cache_key changes when labels are added or modified", k_none != k_lbl1 and k_lbl1 != k_lbl2, (k_none, k_lbl1, k_lbl2))
+    check("cache_key unambiguously distinguishes pipe-containing labels ['a|b', 'c'] vs ['a', 'b|c']",
+          k_pipe1 != k_pipe2, (k_pipe1, k_pipe2))
 
     # Prove actual match.plan cache reuse vs invalidation across --reuse dir
     words_2 = [
@@ -275,6 +292,15 @@ with tempfile.TemporaryDirectory() as td:
         res_c, info_c, _ = match.plan(checked_4, words_2, 10.0, even_2, out_c, reuse=out_a, labels={"1": "second room", "2": "first room"})
         check("match.plan invalidates cache and re-scores when clip_labels change",
               len(call_log) == 2 and not info_c.get("cached") and info_c.get("order") == [1, 0], (call_log, info_c, res_c))
+
+        out_p1 = td_p / "out_p1"
+        out_p1.mkdir()
+        match.plan(checked_4, words_2, 10.0, even_2, out_p1, reuse=None, labels={"1": "a|b", "2": "c"})
+        out_p2 = td_p / "out_p2"
+        out_p2.mkdir()
+        _, info_p2, _ = match.plan(checked_4, words_2, 10.0, even_2, out_p2, reuse=out_p1, labels={"1": "a", "2": "b|c"})
+        check("match.plan invalidates cache and re-scores between ['a|b', 'c'] and ['a', 'b|c']",
+              len(call_log) == 4 and not info_p2.get("cached"), (call_log, info_p2))
     finally:
         match.ai.has_key = orig_has_key
         match.ask_claude_times = orig_ask
@@ -452,6 +478,14 @@ if not FAST and (shutil.which(FFMPEG) or Path(FFMPEG).exists()):
               len(fit.get("mid_phrase_cuts", [])) >= 1
               and any(w.get("kind") == "cut" and "mid-sentence" in w.get("message", "") for w in fit.get("match_warnings", [])),
               (fit.get("mid_phrase_cuts"), fit.get("match_warnings")))
+        # Also test single-phrase narration with 2 clips through assemble.assemble
+        out_sp = tmp / "out_sp"
+        out_sp.mkdir()
+        _, fit_sp = assemble.assemble(clips_p[:2], 6.0, out_sp, single_phrase_words)
+        check("assemble records mid_phrase_cuts and kind='cut' warning on single-phrase narration with 2 clips",
+              len(fit_sp.get("mid_phrase_cuts", [])) == 1
+              and any(w.get("kind") == "cut" and "mid-sentence" in w.get("message", "") for w in fit_sp.get("match_warnings", [])),
+              (fit_sp.get("mid_phrase_cuts"), fit_sp.get("match_warnings")))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

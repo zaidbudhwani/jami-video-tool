@@ -157,7 +157,7 @@ def cache_key(checked, per_clip, phr, engine="claude", labels=None):
     h.update("|".join(p["text"].lower() for p in phr).encode())
     norm = _norm_labels(labels, len(checked))
     if any(norm):
-        h.update(("|labels:" + "|".join(norm)).encode())
+        h.update(("|labels:" + json.dumps(norm, ensure_ascii=False, separators=(",", ":"))).encode())
     return h.hexdigest()
 
 
@@ -378,12 +378,10 @@ def mid_phrase_cuts(slots, words, total, tol=0.05):
         return []
     phr = phrases(words, total)
     bounds = [round(p["start"], 2) for p in phr[1:]]
-    if not bounds:
-        return []
     out, acc = [], 0.0
     for s in slots[:-1]:
         acc += float(s)
-        if min(abs(acc - b) for b in bounds) > tol:
+        if not bounds or min(abs(acc - b) for b in bounds) > tol:
             out.append(round(acc, 2))
     return out
 
@@ -680,7 +678,7 @@ def idea_for(text):
         if stripped == low:
             break
         low, peeled = stripped, True
-    m = re.search(r" (?:the|a|an|our|this|that|these|those|your|new|brand new|large|big|huge)  ", low)
+    m = re.search(r"\b(?:the|a|an|our|this|that|these|those|your|new|brand new|large|big|huge)\b ", low)
     chunk = low[m.start():] if m else low
     words = []
     for w in chunk.split():
