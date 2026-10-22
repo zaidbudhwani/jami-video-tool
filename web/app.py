@@ -26,6 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 
 from jami_tool.config import DATA_DIR
 from . import auth
+from . import review
 from .interpret import clean_values, describe, interpret_full
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -369,7 +370,25 @@ def healthz():
 @app.get("/api/me")
 def me(request: Request):
     u = request.state.user
-    return {"user": u, "admin": auth.is_admin(u), "local": u == auth.LOCAL_USER, "help": _help_contact()}
+    return {"user": u, "admin": auth.is_admin(u), "local": u == auth.LOCAL_USER, "help": _help_contact(),
+            "show_tips": _show_tips(u)}
+
+
+def _show_tips(user):
+    """The three first-run tips: only for an account that has never made a video and never closed them."""
+    if review.tips_seen(OUT, user):
+        return False
+    return not any(_read(f) == user for f in OUT.glob("*.owner"))
+
+
+@app.post("/api/tips-seen")
+def tips_done(request: Request):
+    """She closed the first-run tips: never show them to this account again (on any device)."""
+    try:
+        review.mark_tips_seen(OUT, request.state.user)
+    except OSError:
+        raise HTTPException(503, "I couldn't save that just now. Please try again.")
+    return {"ok": True}
 
 
 jobs = {}                      # job_id -> {"status": ..., "error": ..., "source": upload folder}
@@ -525,13 +544,15 @@ def index(request: Request):
 
 @app.get("/api/prefs")
 def prefs(request: Request):
-    """What the upload page needs to show her saved audio choices (noise checkbox, music, ducking)."""
+    """What the upload page needs to show her saved choices (noise checkbox, music, ducking, the list of settings)."""
     from jami_tool import music, settings as S
-    saved = S.clamp({**S.DEFAULTS, **S.load_prefs(_prefs_file(request.state.user))})
+    raw = S.load_prefs(_prefs_file(request.state.user))
+    saved = S.clamp({**S.DEFAULTS, **raw})
     track = saved["music_track"] if music.find(saved["music_track"]) else ""   # a remembered track that was since removed: automatic
     return {"denoise": saved.get("denoise") is True,
             "music_duck": saved.get("music_duck") is True,
-            "music": music.NO_MUSIC if saved.get("music_on") is False else track}
+            "music": music.NO_MUSIC if saved.get("music_on") is False else track,
+            "saved": review.saved_words(raw)}
 
 
 # ---------- music: the installed tracks, a 10-second preview of each ----------
@@ -1665,7 +1686,40 @@ def job_status(job_id: str, request: Request):
         if (d / "ai_prompt.txt").exists():
             out["ai_prompt"] = (d / "ai_prompt.txt").read_text(encoding="utf-8")
         out["transcript"] = _transcript(d, out["report"])
+        out["trust"] = review.trust_line(d, out["report"], _own_settings(job_id))
+        out["review_minutes"] = review.review_minutes(OUT, job_id)
+        chain, cur_id = [], job_id
+        while (par := _read(OUT / f"{cur_id}.parent")) and JOB_RE.match(par) and par not in chain and len(chain) < 200:
+            chain.append(par)
+            cur_id = par
+        out["version"] = len(chain) + 1
+        par = chain[0] if chain else None
+        # the version before this one, only when it still has a finished video she may open
+        out["previous"] = par if par and (OUT / par / "report.json").exists() and _owner_of(par) == _owner_of(job_id) else None
+        if out["previous"]:
+            try:
+                prev_parts = json.loads((OUT / par / "report.json").read_text(encoding="utf-8")).get("parts") or []
+                out["previous_file"] = prev_parts[0]["file"] if prev_parts and VIDEO_OUT.match(prev_parts[0]["file"]) else "final.mp4"
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                out["previous_file"] = "final.mp4"
     return out
+
+
+@app.post("/api/jobs/{job_id}/review-time")
+async def job_review_time(job_id: str, request: Request):
+    """'Time my review': body {"seconds": N} for one timed session. Saved with this video for the class report.
+    Only the length of the session is kept: nothing else she does is tracked."""
+    _mine(request, job_id)
+    if not _finished(job_id):
+        raise HTTPException(409, "This video isn't finished yet.")
+    body = await _json_body(request)
+    try:
+        total = review.add_review_time(OUT, job_id, body.get("seconds"), request.state.user, body.get("session_id"))
+    except ValueError:
+        raise HTTPException(400, "That time wasn't understood. It must be between one second and four hours.")
+    except OSError:
+        raise HTTPException(503, "I couldn't save your time just now. Please try again.")
+    return {"ok": True, "review_minutes": total}
 
 
 HEARD = re.compile(r"heard\s+(?:(\d+):)?(\d+):(\d\d)\s+of\s+(?:(\d+):)?(\d+):(\d\d)")
@@ -1899,6 +1953,7 @@ def _video_row(job_id):
         "warnings": len((rep or {}).get("warnings") or []),
         "parent": _read(OUT / f"{job_id}.parent"), "first_version": root,
         "by_hand_minutes": _by_hand().get(job_id) or _by_hand().get(root),
+        "timed_review_minutes": review.review_minutes(OUT, job_id),
     }
 
 
