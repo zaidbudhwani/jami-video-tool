@@ -297,7 +297,8 @@ def assemble(clips, target_len, job_dir, words=None, reuse=None):
         normed.append(out)
     (job_dir / "timeline.json").write_text(json.dumps(timeline, indent=1), encoding="utf-8")
 
-    tl_slots = [max(0.0, t["end"] - t["start"]) for t in timeline]
+    ends = [t["end"] for t in timeline]   # differences of the saved ends, so rounding never builds up over many clips
+    tl_slots = [b - a for a, b in zip([0.0] + ends, ends)]
     mid_cuts = match.mid_phrase_cuts(tl_slots, words, target_len) if (words and len(tl_slots) > 1) else []
     if mid_cuts:
         n_mid = len(mid_cuts)

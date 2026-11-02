@@ -248,6 +248,10 @@ def ask_qwen(engine, frames, per_clip, phr, videos=None, labels=None):
     return scores, usage
 
 
+LABEL_FILLER = {"the", "and", "for", "with", "this", "that", "from", "has", "are", "was", "our", "your", "its", "all",
+                "out", "off", "not", "but"}   # a label word like "the" would match every phrase and boost its clip everywhere
+
+
 def _apply_label_hints(scores, phr, labels):
     """On-laptop matcher: when a user label's words appear in a phrase, nudge that clip's frames up slightly."""
     norm = _norm_labels(labels, len(scores))
@@ -256,7 +260,7 @@ def _apply_label_hints(scores, phr, labels):
     out = [[list(row) for row in clip] for clip in scores]
     pwords = [set(re.findall(r"[a-z0-9]{3,}", p["text"].lower())) for p in phr]
     for i, lbl in enumerate(norm):
-        lwords = set(re.findall(r"[a-z0-9]{3,}", lbl.lower()))
+        lwords = set(re.findall(r"[a-z0-9]{3,}", lbl.lower())) - LABEL_FILLER
         if not lwords:
             continue
         for j, pw in enumerate(pwords):
@@ -543,8 +547,7 @@ def plan(checked, words, target_len, even, job_dir, reuse=None, names=None, labe
     engine = settings.get("match_engine")
     qwen_engine = engine in ("qwen", "qwen_video")
     local = engine == "clip"
-    raw_labels = labels if labels is not None else settings.get("clip_labels")
-    norm_labels = _norm_labels(raw_labels, len(checked))
+    norm_labels = _norm_labels(labels, len(checked))   # in `checked` order; the settings dict is keyed by upload number, so no fallback
     info = {"used": False, "model": localmatch.MODEL_ID if local else ai.QWEN_MODEL if qwen_engine else CLAUDE_MODEL,
             "engine": engine}
     if any(norm_labels):

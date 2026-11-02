@@ -306,6 +306,13 @@ with tempfile.TemporaryDirectory() as td:
         match.ask_claude_times = orig_ask
         match.extract_frames = orig_extract
 
+# Local matcher: a filler word in a label must not boost the clip on phrases it does not describe
+_ph = [{"text": "The kitchen has a granite island."}, {"text": "Out back, the deck is huge."}]
+_hint = match._apply_label_hints([[[3, 3]], [[3, 3]]], _ph, ["the kitchen", ""])
+check("label hint: 'the kitchen' boosts the kitchen phrase only, not the deck phrase", _hint[0][0] == [5, 3], _hint)
+check("label hint: a label of only filler words changes nothing",
+      match._apply_label_hints([[[3, 3]]], _ph, ["the and for"]) == [[[3, 3]]])
+
 # 3. Writer / copy path does NOT consume clip_labels as spoken facts
 from jami_tool import local_copy
 with tempfile.TemporaryDirectory() as td_w:
