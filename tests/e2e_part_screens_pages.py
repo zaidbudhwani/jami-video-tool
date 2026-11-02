@@ -79,6 +79,11 @@ def _run(page, ctx, out, made):
     titles = page.locator(".row .title").all_inner_texts()
     check("My videos: newest version only by default", titles.count("Seed Alpha tour") == 1 and "Seed Parts talk" in titles, titles)
     check("My videos: admin sees only their own by default (Only mine)", "Second person video" not in titles, titles)
+    key = page.locator("#statusKey")
+    check("My videos: a key explains Draft, Reviewed and Posted, and says nothing is posted for her",
+          key.is_visible() and all(w in key.inner_text() for w in ("Draft", "Reviewed", "Posted", "nothing is posted for you")), key.inner_text())
+    check("My videos: a title stops at two lines and keeps its full text as a tooltip",
+          page.evaluate("(() => { const t = document.querySelector('.row .title'); return getComputedStyle(t).webkitLineClamp === '2' && t.title === t.textContent; })()"))
     check("My videos: the numbers are tucked away under 'Your numbers'",
           not page.locator("#sTotal").is_visible() and page.locator("#numbersFold summary").inner_text() == "Your numbers")
     fams = len({v["first_version"] for v in api.get(f"{BASE}/api/videos").json()["videos"] if v["owner"] == "tester"})
