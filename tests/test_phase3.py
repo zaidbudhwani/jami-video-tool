@@ -140,7 +140,7 @@ check("very short clips/voice: plan_slots returns None cleanly so assemble falls
       assemble.plan_slots([2.0, 2.0], 0.8, [{"word": "Hi.", "start": 0.0, "end": 0.8}]) is None)
 
 # Offline before/after boundary measurement on saved tour/recipe data (numeric aggregates only)
-MAIN_OUT = Path(r"C:\Users\zaidl\Downloads\jami-video-tool\out")
+MAIN_OUT = ROOT / "out"
 if (MAIN_OUT / "demo-tour" / "match" / "scores.json").exists() and (MAIN_OUT / "demo-recipe" / "match" / "scores.json").exists():
     total_cuts = 0
     saved_tl_mid_before = 0
