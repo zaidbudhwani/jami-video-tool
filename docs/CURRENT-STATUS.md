@@ -1,8 +1,14 @@
 # Jami Video Maker — current status
 
-Updated: 22 October 2026. Verified on ZRBZenbook by Codex.
+Updated: 4 November 2026 (Claude Code). Earlier entries below: 22 October 2026, verified by Codex.
 
-Master, release/demo-2026-10-23, integration/phase3-candidate and demo-2026-10-23 all point to **8e385b4**. Approved local integration and restart are complete. The local website returned HTTP 200 at /healthz during this cleanup. No claim is made about a GitHub push or another computer's installation.
+**Now:** master is pushed to GitHub and includes Phase 3, the Phase 3 review fixes (label hints ignore filler words,
+mid-sentence cut check uses saved end times), the My videos polish (two-line titles, Draft/Reviewed/Posted key) and a
+tidy-up of unused names. Full browser suite on the polish change: 960 passed, 0 failed, AI keys blank. Tag
+`demo-2026-10-23` stays on 8e385b4 (the demo build). Best-window stays unmerged on `phase2/best-window` (no measured gain).
+Not yet done: a real iPhone run, a 150 MB cellular upload, a timed session with Jami, an install on a clean Windows computer.
+
+Demo state (22 October): master, release/demo-2026-10-23, integration/phase3-candidate and demo-2026-10-23 all pointed to **8e385b4**.
 
 Phase 3 phrase-aware voice-over cuts and per-project clip labels are integrated alongside horizontal output, music choices, shot planning, Change this shot, preview, comparison, review controls and design fixes. Best-window is excluded (no changed starts on 14 measured clips). Music ducking remains OFF by default; leave it off for the demo.
 

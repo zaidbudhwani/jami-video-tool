@@ -32,6 +32,12 @@ Your long video itself is not changed. Upload it to YouTube yourself, as you alw
 - **Remove background noise:** turns down wind, fans and traffic. Your voice stays natural.
 - **Don't share any pictures from my clips:** normally a few small pictures from your clips go to an AI helper to line them up with what you say. Tick this and none do (the clips then play evenly instead).
 - **What should I film this week?** Gives you a few ideas and what to film for each. You can ignore them.
+  Inside it, **Plan my shots from what I'll say** turns what you plan to say into a list of shots to film, with tips.
+- **What shape of video?** Leave it on **Social video (vertical)** for Shorts, Reels and TikTok. Pick **YouTube video
+  (horizontal, 1920x1080)** for a normal sideways YouTube video, up to 15 minutes.
+- **Music:** pick a track (you can play each one first) or **No music**. Leave **Dip the music gently while I speak** off for now.
+- **A label under each clip** (optional): type what the clip shows, like "kitchen" or "deck". It helps line your clips up with
+  what you say. Labels are only hints for that; they never appear in your captions or titles.
 
 ## Getting the best result
 
@@ -48,6 +54,9 @@ Your long video itself is not changed. Upload it to YouTube yourself, as you alw
 - **Captions for each platform** and three title ideas, with a Copy button on each.
 - **Before you post:** a short checklist (phone number and website right, the home still for sale, nobody identifiable in the video).
 - **Which clip is where** and **What the captions say**, so you can see how it was put together.
+- **Your words and your clips:** each thing you say, and the clip on screen while you say it. Tap a line to watch that moment.
+  Wrong clip? Tap **Change this shot** and pick another. Your earlier version is kept.
+- **Compare with version 1** (after you remake a video): plays the old and the new one together, so you can pick. You hear only the new one.
 - **What I did:** plain notes such as pauses I cut, a clip that was shaky so I used a steadier part, or a clip I moved to match your words.
 - **Check these words:** a few words I wasn't sure I heard right. Fix any that are wrong and the video is made again.
 - **You mention things I couldn't show:** something you talked about that none of your clips shows, with an idea of what to film.
@@ -74,10 +83,11 @@ On a computer, tap **Download video.**
 ## My videos
 
 Your videos are listed under **My videos**, newest first. Open one to see it again, **Delete** one you don't want, or change your password under **Account**.
+Each video says **Draft** (not checked yet), **Reviewed** (you've checked it) or **Posted** (you said where you posted it). That is only your own record.
 
 ## Stuck?
 
-Text Zaid at ______________. Tell him roughly what you did and what you saw.
+Text Zaid at 205-447-6230. Tell him roughly what you did and what you saw.
 
 ## If the link stops working
 

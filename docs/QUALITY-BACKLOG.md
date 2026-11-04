@@ -5,8 +5,8 @@ move the finished video toward that, after checking what the code already does. 
 captions, natural cuts, no effects, she reviews everything, nothing posts by itself. Claude is the only approved outside AI;
 the core workflow keeps working with no key. "About 20 minutes of review" stays a target until timed sessions measure it.
 
-**Friday 23 Oct:** none of this ships before the demo. The demo runs on the tested, pushed version (tag it, see
-`docs/FRIDAY-CHECKLIST.md`). Phase 1 starts after Friday on its own branch and merges only when verified.
+**Status (Nov 2026):** the demo ran on tag `demo-2026-10-23`. Phases 1 to 3 are merged; best-window stays on its own
+branch (no measured gain). New work goes on its own branch and merges only when verified.
 
 ## What exists today (checked in the code)
 
