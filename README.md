@@ -1,7 +1,12 @@
 # Video Maker
 
-Turns a real estate broker's phone clips (and an optional voice-over) into a finished vertical short video with burned-in
-captions, three title ideas, and a caption for each of YouTube Shorts, TikTok, Instagram Reels and Facebook Reels.
+Turns a real estate broker's phone clips (and an optional voice-over) into a finished video with burned-in captions and
+ready-to-paste text:
+- **Short vertical video** (under 60 s) for TikTok, Instagram Reels, Facebook Reels and YouTube Shorts, with a caption for each.
+- **Horizontal YouTube video** (1920x1080, up to 15 minutes) with titles, a description and captions.
+- **Shorts from a long video:** 1 to 5 vertical Shorts cut from one long talking video, plus its YouTube title, description and chapters.
+
+The client's own one-page guide is [`docs/JAMI-QUICKSTART.md`](docs/JAMI-QUICKSTART.md).
 She reviews everything and posts it herself: **nothing posts automatically**. Built as a BUS 475 (Coe College) class project
 for a real client.
 

@@ -1,6 +1,17 @@
 # Making a video: the one-page guide
 
-**Open the link Zaid sent you and sign in.** That's the only setup.
+**Double-click Video Maker on your Desktop and sign in.** It opens in your web browser. Leave the black window open while you use it.
+Want to use it from your phone? Double-click **Video Maker (phone link)** instead, and open the link it shows on your phone.
+
+## Which kind of video?
+
+| You want | Pick on the first page | You get |
+|---|---|---|
+| A short video for **TikTok, Instagram Reels, Facebook Reels or YouTube Shorts** | **A video from my clips**, shape **Social video (vertical)** | An upright video under 60 seconds, with a caption for each app |
+| A normal **YouTube video** | **A video from my clips**, shape **YouTube video (horizontal)** | A sideways 1920x1080 video, up to 15 minutes, with titles, a description and captions for YouTube |
+| **Shorts from a long video** you already made | **Shorts from a long video** | 1 to 5 short upright videos cut from it, plus the YouTube title, description and chapters for the long one |
+
+Not sure? Leave everything as it is. That makes a short upright video for TikTok and Reels.
 
 ## Three steps
 
@@ -46,7 +57,8 @@ Your long video itself is not changed. Upload it to YouTube yourself, as you alw
 - **Say numbers and addresses slowly and clearly.** The captions are written from what you say, so the phone number in your video
   appears exactly as it was heard. The page lists words and numbers to double-check.
 - **Name the town.** If you say "Solon" or "Tiffin," the captions and hashtags use it. They never add a town you didn't say.
-- **Keep the voice-over under a minute** (about 55 seconds once the long pauses are cut). Talking-to-camera videos longer than that are split into parts.
+- **For a short video, keep the voice-over under a minute** (about 55 seconds once the long pauses are cut). Talking-to-camera videos longer than that are split into parts.
+  For a **YouTube video (horizontal)** you can talk for up to 15 minutes. Split anything longer into two videos before you add it.
 
 ## What you'll see when your video is ready
 
@@ -89,18 +101,21 @@ Each video says **Draft** (not checked yet), **Reviewed** (you've checked it) or
 
 Text Zaid at 205-447-6230. Tell him roughly what you did and what you saw.
 
-## If the link stops working
+## If the page won't open
 
-The Video Maker lives on Zaid's computer, so it only works while that computer is on, plugged in, awake and has its window open.
-If the page won't open or says it can't reach the Video Maker, text Zaid: it is almost always the computer, not you, and your clips are safe.
-After the computer restarts or its Wi-Fi drops you may get a **new link**: use the newest one he sends.
+The Video Maker runs on your own computer, only while its black window is open.
+- **Page won't open:** close the black window, then double-click **Video Maker** on your Desktop again.
+- **Phone link stopped working:** your computer must be on and awake. The link changes each time you start **Video Maker (phone link)**, so use the newest one it shows.
+- Still stuck? Text Zaid. Your clips and videos are safe on your computer.
+
+## Getting the newest version
+
+Once a month, or when Zaid tells you, double-click **Update Video Maker.bat** in the Video Maker folder. Your videos, settings and password are kept.
 
 ---
 
-## For Zaid: start of day (before Jami uses it, and before a demo)
+## For Zaid: helping her
 
-1. Laptop **plugged in**, **lid open** (or Windows' lid action set to *Do nothing*).
-2. Double-click **Start Website.bat**; wait for the banner with the link.
-3. On a phone using **cellular** (Wi-Fi off), open the link, sign in and upload **one 150 MB clip**.
-4. Send Jami the link. Once a month do the 10-minute check in HANDOVER.md.
-5. Before a demo, follow DEMO-DAY.md.
+1. A problem: ask her to run `venv\Scripts\python check_setup.py` in the Video Maker folder (or do it with her), and fix the FAIL lines.
+2. A video failed: the last line of `out\failures.jsonl` says why; the full log is `out\<video id>.log`.
+3. Once a month do the 10-minute check in HANDOVER.md. Before a demo, follow DEMO-DAY.md.
